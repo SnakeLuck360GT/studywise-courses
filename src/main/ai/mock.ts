@@ -235,7 +235,7 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
             figure: attached ? { file: attached, page: 2, caption: 'Look at how the current only starts above the threshold.' } : null,
             questions: [
               h({ type: 'fill_blank', text: 'The [[work function|work-function]] is the energy needed to free an electron.' }),
-              h({ type: 'wrong_word', text: 'The threshold frequency is the highest frequency that frees electrons.', wrong: 'highest', correct: 'lowest' }),
+              h({ type: 'wrong_word', text: 'The threshold frequency is the highest frequency that frees electrons.', wrong: 'highest', correct: 'lowest', variants: [{ text: 'The threshold wavelength is the lowest frequency that frees electrons.', wrong: 'wavelength', correct: 'frequency' }, { text: 'The threshold frequency is the lowest frequency that frees protons.', wrong: 'protons', correct: 'electrons' }] }),
               h({ type: 'order', q: 'Put the steps in order.', items: ['Light hits the metal', 'A photon gives its energy to one electron', 'The electron escapes if the energy beats the work function'] })
             ]
           },

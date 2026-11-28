@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   sanitizeQuestion,
+  reshuffleQuestion,
+  shuffleMcqs,
   parseBlanks,
   markCourseAnswer,
   pageList,
@@ -34,6 +36,39 @@ describe('course questions', () => {
     expect(sanitizeQuestion({ ...base, text: 'The threshold is the highest frequency.', wrong: 'highest' })).not.toBeNull()
     expect(sanitizeQuestion({ ...base, text: 'The highest is the highest frequency.', wrong: 'highest' })).toBeNull()
     expect(sanitizeQuestion({ ...base, text: 'The threshold is the top frequency.', wrong: 'highest' })).toBeNull()
+  })
+
+  it('keeps a wrong_word question’s other versions, and asks a different one each time it comes back', () => {
+    const q = sanitizeQuestion({
+      type: 'wrong_word',
+      text: 'The threshold frequency is the highest frequency that frees electrons.',
+      wrong: 'highest',
+      correct: 'lowest',
+      variants: [
+        { text: 'The threshold wavelength is the lowest frequency that frees electrons.', wrong: 'wavelength', correct: 'frequency' },
+        // Not in the sentence: dropped.
+        { text: 'The threshold frequency is the lowest frequency that frees electrons.', wrong: 'protons', correct: 'electrons' },
+        // The same wrong word as another version: dropped.
+        { text: 'The highest frequency is the threshold that frees electrons.', wrong: 'highest', correct: 'lowest' },
+        { text: 'The threshold frequency is the lowest frequency that frees protons.', wrong: 'protons', correct: 'electrons' }
+      ],
+      ...extra
+    }) as Extract<CourseQuestion, { type: 'wrong_word' }>
+    expect([q.wrong, ...q.variants!.map((v) => v.wrong)]).toEqual(['highest', 'wavelength', 'protons'])
+    // Shown at a random version; whichever it is, it marks against its own sentence.
+    const seen = new Set<string>()
+    for (let i = 0; i < 40; i++) {
+      const shown = shuffleMcqs([q])[0] as typeof q
+      seen.add(shown.wrong)
+      expect(shown.variants).toHaveLength(2)
+      expect(markCourseAnswer(shown, { type: 'wrong_word', index: wordTokens(shown.text).findIndex((t) => t.startsWith(shown.wrong)) })?.verdict).toBe('correct')
+      // Missed and asked again: always a different word.
+      expect((reshuffleQuestion(shown) as typeof q).wrong).not.toBe(shown.wrong)
+    }
+    expect(seen.size).toBe(3)
+    // Without other versions, it stays as it is.
+    const one: CourseQuestion = { type: 'wrong_word', text: 'Electrons leave after a delay.', wrong: 'delay', correct: 'instant', ...extra }
+    expect(reshuffleQuestion(one)).toEqual(one)
   })
 
   it('marks wrong_word by the tapped word, ignoring punctuation', () => {

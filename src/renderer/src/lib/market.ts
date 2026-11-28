@@ -1,6 +1,6 @@
-import { AUTO_PUBLISH_SETTING, modelLabel, sameCourse, type AddMode, type MarketCopy, type MarketMatch, type MarketModel, type MarketWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, modelLabel, sameCourse, type AddMode, type MarketCopy, type MarketMatch, type MarketModel, type MarketWeek, type PublishableWeek } from '@shared/market'
 import { api, errorText } from './api'
-import { askLevels, chooseDialog, confirmDialog, confirmOrElse } from './dialogs'
+import { askLevels, chooseDialog, confirmDialog, confirmOrElse, pickDialog } from './dialogs'
 import { NOTE_LEVELS, isNoteLevel, type NoteLevel } from '@shared/course'
 import { importSharedWeek } from './weekShare'
 import { toast, useStore } from './store'
@@ -175,10 +175,13 @@ export async function publishToMarket(week: { id: string; label: string }): Prom
       return
     }
     const already = (await api.market.published())[week.id]
+    // Someone else's copy of this week is up already: say so, so it isn't there twice by accident.
+    const other = already ? undefined : (await marketMatches(week.id).catch(() => [])).sort((a, b) => b.week.writtenCount - a.week.writtenCount)[0]
+    const theirs = other ? `${other.week.author} has already published this week (${other.week.writtenCount} of ${other.week.topicCount} topics written). ` : ''
     const ok = await confirmDialog(
-      already ? `Publish ${week.label} again?` : `Publish ${week.label} to the marketplace?`,
-      `${already ? 'This replaces the copy you published before. ' : ''}Everyone on ${new URL(status.url).host} can see and add it: its topics, questions and flashcards, and its slides and transcripts. Your progress isn't included. Only publish material you’re allowed to share.`,
-      { confirmText: already ? 'Publish again' : 'Publish' }
+      already ? `Publish ${week.label} again?` : other ? `${week.label} is on the marketplace already` : `Publish ${week.label} to the marketplace?`,
+      `${already ? 'This replaces the copy you published before. ' : theirs}Everyone on ${new URL(status.url).host} can see and add it: its topics, questions and flashcards, and its slides and transcripts. Your progress isn't included. Only publish material you’re allowed to share.`,
+      { confirmText: already ? 'Publish again' : other ? 'Publish mine too' : 'Publish' }
     )
     if (!ok) return
     toast(`Publishing ${week.label}…`, 'info')
@@ -261,18 +264,23 @@ export async function publishAllToMarket(courseId?: string): Promise<boolean> {
       toast(`${courseId ? `${all[0].course} is` : 'Everything is'} already on the marketplace and up to date (${plural(all.length, 'week')}).`, 'good')
       return false
     }
-    const fresh = weeks.filter((w) => w.state === 'new').length
-    const changed = weeks.length - fresh
+    // Pick which weeks go. Weeks you added from the marketplace, and weeks someone
+    // else has already published, start unticked (tick one if yours is better).
+    const theirs = (w: PublishableWeek) => !!w.onMarket && w.state === 'new' && w.onMarket.written > 0
+    const note = (w: PublishableWeek) =>
+      w.added ? 'added from the marketplace' : theirs(w) ? `on the marketplace by ${w.onMarket!.by}${w.onMarket!.written < w.onMarket!.topics ? ` (${w.onMarket!.written} of ${w.onMarket!.topics} written)` : ''}` : w.state === 'changed' ? 'changed since you published it' : 'new'
     const courses = [...new Set(weeks.map((w) => w.course))]
-    const what = [fresh && `${plural(fresh, 'new week')}`, changed && `${plural(changed, 'week')} you’ve changed since publishing`].filter(Boolean).join(' and ')
-    const ok = await confirmDialog(
-      courseId ? `Publish ${courses[0]} to the marketplace?` : `Publish all your courses to the marketplace?`,
-      `${what}${courseId ? '' : ` from ${plural(courses.length, 'course')} (${courses.join(', ')})`}, with their topics, questions, flashcards, slides and transcripts.${same ? ` ${plural(same, 'week')} already up to date ${same === 1 ? 'is' : 'are'} skipped.` : ''} Everyone on ${new URL(status.url).host} can see and add them. Only weeks with a written topic are included, and your progress isn’t. Only publish material you’re allowed to share.`,
-      { confirmText: `Publish ${plural(weeks.length, 'week')}` }
+    const picked = await pickDialog(
+      courseId ? `Publish ${courses[0]} to the marketplace?` : 'Publish your courses to the marketplace?',
+      weeks.map((w) => ({ value: w.weekId, label: w.label, note: note(w), group: courseId ? undefined : w.course, on: !w.added && !theirs(w) })),
+      {
+        message: `Tick the weeks to publish, with their topics, questions, flashcards, slides and transcripts. Weeks already on the marketplace start unticked, so they aren’t there twice.${same ? ` ${plural(same, 'week')} you published ${same === 1 ? 'is' : 'are'} up to date and not shown.` : ''} Everyone on ${new URL(status.url).host} can see and add them. Your progress isn’t included. Only publish material you’re allowed to share.`,
+        confirmText: (n) => (n ? `Publish ${plural(n, 'week')}` : 'Publish')
+      }
     )
-    if (!ok) return false
-    await api.market.publishAll(courseId ? { courseId } : undefined)
-    toast(`Publishing ${plural(weeks.length, 'week')}. You can follow it in Jobs.`, 'info')
+    if (!picked?.length) return false
+    await api.market.publishAll({ ...(courseId ? { courseId } : {}), weekIds: picked })
+    toast(`Publishing ${plural(picked.length, 'week')}. You can follow it in Jobs.`, 'info')
     return true
   } catch (e) {
     toast(errorText(e), 'bad')

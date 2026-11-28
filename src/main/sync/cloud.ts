@@ -213,6 +213,20 @@ export function startCloudSync(): void {
   if (isOn()) void syncNow()
 }
 
+let lastNudge = 0
+/**
+ * The window came to the front (fetch what other devices did, like where you
+ * got to in a topic on your laptop) or went to the back (send what you did
+ * here before you switch devices). Not more than every 10 seconds.
+ */
+export function syncOnSwitch(leaving: boolean): void {
+  if (!isOn() || running) return
+  if (leaving && cloudStatus().pending === 0) return
+  if (Date.now() - lastNudge < 10_000) return
+  lastNudge = Date.now()
+  void syncNow()
+}
+
 export function stopCloudSync(): void {
   if (timer) clearInterval(timer)
   timer = null

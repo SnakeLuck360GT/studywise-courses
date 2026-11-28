@@ -119,7 +119,10 @@ export function App() {
         if (ev.type === 'fullscreen') document.documentElement.classList.toggle('is-fullscreen', ev.on)
         if (ev.type === 'claude:status') st.setClaude(ev.status)
         // Another device synced changes into this library: show them.
-        if (ev.type === 'sync' && ev.received) st.bump()
+        if (ev.type === 'sync' && ev.received) {
+          useStore.setState({ synced: st.synced + 1 })
+          st.bump()
+        }
         if (ev.type === 'open-files') openFiles(ev.paths)
         if (ev.type === 'nav') historyNav(ev.dir, 'system')
         if (ev.type === 'job') {

@@ -34,7 +34,15 @@ export const CourseQuestion = z.discriminatedUnion('type', [
   z.object({ type: z.literal('mcq'), q: z.string(), options: z.array(z.string()), answer: z.number().int(), ...extra }),
   z.object({ type: z.literal('true_false'), q: z.string(), answer: z.boolean(), ...extra }),
   z.object({ type: z.literal('fill_blank'), text: z.string(), ...extra }),
-  z.object({ type: z.literal('wrong_word'), text: z.string(), wrong: z.string(), correct: z.string(), ...extra }),
+  z.object({
+    type: z.literal('wrong_word'),
+    text: z.string(),
+    wrong: z.string(),
+    correct: z.string(),
+    /** Other versions of the sentence, each with a different key word wrong: one is picked each time it's asked. */
+    variants: z.array(z.object({ text: z.string(), wrong: z.string(), correct: z.string() })).optional(),
+    ...extra
+  }),
   z.object({ type: z.literal('order'), q: z.string(), items: z.array(z.string()), ...extra }),
   z.object({ type: z.literal('match'), q: z.string(), pairs: z.array(z.object({ term: z.string(), meaning: z.string() })), ...extra }),
   z.object({ type: z.literal('sort'), q: z.string(), buckets: z.array(z.string()), items: z.array(z.object({ item: z.string(), bucket: z.string() })), ...extra }),
@@ -653,12 +661,21 @@ export function sanitizeQuestion(q: CourseQuestion): CourseQuestion | null {
     case 'fill_blank':
       return parseBlanks(q.text).answers.length > 0 ? q : null
     case 'wrong_word': {
-      const wrong = t(q.wrong)
-      if (!wrong || !t(q.correct) || normalizeAnswer(wrong) === normalizeAnswer(q.correct)) return null
-      // The wrong word has to be in the sentence exactly once, or a tap is ambiguous.
-      const hits = [...q.text.matchAll(wordRe(wrong))].length
-      if (hits !== 1 || wrong.includes(' ')) return null
-      return { ...q, wrong }
+      const ok = (v: WrongWordVersion): WrongWordVersion | null => {
+        const wrong = t(v.wrong)
+        if (!wrong || !t(v.correct) || normalizeAnswer(wrong) === normalizeAnswer(v.correct)) return null
+        // The wrong word has to be in the sentence exactly once, or a tap is ambiguous.
+        const hits = [...v.text.matchAll(wordRe(wrong))].length
+        return hits === 1 && !wrong.includes(' ') ? { text: v.text, wrong, correct: t(v.correct) } : null
+      }
+      const main = ok(q)
+      // Versions that can't be asked are dropped, and so are repeats of the same wrong word.
+      const versions = [main, ...(q.variants ?? []).map(ok)].filter((v): v is WrongWordVersion => !!v)
+      const distinct = versions.filter((v, i) => versions.findIndex((x) => normalizeAnswer(x.wrong) === normalizeAnswer(v.wrong)) === i)
+      if (!distinct.length) return null
+      const [first, ...rest] = distinct
+      const { variants: _drop, ...base } = q
+      return { ...base, ...first, ...(rest.length ? { variants: rest } : {}) }
     }
     case 'order': {
       const items = q.items.map(t).filter(Boolean)
@@ -696,9 +713,29 @@ export function shuffleOptions(options: string[], answer: number, rand: () => nu
   return { options: order.map((i) => options[i]), answer: order.indexOf(answer) }
 }
 
-/** Every multiple-choice question with its options shuffled. */
-export function shuffleMcqs(qs: CourseQuestion[]): CourseQuestion[] {
-  return qs.map((q) => (q.type === 'mcq' ? { ...q, ...shuffleOptions(q.options, q.answer) } : q))
+/** Every multiple-choice question with its options shuffled, and each spot-the-wrong-word question at one of its versions. */
+export function shuffleMcqs(qs: CourseQuestion[], rand: () => number = Math.random): CourseQuestion[] {
+  return qs.map((q) => (q.type === 'mcq' ? { ...q, ...shuffleOptions(q.options, q.answer, rand) } : q.type === 'wrong_word' ? pickWrongWord(q, rand) : q))
+}
+
+export type WrongWordVersion = { text: string; wrong: string; correct: string }
+type WrongWordQuestion = Extract<CourseQuestion, { type: 'wrong_word' }>
+
+/** Every version of a spot-the-wrong-word question: the one showing first, then the others. */
+export function wrongWordVersions(q: WrongWordQuestion): WrongWordVersion[] {
+  return [{ text: q.text, wrong: q.wrong, correct: q.correct }, ...(q.variants ?? [])]
+}
+
+/**
+ * One of its versions, at random (a different one from the one showing when
+ * `other`), so it isn't always the same word that's wrong. The rest stay in
+ * variants, so the next time can pick another.
+ */
+export function pickWrongWord(q: WrongWordQuestion, rand: () => number = Math.random, other = false): WrongWordQuestion {
+  const all = wrongWordVersions(q)
+  if (all.length < 2) return q
+  const i = Math.min(all.length - 1, other ? 1 + Math.floor(rand() * (all.length - 1)) : Math.floor(rand() * all.length))
+  return { ...q, ...all[i], variants: all.filter((_, j) => j !== i) }
 }
 
 /**
@@ -718,7 +755,7 @@ export function moveAnswer(options: string[], answer: number, rand: () => number
 
 /** The same course question with its answers in new places, for when it comes back. */
 export function reshuffleQuestion(q: CourseQuestion, rand: () => number = Math.random): CourseQuestion {
-  return q.type === 'mcq' ? { ...q, ...moveAnswer(q.options, q.answer, rand) } : q
+  return q.type === 'mcq' ? { ...q, ...moveAnswer(q.options, q.answer, rand) } : q.type === 'wrong_word' ? pickWrongWord(q, rand, true) : q
 }
 
 // ---------------------------------------------------------------------------

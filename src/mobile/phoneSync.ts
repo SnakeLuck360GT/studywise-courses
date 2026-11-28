@@ -291,7 +291,8 @@ export function startAutoSync(): void {
   })
   setInterval(() => !document.hidden && canSync() && void syncNow(), 60_000)
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) void saveNow()
+    // Leaving the app: send what you did, so your other devices carry on from here.
+    if (document.hidden) void saveNow().then(() => (canSync() ? syncNow() : undefined))
     else if (canSync()) void syncNow()
   })
 }

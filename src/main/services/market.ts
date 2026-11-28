@@ -14,7 +14,7 @@ import { importWeek, weekContentHash, weekZip } from './weekShare'
 import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
-import { AUTO_PUBLISH_SETTING, IMPORTED_WEEKS_SETTING, planAdd, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, IMPORTED_WEEKS_SETTING, planAdd, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
 const KEY_SETTING = 'secret.marketKey' as const
@@ -327,7 +327,45 @@ function sameAsPublished(weekId: string, remote: MarketWeek): boolean {
  * 'changed' since you published it, or 'same' (up to date, so it's skipped).
  */
 export async function publishPlan(courseId?: string): Promise<PublishableWeek[]> {
-  const weeks = publishableWeeks(courseId)
+  const plan = await ownState(publishableWeeks(courseId))
+  // Weeks that came from the marketplace, and weeks someone else has already published: picked out so they aren't uploaded twice.
+  const imported = new Set([...getSetting<string[]>(IMPORTED_WEEKS_SETTING, []), ...Object.values(added()).map((a) => a.weekId)])
+  const others = await othersOnMarket(plan.map((w) => w.weekId)).catch(() => new Map<string, PublishableWeek['onMarket']>())
+  return plan.map((w) => ({ ...w, added: imported.has(w.weekId), onMarket: others.get(w.weekId) ?? null }))
+}
+
+/**
+ * For each of these weeks, the best copy of the same week number of the same
+ * course that someone else has published (not one published from here).
+ */
+async function othersOnMarket(weekIds: string[]): Promise<Map<string, PublishableWeek['onMarket']>> {
+  const out = new Map<string, PublishableWeek['onMarket']>()
+  if (!weekIds.length) return out
+  const d = getDb()
+  const info = d.prepare('SELECT w.id, w.label, c.id courseId, c.name, c.module FROM weeks w JOIN courses c ON c.id = w.course_id WHERE w.id = ?')
+  const weeks = weekIds.map((id) => info.get(id) as { id: string; label: string; courseId: string; name: string; module: string })
+  const fromHere = new Set(Object.values(published()))
+  const all = await listCourses()
+  const full = new Map<string, MarketWeek[]>()
+  for (const w of weeks) {
+    const n = weekNumber(w.label)
+    if (n === null) continue
+    const courses = all.filter((m) => sameCourse({ name: w.name, module: w.module }, { name: m.name, module: m.module }))
+    let best: MarketWeek | null = null
+    for (const m of courses) {
+      if (!full.has(m.id)) full.set(m.id, (await getCourse(m.id)).weeks)
+      for (const r of full.get(m.id)!) {
+        if (r.mine || fromHere.has(r.id) || weekNumber(r.label) !== n) continue
+        if (!best || r.writtenCount > best.writtenCount) best = r
+      }
+    }
+    if (best) out.set(w.id, { by: best.authors?.length ? best.authors.join(', ') : best.author, written: best.writtenCount, topics: best.topicCount })
+  }
+  return out
+}
+
+/** New, changed or the same as what you published. */
+async function ownState(weeks: { weekId: string; course: string; label: string }[]): Promise<PublishableWeek[]> {
   const on = published()
   if (!weeks.some((w) => on[w.weekId])) return weeks.map((w) => ({ ...w, state: 'new' as const }))
   // What's actually on the site now: a week taken down there needs publishing again.

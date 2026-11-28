@@ -123,6 +123,18 @@ interface TopicSession {
 }
 const sessions = new Map<string, TopicSession>()
 
+/**
+ * The last saved time (progress.lastStudied) this device knows for each topic:
+ * from loading it or from its own saves. A later one means another device has
+ * studied it since (it came in with a sync), so its place wins over this one's.
+ */
+const seen = new Map<string, string | null>()
+const newer = (a: string | null | undefined, b: string | null | undefined) => !!a && (!b || a > b)
+
+/** The same place: no step at the start of section 0 is the first notes. */
+const placeKey = (p: Pick<TopicProgress, 'section' | 'step' | 'done'>) =>
+  JSON.stringify([p.done, p.section, p.step ?? (p.section === 0 ? { kind: 'notes', section: 0 } : null)])
+
 export function TopicPage({ id, section, test = false }: { id: string; section?: number; test?: boolean }) {
   const go = useStore((s) => s.go)
   const openExplain = useStore((s) => s.openExplain)
@@ -160,7 +172,10 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
         // rewritten, or its progress was reset since.
         const kept = sessions.get(sessionKey)
         const reset = !test && !p.done && p.section === 0 && !p.step && !p.lastStudied
-        if (kept && section === undefined && kept.content === contentKey.current && !reset) {
+        // Studied on another device since: carry on from where you got to there, not from this device's session.
+        const elsewhere = !test && newer(p.lastStudied, seen.get(id))
+        seen.set(id, p.lastStudied)
+        if (kept && section === undefined && kept.content === contentKey.current && !reset && !elsewhere) {
           progress.current = { ...p }
           cards.current = kept.cards
           run.current = kept.run
@@ -218,11 +233,45 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
   const slot = slots[at] ?? emptySlot()
   const patch = (i: number, p: Partial<Slot>) => setSlots((cur) => ({ ...cur, [i]: { ...(cur[i] ?? emptySlot()), ...p } }))
 
+  /** Saves of this device's place still on their way. */
+  const saving = useRef(0)
   const save = (p: Partial<TopicProgress>) => {
     if (!progress.current || !topic) return
-    progress.current = { ...progress.current, ...p }
-    void api.courses.progress({ topicId: topic.id, progress: progress.current }).catch(() => {})
+    const before = progress.current
+    progress.current = { ...before, ...p }
+    // Just opening a topic where you were doesn't save: that would stamp this device's
+    // copy as newer and could undo progress another device hasn't synced yet.
+    const keys = Object.keys(p) as (keyof TopicProgress)[]
+    if (keys.every((k) => k === 'section' || k === 'step') && placeKey(before) === placeKey(progress.current)) return
+    saving.current++
+    void api.courses
+      .progress({ topicId: topic.id, progress: progress.current })
+      .then((t) => {
+        if (!newer(seen.get(topic.id), t.progress.lastStudied)) seen.set(topic.id, t.progress.lastStudied)
+      })
+      .catch(() => {})
+      .finally(() => saving.current--)
   }
+
+  // A sync brought in progress from another device while this is open: carry on from there.
+  const synced = useStore((s) => s.synced)
+  useEffect(() => {
+    if (!topic || test || !synced) return
+    let alive = true
+    void api.courses
+      .topic({ id })
+      .then((t) => {
+        // While a save of this device's is on its way, the time read back may be its own.
+        if (!alive || saving.current || !newer(t.progress.lastStudied, seen.get(id)) || placeKey(t.progress) === placeKey(progress.current ?? t.progress)) return
+        sessions.delete(sessionKey)
+        toast('Carrying on from where you got to on your other device.', 'info')
+        setReloadKey((k) => k + 1)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [synced])
 
   // Remember where you are, and wrap up at the end.
   useEffect(() => {

@@ -65,7 +65,7 @@ Types:
 - mcq: "q", 4 "options", "answer" is the index (0–3) of the right one. Vary where the right answer sits.
 - true_false: "q" is a statement; "answer" is true or false.
 - fill_blank: "text" is a sentence from the notes with the key words in double brackets: "Passing tests is [[evidence|support]] of correctness, not [[proof]]." Alternatives the marker should accept go after |.
-- wrong_word: "text" is a sentence with exactly one wrong word, "wrong" is that word and "correct" the right one. The wrong word must appear only once in the sentence, and must be a single word.
+- wrong_word: "text" is a sentence with exactly one wrong word, "wrong" is that word and "correct" the right one. The wrong word must appear only once in the sentence, and must be a single word. Also give "variants": 2–3 more versions of the same sentence, each { "text", "wrong", "correct" } with a different key word made wrong (a different term, number or direction each time, never a filler word), so the question isn't the same every time I see it. Across a topic, each wrong_word question tests a different key idea.
 - order: "q", and "items" listed in the correct order (the app shuffles them).
 - match: "q", and 3–5 "pairs" of { "term", "meaning" }.
 - sort: "q", 2–3 "buckets", and "items" of { "item", "bucket" } (e.g. Refactoring / Not refactoring).

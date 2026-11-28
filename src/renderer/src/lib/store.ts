@@ -99,6 +99,8 @@ interface State {
   /** Bumped when data changes elsewhere, so pages refetch. */
   version: number
   bump: () => void
+  /** Bumped when a sync brings in another device's changes (version is bumped too). */
+  synced: number
 
   /** Offline mode: nothing uses AI, and studying only asks questions marked without it (per device). */
   offline: boolean
@@ -183,6 +185,7 @@ export const useStore = create<State>((set, get) => ({
   setDropFiles: (f) => set({ dropFiles: f }),
   version: 0,
   bump: () => set({ version: get().version + 1 }),
+  synced: 0,
 
   offline: false,
   setOffline: (on, opts = {}) => {

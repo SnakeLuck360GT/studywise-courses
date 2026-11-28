@@ -117,6 +117,10 @@ export interface PublishableWeek {
   label: string
   /** new: not on the marketplace (or taken down there). changed: edited since you published it. same: up to date, so it's skipped. */
   state: 'new' | 'changed' | 'same'
+  /** It came from the marketplace (someone else's week, added here), so it's theirs already. */
+  added?: boolean
+  /** Someone else's copy of this week of the course is on the marketplace already: who, and how many of its topics are written. */
+  onMarket?: { by: string; written: number; topics: number } | null
 }
 
 /** "alex", "alex and sam", "alex, sam and 3 others". */

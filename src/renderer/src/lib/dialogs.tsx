@@ -16,7 +16,7 @@ interface Ask {
    * levels of detail, with optional instructions; "weektest" picks a test's
    * difficulty, with optional instructions.
    */
-  kind: 'text' | 'confirm' | 'choose' | 'plan' | 'write' | 'levels' | 'weektest'
+  kind: 'text' | 'confirm' | 'choose' | 'plan' | 'write' | 'levels' | 'weektest' | 'pick'
   message?: string
   /** For "levels": the levels there are to pick from, with a note on each (how many topics have it). */
   only?: NoteLevel[]
@@ -32,6 +32,10 @@ interface Ask {
   placeholder?: string
   /** For "weektest": the difficulty picked to start with. */
   testLevel?: WeekTestLevel
+  /** For "pick": a checklist, in groups, each ticked or not to start with. */
+  picks?: PickItem[]
+  /** For "pick": the main button's text for how many are ticked. */
+  pickText?: (n: number) => string
   resolve: (v: string | null) => void
 }
 
@@ -49,6 +53,30 @@ export function confirmOrElse(title: string, message: string, opts: { confirmTex
 }
 export function chooseDialog(title: string, options: { value: string; label: string }[], opts: { label?: string; confirmText?: string; initial?: string; message?: string } = {}): Promise<string | null> {
   return new Promise((resolve) => useDialog.getState().set({ title, kind: 'choose', options, ...opts, resolve }))
+}
+
+export interface PickItem {
+  value: string
+  label: string
+  /** A short note after it, like "already on the marketplace". */
+  note?: string
+  /** Items with the same group are listed under it. */
+  group?: string
+  on: boolean
+}
+
+/** Tick which of these to go ahead with: the values ticked, or null when cancelled. */
+export function pickDialog(title: string, picks: PickItem[], opts: { message?: string; confirmText?: (n: number) => string } = {}): Promise<string[] | null> {
+  return new Promise((resolve) =>
+    useDialog.getState().set({
+      title,
+      kind: 'pick',
+      message: opts.message,
+      picks,
+      pickText: opts.confirmText,
+      resolve: (v) => resolve(v === null ? null : (JSON.parse(v) as string[]))
+    })
+  )
 }
 
 /** The end-of-week test choice the plan dialog last had: off, or a difficulty. */
@@ -217,11 +245,54 @@ function LevelPicker({ value, onChange, multi, written, only, notes }: { value: 
   )
 }
 
+/** A checklist in groups, with All / None for each group. */
+function PickList({ picks, picked, onChange }: { picks: PickItem[]; picked: Set<string>; onChange: (s: Set<string>) => void }) {
+  const groups = [...new Set(picks.map((p) => p.group ?? ''))]
+  const set = (values: string[], on: boolean) => {
+    const next = new Set(picked)
+    for (const v of values) {
+      if (on) next.add(v)
+      else next.delete(v)
+    }
+    onChange(next)
+  }
+  return (
+    <div className="-mx-1 flex max-h-[50vh] flex-col gap-3 overflow-y-auto px-1">
+      {groups.map((g) => {
+        const items = picks.filter((p) => (p.group ?? '') === g)
+        const all = items.every((p) => picked.has(p.value))
+        return (
+          <div key={g} className="flex flex-col gap-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.84rem] font-medium text-ink/80">{g || 'Weeks'}</span>
+              <button type="button" className="text-[0.8rem] font-medium text-accent hover:underline" onClick={() => set(items.map((p) => p.value), !all)}>
+                {all ? 'None' : 'All'}
+              </button>
+            </div>
+            {items.map((p) => {
+              const on = picked.has(p.value)
+              return (
+                <label key={p.value} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1 hover:bg-surface-2/60">
+                  <input type="checkbox" className="sr-only" checked={on} onChange={() => set([p.value], !on)} />
+                  <span className={cx('grid size-[18px] shrink-0 place-items-center rounded-[5px] border transition-colors', on ? 'border-accent bg-accent text-white' : 'border-line')}>{on && <Check className="size-3" />}</span>
+                  <span className="min-w-0 flex-1 truncate text-[0.92rem]">{p.label}</span>
+                  {p.note && <span className="shrink-0 text-[0.78rem] text-muted">{p.note}</span>}
+                </label>
+              )
+            })}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export function DialogHost() {
   const ask = useDialog((s) => s.ask)
   const set = useDialog((s) => s.set)
   const [value, setValue] = useState('')
   const [levels, setLevels] = useState<NoteLevel[]>([])
+  const [picked, setPicked] = useState<Set<string>>(new Set())
   // Planning: also write an end-of-week test, and how hard. "weektest" uses the difficulty too.
   const [testOn, setTestOn] = useState(false)
   const [testLevel, setTestLevel] = useState<WeekTestLevel>('medium')
@@ -230,6 +301,7 @@ export function DialogHost() {
     if (ask) {
       setValue(ask.initial ?? ask.options?.[0]?.value ?? '')
       setLevels(ask.levels ?? ['standard'])
+      setPicked(new Set((ask.picks ?? []).filter((p) => p.on).map((p) => p.value)))
       const t = lastPlanTest()
       setTestOn(t.on)
       setTestLevel(ask.testLevel ?? t.level)
@@ -249,6 +321,7 @@ export function DialogHost() {
       return close(JSON.stringify({ levels, instructions: value.trim() }))
     }
     if (ask.kind === 'levels') return levels.length ? close(JSON.stringify(levels)) : undefined
+    if (ask.kind === 'pick') return picked.size ? close(JSON.stringify((ask.picks ?? []).filter((p) => picked.has(p.value)).map((p) => p.value))) : undefined
     if (ask.kind === 'plan') {
       localStorage.setItem(PLAN_TEST_KEY, JSON.stringify({ on: testOn, level: testLevel }))
       return close(JSON.stringify({ instructions: value.trim(), test: testOn ? testLevel : null }))
@@ -271,8 +344,8 @@ export function DialogHost() {
             {ask.cancelText ?? 'Cancel'}
           </Button>
           {ask.altText && <Button onClick={() => close('alt')}>{ask.altText}</Button>}
-          <Button variant={ask.danger ? 'danger' : 'primary'} onClick={ok} disabled={(ask.kind === 'write' || ask.kind === 'levels') && !levels.length}>
-            {ask.confirmText ?? 'OK'}
+          <Button variant={ask.danger ? 'danger' : 'primary'} onClick={ok} disabled={((ask.kind === 'write' || ask.kind === 'levels') && !levels.length) || (ask.kind === 'pick' && !picked.size)}>
+            {ask.kind === 'pick' && ask.pickText ? ask.pickText(picked.size) : (ask.confirmText ?? 'OK')}
             {many ? ` · ${levels.length} levels` : ''}
             {ask.kind === 'levels' && ask.only && (levels.length === ask.only.length ? ' all depths' : ` · ${levels.length} of ${ask.only.length} depths`)}
           </Button>
@@ -320,6 +393,7 @@ export function DialogHost() {
             <p className="text-[0.84rem] text-muted">A topic that isn’t written at any depth you pick comes in at the depth it has. You can switch depths, or write another, on the week page later.</p>
           </>
         )}
+        {ask.kind === 'pick' && ask.picks && <PickList picks={ask.picks} picked={picked} onChange={setPicked} />}
         {ask.kind === 'weektest' && (
           <>
             <div className="text-[0.84rem] font-medium text-ink/80">Difficulty</div>

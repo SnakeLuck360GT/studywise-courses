@@ -12,7 +12,7 @@ import { detectClaude, setOverridePath } from './ai/claudePath'
 import { registerIpc, broadcast, setAfterCall, refreshPlanUsage, runHandler } from './ipc'
 import { configureSyncServer, startSyncServer, stopSyncServer } from './sync/server'
 import { configureLink, startLinkSync, stopLinkSync } from './sync/link'
-import { configureCloud, startCloudSync, stopCloudSync } from './sync/cloud'
+import { configureCloud, startCloudSync, stopCloudSync, syncOnSwitch } from './sync/cloud'
 import { buildMenu } from './menu'
 import { loadWindowState, trackWindowState } from './windowState'
 import { onJobEvent, runningJobCount, setUsageProbe } from './jobs'
@@ -373,6 +373,9 @@ app.whenReady().then(async () => {
 
   app.on('activate', () => showWindow())
   app.on('browser-window-focus', updateBadge)
+  // Switching devices: fetch what the other one did when you come back, and send what you did here when you leave.
+  app.on('browser-window-focus', () => syncOnSwitch(false))
+  app.on('browser-window-blur', () => syncOnSwitch(true))
 })
 
 // Mac: keep running in the Dock when the window closes, so jobs keep going.

@@ -355,6 +355,44 @@ describe('public and private', () => {
     }
   })
 
+  it('publishing everything picks out weeks someone else published and weeks added from the marketplace', async () => {
+    const market = await import('../../src/main/services/market')
+    const repo = await import('../../src/main/db/repo')
+    const { setSecret } = await import('../../src/main/secrets')
+    const course = svc.createCourse({ name: 'Picked 101', level: '' })
+    const now = new Date().toISOString()
+    const weeks = ['Week 1', 'Week 2', 'Week 3'].map((l) => svc.addWeek(course.id, l))
+    for (const w of weeks)
+      getDb()
+        .prepare("INSERT INTO topics (id, course_id, week_id, key, position, plan, status, content, updated_at) VALUES (?, ?, ?, 't1', 0, '{}', 'ready', 'Notes', ?)")
+        .run(`topic-${w.id}`, course.id, w.id, now)
+    // Week 3 came from the marketplace.
+    repo.setSetting('market.importedWeeks', [weeks[2].id])
+    repo.setSetting('market.url', 'https://market.test')
+    setSecret('secret.marketKey', 'swm_test')
+    const theirs = (id: string, label: string, written: number) => ({ id, courseId: 'mc', label, number: 1, author: 'filip', topics: [], topicCount: 4, writtenCount: written, cardCount: 0, files: [], size: 1, plannedWith: null, writtenWith: [], downloads: 0, createdAt: now, updatedAt: now, mine: false })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const u = String(url)
+      const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+      if (u.includes('/api/courses?')) return ok({ courses: [{ id: 'mc', name: 'Picked 101', module: '', level: '', authors: ['filip'], weekCount: 2, topicCount: 8, cardCount: 0, models: [], downloads: 0, updatedAt: now, mine: false }] })
+      if (u.endsWith('/api/courses/mc')) return ok({ course: { id: 'mc', name: 'Picked 101', module: '', weeks: [theirs('r1', 'Week 1', 2), theirs('r1b', 'Week 1', 4), theirs('r3', 'Week 3', 4)] } })
+      throw new Error(`unexpected ${u}`)
+    })
+    try {
+      const plan = await market.publishPlan(course.id)
+      expect(plan.map((w) => [w.label, w.state, !!w.added, w.onMarket ?? null])).toEqual([
+        // The most written of their copies.
+        ['Week 1', 'new', false, { by: 'filip', written: 4, topics: 4 }],
+        ['Week 2', 'new', false, null],
+        ['Week 3', 'new', true, { by: 'filip', written: 4, topics: 4 }]
+      ])
+    } finally {
+      fetchMock.mockRestore()
+      setSecret('secret.marketKey', null)
+      repo.setSetting('market.importedWeeks', [])
+    }
+  })
+
   it('leaves whether a week is private out of the shared file', async () => {
     const course = svc.createCourse({ name: 'Share 101', level: '' })
     const w = svc.addWeek(course.id, 'Week 1', { private: true })

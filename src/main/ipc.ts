@@ -640,8 +640,10 @@ export const handlers = {
     /** Weeks that can be published (every course's, or one course's), and which are new, changed or already up to date. */
     publishable: h(z.object({ courseId: z.string().optional() }).optional(), (i) => market.publishPlan(i?.courseId)),
     /** Publish the new and changed ones as a job (it can take a while with slides to upload). Up-to-date weeks aren't uploaded again. */
-    publishAll: h(z.object({ courseId: z.string().optional() }).optional(), async (i) => {
-      const weeks = (await market.publishPlan(i?.courseId)).filter((w) => w.state !== 'same')
+    publishAll: h(z.object({ courseId: z.string().optional(), weekIds: z.array(id).max(2000).optional() }).optional(), async (i) => {
+      // Just the weeks you picked, when you picked some.
+      const picked = i?.weekIds ? new Set(i.weekIds) : null
+      const weeks = (await market.publishPlan(i?.courseId)).filter((w) => w.state !== 'same' && (!picked || picked.has(w.weekId)))
       if (!weeks.length) throw new Error('Everything is already on the marketplace and up to date.')
       const title = i?.courseId ? `Publish ${weeks[0].course}` : `Publish ${weeks.length} week${weeks.length === 1 ? '' : 's'}`
       return startJob('other', title, (ctx) => market.publishMany(weeks, ctx))
