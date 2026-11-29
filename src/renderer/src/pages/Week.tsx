@@ -35,7 +35,7 @@ import {
   FilePlus2,
   Merge,
   BookOpen, UploadCloud, Download } from 'lucide-react'
-import { NOTE_LEVEL_INFO, NOTE_LEVELS, READING_WEEK, showError, WEEK_TEST_INFO, asReadingWeek, isReadingWeek, notReadingWeek, unreviewedSections, weekNumber, type CourseFile, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
+import { NOTE_LEVEL_INFO, NOTE_LEVELS, READING_WEEK, isNoteLevel, showError, WEEK_TEST_INFO, asReadingWeek, isReadingWeek, notReadingWeek, unreviewedSections, weekNumber, type CourseFile, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
 import { estimateText, guessNote, topicSections, useUsageRate } from '../lib/usageEstimate'
 import { mergeWeekWith, offerPlan, switchLevel, switchWeekLevel, writeQuickReview, writeTopics, writeWeekTest } from '../lib/courseFlows'
 import { planUsageText, type JobInfo } from '@shared/types'
@@ -115,6 +115,13 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   // Every level any written topic has: more than one, and the week can switch them all at once.
   const weekLevels = NOTE_LEVELS.filter((l) => written.some((t) => t.levels.includes(l)))
   const shownLevels = [...new Set(written.map((t) => t.level))]
+  // Some written topics lack a level others have (a week merged from a quick-revision version and a standard one, say):
+  // picking a level then shows just the topics written at it, and All shows every topic.
+  const patchy = weekLevels.some((l) => written.some((t) => !t.levels.includes(l)))
+  const [depth, setDepth] = useWeekDepth(w.id)
+  const only = depth && patchy && weekLevels.includes(depth) ? depth : null
+  const shown = only ? w.topics.filter((t) => t.status !== 'ready' || t.levels.includes(only)) : w.topics
+  const hidden = only ? written.filter((t) => !t.levels.includes(only)) : []
   // Trimming recall cards: the whole week, or one topic. cut: Cut down flashcards (pick how far first).
   const [trim, setTrim] = useState<{ topicId?: string; title: string; cut?: boolean } | null>(null)
   // The end-of-week test being written (on its own, or straight after planning).
@@ -164,7 +171,9 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   const quickReview = async (topics: Topic[], name: string) => {
     if (await writeQuickReview(topics, name)) reload()
   }
-  const showWeekAt = async (level: NoteLevel) => {
+  const showWeekAt = async (level: NoteLevel | 'all') => {
+    if (level === 'all') return setDepth(null)
+    setDepth(level)
     if (await switchWeekLevel(written, level)) reload()
   }
   // Planning always asks first, with room for instructions that take priority.
@@ -364,12 +373,22 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
       {weekLevels.length > 1 && (
         <div className="mb-8 flex flex-wrap items-center gap-2 text-[0.88rem]">
           <span className="text-muted">Show the week’s notes as</span>
-          <Segmented
-            value={(shownLevels.length === 1 ? shownLevels[0] : '') as NoteLevel}
+          <Segmented<NoteLevel | 'all'>
+            value={only ?? (patchy ? 'all' : shownLevels.length === 1 ? shownLevels[0] : ('' as NoteLevel))}
             onChange={(l) => void showWeekAt(l)}
-            options={weekLevels.map((l) => ({ value: l, label: NOTE_LEVEL_INFO[l].label }))}
+            options={[...weekLevels.map((l) => ({ value: l as NoteLevel | 'all', label: NOTE_LEVEL_INFO[l].label })), ...(patchy ? [{ value: 'all' as const, label: 'All topics' }] : [])]}
           />
-          {shownLevels.length > 1 && <span className="text-muted">(mixed)</span>}
+          {!patchy && shownLevels.length > 1 && <span className="text-muted">(mixed)</span>}
+          {only && hidden.length > 0 && (
+            <span className="text-muted">
+              {plural(hidden.length, 'topic')} {hidden.length === 1 ? 'isn’t' : 'aren’t'} written as {NOTE_LEVEL_INFO[only].inline}, so {hidden.length === 1 ? 'it’s' : 'they’re'} hidden.{' '}
+              {!IS_MOBILE && (
+                <button className="font-medium text-accent hover:underline" onClick={() => void writeTopics(hidden, { levels: [only], title: `Write ${plural(hidden.length, 'topic')} as ${NOTE_LEVEL_INFO[only].inline}` }).then((ok) => ok && reload())}>
+                  Write {hidden.length === 1 ? 'it' : 'them'}
+                </button>
+              )}
+            </span>
+          )}
         </div>
       )}
 
@@ -440,8 +459,8 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
           )}
           {!planning && w.topics.length > 0 && (
             <ol className="flex flex-col gap-2">
-              {w.topics.map((t) => (
-                <TopicRow key={t.id} t={t} write={write} saveNote={saveNote} reload={reload} onTrim={() => setTrim({ topicId: t.id, title: t.content?.title ?? t.plan.title })} />
+              {shown.map((t) => (
+                <TopicRow key={t.id} t={t} n={w.topics.indexOf(t) + 1} write={write} saveNote={saveNote} reload={reload} onTrim={() => setTrim({ topicId: t.id, title: t.content?.title ?? t.plan.title })} />
               ))}
             </ol>
           )}
@@ -664,7 +683,38 @@ function FileRow({ f, canRemove, reload }: { f: CourseFile; canRemove: boolean; 
   )
 }
 
-function TopicRow({ t, write, saveNote, reload, onTrim }: { t: Topic; write: (topics: Topic[]) => void; saveNote: (t: Topic) => void; reload: () => void; onTrim: () => void }) {
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+
+/**
+ * Which level of detail a week's topics are shown at (null: all of them), kept
+ * per week on this device.
+ */
+function useWeekDepth(weekId: string): [NoteLevel | null, (l: NoteLevel | null) => void] {
+  const key = `sw.weekDepth.${weekId}`
+  const read = (): NoteLevel | null => {
+    try {
+      const v = localStorage.getItem(key)
+      return v && isNoteLevel(v) ? v : null
+    } catch {
+      return null
+    }
+  }
+  const [depth, setDepth] = useState<NoteLevel | null>(read)
+  useEffect(() => setDepth(read()), [weekId])
+  const set = (l: NoteLevel | null) => {
+    setDepth(l)
+    try {
+      if (l) localStorage.setItem(key, l)
+      else localStorage.removeItem(key)
+    } catch {
+      /* storage unavailable: just for now */
+    }
+  }
+  return [depth, set]
+}
+
+/** `n`: its place in the week (1-based), whatever its key says after merging. */
+function TopicRow({ t, n, write, saveNote, reload, onTrim }: { t: Topic; n: number; write: (topics: Topic[]) => void; saveNote: (t: Topic) => void; reload: () => void; onTrim: () => void }) {
   const go = useStore((s) => s.go)
   const jobs = useStore((s) => s.jobs)
   const job = runningJob(jobs, 'course_topic', 'topicId', t.id)
@@ -679,7 +729,6 @@ function TopicRow({ t, write, saveNote, reload, onTrim }: { t: Topic; write: (to
   const [open, setOpen] = useState(ready)
   const p = t.progress
   const headings = ready ? t.content!.sections.map((s) => s.heading) : t.plan.sections
-  const n = Number(t.key.match(/t(\d+)$/)?.[1] ?? t.position + 1)
   // Added by "Add new notes": sections you haven't reviewed yet, or a whole new topic.
   const fresh = new Set(unreviewedSections(t))
   return (

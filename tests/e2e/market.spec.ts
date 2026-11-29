@@ -69,6 +69,8 @@ const modal = () => win.locator('[data-modal]')
 /** A week's row on the marketplace course page. */
 const row = (label: string) => main().locator('div.rounded-xl.border').filter({ hasText: new RegExp(`^${label}\\s*by`) })
 const toCourses = () => main().getByRole('button', { name: 'Courses', exact: true }).click()
+/** The Marketplace link in the top bar. */
+const toMarket = () => win.getByRole('navigation').getByRole('link', { name: 'Marketplace', exact: true }).or(win.getByRole('navigation').getByRole('button', { name: 'Marketplace', exact: true })).first().click()
 
 test('download a marketplace course into the remembered course, weeks in order', async () => {
   await expect(win.getByRole('heading', { name: 'Welcome to Studywise.' })).toBeVisible()
@@ -80,11 +82,10 @@ test('download a marketplace course into the remembered course, weeks in order',
   await expect(modal()).toHaveCount(0)
 
   // Connect to the fake marketplace.
-  expect(await win.evaluate(([u]) => (globalThis as unknown as { studywise: { market: { configure: (i: { url: string; key: string }) => Promise<{ user: string }> } } }).studywise.market.configure({ url: u, key: 'swm_e2e' }), [url])).toEqual({ user: 'me' })
+  expect(await win.evaluate(([u]) => (globalThis as unknown as { studywise: { market: { configure: (i: { url: string; key: string }) => Promise<{ user: string }> } } }).studywise.market.configure({ url: u, key: 'swm_e2e' }), [url])).toEqual({ user: 'me', owner: false })
 
-  // Courses → Marketplace → the course.
-  await win.getByText('Courses', { exact: true }).first().click()
-  await main().getByRole('button', { name: /Marketplace/ }).click()
+  // Marketplace (in the top bar) → the course.
+  await toMarket()
   await main().getByRole('heading', { name: 'Fake 101' }).click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Fake 101')
 
@@ -98,7 +99,7 @@ test('download a marketplace course into the remembered course, weeks in order',
 
   // Back to the marketplace course: Week 5 shows you have it.
   await toCourses()
-  await main().getByRole('button', { name: /Marketplace/ }).click()
+  await toMarket()
   await main().getByRole('heading', { name: 'Fake 101' }).click()
   await expect(row('Week 5').getByText('In Fake 101')).toBeVisible()
   await expect(row('Week 5').getByRole('button', { name: 'Add again' })).toBeVisible()
