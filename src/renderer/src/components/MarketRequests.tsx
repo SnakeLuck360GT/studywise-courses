@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarCheck, Check, FileText, HandHeart, Paperclip, Plus, Sparkles, ThumbsUp, Trash2, X } from 'lucide-react'
-import { READING_WEEK, TEACHING_WEEKS, WEEKS_PER_MODULE, requestTitle, usageText, weekNumber, type MarketTask, type MarketWeek, type MissingInfo, type MissingWeek, type SlidesWanted, type UsageRate, type WeekRequest } from '@shared/market'
+import { MAKE_NUDGE_SETTING, READING_WEEK, TEACHING_WEEKS, WEEKS_PER_MODULE, requestTitle, usageText, weekNumber, type MarketTask, type MarketWeek, type MissingInfo, type MissingWeek, type SlidesWanted, type UsageRate, type WeekRequest } from '@shared/market'
 import { api, errorText } from '../lib/api'
 import { addMarketWeek, downloadMarketCourse } from '../lib/market'
 import { chooseDialog, confirmDialog } from '../lib/dialogs'
@@ -265,6 +265,13 @@ function TaskSettings({ rate }: { rate: UsageRate | null }) {
   const jobs = useStore((s) => s.jobs)
   const load = () => void api.market.task().then(setState).catch(() => setState(null))
   useEffect(load, [])
+  // The suggestion near the end of your 5-hour window (on unless turned off).
+  const [nudge, setNudge] = useState(true)
+  useEffect(() => void api.settings.all().then((st) => setNudge(st[MAKE_NUDGE_SETTING] !== false)).catch(() => {}), [])
+  const setNudgeOn = (on: boolean) => {
+    setNudge(on)
+    void api.settings.set({ key: MAKE_NUDGE_SETTING, value: on }).catch((e) => toast(errorText(e), 'bad'))
+  }
   if (!state) return null
   const t = taskOpen(state.task) ? state.task : null
   const running = t && jobs.some((j) => j.meta?.marketTask === t.id && j.status === 'running')
@@ -319,6 +326,12 @@ function TaskSettings({ rate }: { rate: UsageRate | null }) {
           )}
         </div>
       )}
+      <div className="mt-3 border-t border-line pt-3">
+        <Toggle checked={nudge} onChange={setNudgeOn} label={<span className="font-semibold">Suggest a week near the end of my Claude limit</span>} />
+        <p className="mt-1.5 text-[0.88rem] text-muted">
+          When your 5-hour limit is about to reset and you’ve used little of it, Studywise suggests a wanted week of one of your courses. It’s only a suggestion: nothing is made unless you press Make it. At most once a day.
+        </p>
+      </div>
     </div>
   )
 }

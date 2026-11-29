@@ -317,6 +317,18 @@ export interface WeekRequest {
   canRemove: boolean
 }
 
+/** Settings → the nudge near the end of your 5-hour window to make a wanted week of your course (on unless turned off). */
+export const MAKE_NUDGE_SETTING = 'market.makeNudge'
+
+/** A wanted week of your course to make, suggested near the end of your 5-hour window. */
+export interface MakeNudge {
+  request: WeekRequest
+  /** How much of the window is used, 0–1. */
+  used: number
+  /** When the window resets (unix seconds). */
+  resetsAt: number
+}
+
 /** Today's task: one request handed to you to make with your own AI. One a day at most. */
 export interface MarketTask {
   id: string

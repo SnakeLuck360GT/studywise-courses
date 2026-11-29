@@ -41,7 +41,7 @@ export function ReadyCard() {
   return (
     <section
       role="status"
-      className="pop-in fixed bottom-5 left-1/2 z-40 flex w-[min(820px,calc(100%-2rem))] -translate-x-1/2 flex-wrap items-center gap-4 rounded-xl border border-accent/30 bg-accent-soft px-5 py-4 shadow-[0_18px_40px_-18px_rgba(20,40,120,0.45)]"
+      className="pop-in pointer-events-auto flex w-full flex-wrap items-center gap-4 rounded-xl border border-accent/30 bg-accent-soft px-5 py-4 shadow-[0_18px_40px_-18px_rgba(20,40,120,0.45)]"
     >
       <div className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-accent-ink">
         <Download className="size-5" />

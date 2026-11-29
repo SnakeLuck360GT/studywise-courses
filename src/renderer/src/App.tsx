@@ -37,6 +37,7 @@ import { Market } from './pages/Market'
 import { MarketMatchesHost } from './components/MarketMatches'
 import { JobDock } from './components/JobLive'
 import { ReadyCard } from './components/ReadyCard'
+import { MakeNudgeCard } from './components/MakeNudgeCard'
 import { CoursePage } from './pages/Course'
 import { WeekPage } from './pages/Week'
 import { IS_MOBILE } from './lib/platform'
@@ -426,7 +427,11 @@ export function App() {
       <NewCourseModal />
       <JobDock />
       {/* A week you asked for on the marketplace is done: add it. */}
-      <ReadyCard />
+      {/* Cards at the bottom of the window: a week you asked for is ready; a week of your course to make before your limit resets. */}
+      <div className="pointer-events-none fixed bottom-5 left-1/2 z-40 flex w-[min(820px,calc(100%-2rem))] -translate-x-1/2 flex-col gap-3">
+        <MakeNudgeCard />
+        <ReadyCard />
+      </div>
       <CardPreviewModal />
       <CommandPalette />
       <ShortcutSheet />
