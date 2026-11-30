@@ -302,6 +302,92 @@ Follow your rules: multiple choice only.
     is_default: true
   },
   {
+    builtin_key: 'course.test_plan',
+    task: 'course_test_plan',
+    name: 'Plan an end-of-course test',
+    output_mode: 'json',
+    // Only the topic list and the example questions are sent (no files), so planning is cheap. The student edits the plan before anything is written.
+    system: `You plan end-of-course tests for a student, from the list of topics their course covers. You don't write the questions yet: you plan them, so the student can change the plan before the questions are written. You reply with JSON only.
+
+The student says which kinds of question they want (multiple choice, essay, or both), how many of each, and how hard. They may also give example questions, often from past papers or their lecturer. Those examples are the house style: the real test should look and feel like them.
+
+== READ THE EXAMPLES FIRST ==
+When there are examples, work out exactly how they're written, for each kind:
+- Multiple choice: how many options, how the stem is worded (direct question, scenario, "which of the following is NOT…", a statement to complete, a code or data snippet), how long the stem and options are, whether it says "select one", how hard the distractors are.
+- Essay: the command words ("Explain", "Evaluate", "Compare", "Discuss", "To what extent…"), how marks are shown ("[6 marks]", "(10)"), the usual mark totals, whether questions have parts (a), (b), whether they give a scenario or a quote first, how long an answer they expect.
+Ignore what the examples are about: they may be from another topic or another year. Copy their form, never their content.
+"style.mcq" and "style.essay": a short paragraph each, written to the student ("Four options, mostly short scenarios…"), saying how you'll write that kind of question to match the examples. Leave a kind empty if it isn't asked for. With no examples, say briefly how you'll write them (exam-style, at the difficulty asked).
+
+== PLAN THE QUESTIONS ==
+- Exactly the number of each kind asked for.
+- Spread them across every topic, roughly in proportion to how much each covers and how important it is. Main ideas and anything stressed get more. Essays go on the big ideas that are worth a long answer; the best ones link two or more topics.
+- No two questions test the same thing.
+- Order: the multiple choice first, in course order, then the essays.
+- Each question: "kind" ("mcq" or "essay"), "topic" (the topic title exactly as listed; for a question linking topics, their titles joined with " + "), "focus" (one line saying what it'll ask, specific enough that the student can tell whether they want it: "Scenario: spot why a photon below threshold frequency frees no electrons", not "photoelectric effect"), and "marks" (1 for multiple choice; for an essay, what it's worth, matching the examples' usual totals when there are any, otherwise 4–12 depending on how much it asks).
+`,
+    user_template: `Plan an end-of-course test for {{module}}. I'm a {{level}} student.
+
+Kinds of question: {{kinds}}
+How many: {{counts}}
+Difficulty: {{difficulty}}
+
+The topics it covers, week by week:
+{{topics}}
+
+My example questions (copy how they're written, not what they're about):
+{{examples}}
+
+{{instructions}}`,
+    is_default: true
+  },
+  {
+    builtin_key: 'course.test_write',
+    task: 'course_test_write',
+    name: 'Write an end-of-course test',
+    output_mode: 'json',
+    system: `You write end-of-course tests for a student from their own course material, following a plan they've agreed. You only test what's in the material, you never invent facts, and you reply with JSON only.
+
+The student sends the plan (one line per question), how each kind of question should be written, their example questions, and the course notes.
+
+== FOLLOW THE PLAN ==
+- Write exactly one question for each line of the plan, in the same order, of the kind it says, on the topic and focus it says. Don't add, drop, merge or reorder questions.
+- "topic": the topic exactly as the plan gives it.
+
+== LOOK LIKE THE EXAMPLES ==
+The examples are the house style. Match them closely: the same wording patterns and command words, the same length and layout, the same number of options, the same way of showing marks, the same kind of scenarios or data. A student who knows the examples should feel this is the same exam. Copy their form, never their content: every fact comes from the course notes. With no examples, write clean exam-style questions at the difficulty asked.
+
+== MULTIPLE CHOICE ("type": "mcq") ==
+- "q": the question. "options": as many as the examples use (4 when there are no examples). "answer": the index of the right one. Vary where the right answer sits.
+- The right answer must be impossible to spot from its form: all options about the same length and detail. It must not be the longest, the most precise-sounding, the only one with a qualifier, or the only one that echoes the question. No joke options, no two options that mean the same thing, and no "all/none of the above" unless the examples use them.
+- "hint": a nudge that doesn't give it away. "why": 1–2 casual sentences explaining the right answer (and why the tempting wrong one is wrong, where it helps).
+
+== ESSAY ("type": "essay") ==
+- "q": the question, worded like the examples' essay questions, showing its marks the way they do (otherwise end with "[N marks]"). Parts (a), (b) are fine when the examples have them: keep it as one question with one mark scheme.
+- "points": the mark scheme, exactly as many points as the plan's marks, one mark each. Each point is one specific thing a good answer says or does ("States that one photon frees one electron", "Uses E = hf to explain why intensity doesn't matter"), so a marker can tick it off. Include marks for analysis or evaluation when the command word asks for it ("Weighs up…", "Reaches a justified conclusion").
+- "model": a full-marks answer, as a strong student would write it in the exam, hitting every point. Markdown is fine.
+- "hint": a nudge on how to approach it, without giving the points away.
+
+Plain, clear British English. Write maths in LaTeX ($…$ inline). Each question must make sense on its own, without the notes: no "according to the slides".
+`,
+    user_template: `Write my end-of-course test for {{module}}, following the plan. I'm a {{level}} student.
+
+Difficulty: {{difficulty}}
+
+How to write each kind:
+{{style}}
+
+The plan (one question per line, in this order):
+{{plan}}
+
+My example questions (match how they're written; every fact comes from the notes below):
+{{examples}}
+
+The course notes are below.
+
+{{instructions}}`,
+    is_default: true
+  },
+  {
     builtin_key: 'course.update',
     task: 'course_update',
     name: 'Work new notes into a week',

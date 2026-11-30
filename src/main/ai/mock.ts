@@ -345,6 +345,58 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       }
       return { text: JSON.stringify(out), structured: out }
     }
+    case 'course_test_plan': {
+      // One question per topic in turn, as many of each kind as asked; says whether it saw examples.
+      const topics = v('topics')
+        .split('\n')
+        .map((l) => l.match(/^-\s*([^(]+?)\s*(\(|$)/)?.[1]?.trim())
+        .filter((t): t is string => !!t)
+      const essay = Number(v('counts').match(/(\d+) essay/)?.[1] ?? 0)
+      // Nothing asked for (a bare schema check): one multiple choice.
+      const mcq = Number(v('counts').match(/(\d+) multiple choice/)?.[1] ?? (essay ? 0 : 1))
+      const examples = !/^\(None/.test(v('examples'))
+      const topic = (i: number) => topics[i % Math.max(1, topics.length)] ?? ''
+      const out = {
+        style: {
+          mcq: mcq ? (examples ? 'Like your examples: short scenarios with four options.' : 'Exam-style, four options.') : '',
+          essay: essay ? (examples ? 'Like your examples: “Explain…” questions with the marks in brackets.' : 'Exam-style, marks in brackets.') : ''
+        },
+        questions: [
+          ...Array.from({ length: mcq }, (_, i) => ({ kind: 'mcq', topic: topic(i), focus: `What frees an electron (${i + 1})`, marks: 1 })),
+          ...Array.from({ length: essay }, (_, i) => ({ kind: 'essay', topic: topic(i), focus: `Explain the photoelectric effect (${i + 1})`, marks: 4 }))
+        ]
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
+    case 'course_test_write': {
+      // One question per line of the plan, of the kind it says, with as many mark-scheme points as its marks.
+      const planned = [...v('plan').matchAll(/^\d+\. (Multiple choice|Essay, (\d+) marks?) · (.*?) · (.*)$/gm)]
+      // No plan sent (a bare schema check): one multiple choice.
+      const lines = planned.length ? planned : [['', 'Multiple choice', '', '', 'A question']]
+      const out = {
+        questions: lines.map((m) =>
+          m[1] === 'Multiple choice'
+            ? {
+                type: 'mcq',
+                q: `${m[4]}: what frees an electron from a metal?`,
+                options: ['One photon with enough energy', 'Lots of dim photons together', 'Heating the metal slowly', 'A stronger magnetic field'],
+                answer: 0,
+                hint: 'Think about one photon and one electron.',
+                why: 'One photon gives all its energy to one electron.',
+                topic: m[3]
+              }
+            : {
+                type: 'essay',
+                q: `${m[4]}. [${m[2]} marks]`,
+                model: 'One photon gives all its energy to one electron, so only frequency matters.',
+                points: Array.from({ length: Number(m[2]) }, (_, i) => `Point ${i + 1}`),
+                hint: 'Start with one photon and one electron.',
+                topic: m[3]
+              }
+        )
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
     case 'course_update': {
       const ids = [...v('topics').matchAll(/"id": "([^"]+)"/g)].map((m) => m[1])
       const file = v('files').split(',')[0]?.replace(/\s*\(\d+ pages\)\s*$/, '').trim() || 'notes.txt'

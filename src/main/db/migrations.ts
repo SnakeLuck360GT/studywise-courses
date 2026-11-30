@@ -312,6 +312,10 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE weeks ADD COLUMN learnt INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE weeks ADD COLUMN revised INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE weeks ADD COLUMN confidence INTEGER;
+  `,
+  /* 19: a course can have an end-of-course test (multiple choice and essays, JSON), and one being set up or planned */ `
+  ALTER TABLE courses ADD COLUMN test TEXT;
+  ALTER TABLE courses ADD COLUMN test_draft TEXT;
   `
 ]
 

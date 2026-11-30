@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X } from 'lucide-react'
+import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap } from 'lucide-react'
 import { mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { declinedMarketWeek, marketMatches, offerMarketWeek, publishAllToMarket, setCourseVisibility } from '../lib/market'
 import { TrimCardsModal } from '../components/TrimCards'
-import { READING_WEEK, asReadingWeek, showError, examPhase, isReadingWeek, missingReadingWeek, nextWeekLabel, revisionMaxGapDays, sortWeeks, weekNumber, type CourseFocus, type CourseFull, type WeekFull, type WeekOrder } from '@shared/course'
+import { READING_WEEK, courseTestSummary, asReadingWeek, showError, examPhase, isReadingWeek, missingReadingWeek, nextWeekLabel, revisionMaxGapDays, sortWeeks, weekNumber, type CourseFocus, type CourseFull, type WeekFull, type WeekOrder } from '@shared/course'
 import { CourseFocusPicker, focusText } from '../components/CourseFocus'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
@@ -133,6 +133,11 @@ export function CoursePage({ id }: { id: string }) {
                   <MenuItem desktopOnly icon={c.private ? <Globe className="size-4" /> : <Lock className="size-4" />} onClick={() => (close(), void setCourseVisibility(c, !c.private).then((ok) => void (ok && load())))}>
                     {c.private ? 'Make course public' : 'Make course private…'}
                   </MenuItem>
+                  {topics.length > 0 && (
+                    <MenuItem icon={<GraduationCap className="size-4" />} onClick={() => (close(), go({ name: 'coursetest', courseId: c.id }))}>
+                      End-of-course test…
+                    </MenuItem>
+                  )}
                   <MenuItem icon={<CalendarDays className="size-4" />} onClick={() => (close(), setExamOpen(true))}>
                     {c.exam_date ? 'Change exam date…' : 'Set exam date…'}
                   </MenuItem>
@@ -220,6 +225,8 @@ export function CoursePage({ id }: { id: string }) {
         <Plus className="size-5" /> Add {c.weeks.length ? 'next week' : 'the first week'}
       </button>
 
+      {topics.length > 0 && <CourseTestCard c={c} />}
+
       {aiDeck && <DeckSettings deck={aiDeck} courseId={c.id} onClose={() => setAiDeck(null)} onSaved={() => setAiDeck(null)} />}
       {trimAll && (
         <TrimCardsModal
@@ -269,6 +276,64 @@ export function CoursePage({ id }: { id: string }) {
         />
       )}
     </Shell>
+  )
+}
+
+/** The end-of-course test: what it has, or a way in to set one up. Everything happens on its own page. */
+function CourseTestCard({ c }: { c: CourseFull }) {
+  const go = useStore((s) => s.go)
+  const jobs = useStore((s) => s.jobs)
+  const open = () => go({ name: 'coursetest', courseId: c.id })
+  const planning = runningJob(jobs, 'course_test_plan', 'courseId', c.id)
+  const writing = runningJob(jobs, 'course_test', 'courseId', c.id)
+  const t = c.test
+  const pct = (s: { score: number; total: number }) => `${Math.round((s.score / Math.max(1, s.total)) * 100)}%`
+  return (
+    <section className="mt-8">
+      <h2 className="mb-3 text-[1.1rem] font-semibold tracking-tight">End-of-course test</h2>
+      {planning || writing ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-accent/30 bg-accent-soft/40 px-5 py-4">
+          <GraduationCap className="size-5 text-accent" />
+          <div className="min-w-0 flex-1 font-semibold">{planning ? 'Planning the test…' : 'Writing the test…'}</div>
+          <Button size="sm" variant="soft" onClick={open}>
+            Open
+          </Button>
+        </div>
+      ) : t ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
+          <GraduationCap className="size-5 text-muted" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold">{courseTestSummary(t)}</div>
+            <div className="text-[0.88rem] text-muted">
+              {t.best
+                ? `Best ${t.best.score}/${t.best.total} marks (${pct(t.best)})${t.last && t.last.at !== t.best.at ? ` · last time ${t.last.score}/${t.last.total}` : ''}`
+                : 'Across the whole course. Take it from memory once you’ve studied it.'}
+            </div>
+          </div>
+          <Button size="sm" variant={t.best ? 'soft' : 'primary'} onClick={open}>
+            {t.best ? 'Take it again' : 'Take the test'}
+          </Button>
+        </div>
+      ) : c.test_draft?.plan ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
+          <GraduationCap className="size-5 text-muted" />
+          <div className="min-w-0 flex-1 text-[0.92rem]">
+            <span className="font-semibold">The plan is ready.</span> <span className="text-muted">Check it and change anything, then write the test.</span>
+          </div>
+          <Button size="sm" variant="primary" onClick={open}>
+            Check the plan
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line px-5 py-4">
+          <GraduationCap className="size-5 text-muted" />
+          <div className="min-w-0 flex-1 text-[0.9rem] text-muted">Test yourself on the whole course: multiple choice and/or essay questions, written like example questions you give. Claude plans it first, so you can change it.</div>
+          <Button size="sm" variant="soft" onClick={open}>
+            Set up a test…
+          </Button>
+        </div>
+      )}
+    </section>
   )
 }
 

@@ -47,6 +47,7 @@ import { MobileTopBar, MobileTabBar, MobileOnboarding, STUDY_ROUTES } from './co
 const Learn = lazy(() => import('./pages/Learn').then((m) => ({ default: m.Learn })))
 const TopicPage = lazy(() => import('./pages/Topic').then((m) => ({ default: m.TopicPage })))
 const WeekTestPage = lazy(() => import('./pages/WeekTest').then((m) => ({ default: m.WeekTestPage })))
+const CourseTestPage = lazy(() => import('./pages/CourseTest').then((m) => ({ default: m.CourseTestPage })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
 
 type Theme = 'system' | 'light' | 'dark'
@@ -162,6 +163,12 @@ export function App() {
             const test = r?.test ? `, and a ${r.test}-question end-of-week test` : ''
             if (first) toast(j.kind === 'course_outline' ? `${j.title.replace(/^Plan: /, '')}: topics planned${test}` : `${j.title.replace(/^Topic: /, '')} is ready`, 'good')
             if (first && r?.testError) toast(`The end-of-week test didn’t get written: ${r.testError} Try again from the week page.`, 'bad')
+          }
+          if (j.kind === 'course_test_plan' || j.kind === 'course_test') {
+            if (j.status !== 'done' || first) st.bump()
+            const n = (j.result as { questions?: number } | null)?.questions
+            const name = j.title.replace(/^(Plan test|Course test): /, '')
+            if (first) toast(j.kind === 'course_test_plan' ? `${name}: test planned${n ? ` (${n} questions)` : ''}. Have a look and change anything before it’s written.` : `${name}: end-of-course test ready${n ? ` (${n} questions)` : ''}`, 'good', st.route.name === 'coursetest' ? undefined : { label: 'Open', run: () => st.go({ name: 'coursetest', courseId: String(j.meta?.courseId ?? '') }) })
           }
           if (j.kind === 'course_week_test') {
             if (j.status !== 'done' || first) st.bump()
@@ -492,6 +499,8 @@ function Page({ route }: { route: Route }) {
       return <WeekPage courseId={route.courseId} weekId={route.weekId} />
     case 'weektest':
       return <WeekTestPage key={route.weekId} courseId={route.courseId} weekId={route.weekId} />
+    case 'coursetest':
+      return <CourseTestPage key={route.courseId} courseId={route.courseId} />
     case 'topic':
       return (
         <TopicPage

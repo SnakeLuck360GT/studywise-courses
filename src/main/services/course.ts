@@ -68,7 +68,20 @@ import {
   type WeekFull,
   type WeekTest,
   type WeekTestLevel,
-  type WeekTestQuestion
+  type WeekTestQuestion,
+  COURSE_TEST_LEVEL_INFO,
+  COURSE_TEST_MAX,
+  courseTestCounts,
+  courseTestExamples,
+  courseTestMarks,
+  isCourseTestKind,
+  type AiCourseTest,
+  type AiCourseTestPlan,
+  type CourseTest,
+  type CourseTestDraft,
+  type CourseTestPlan,
+  type CourseTestQuestion,
+  type CourseTestSetup
 } from '@shared/course'
 import {
   cardKey,
@@ -103,7 +116,7 @@ const WHOLE_PDF_PAGES = 40
 // Rows
 
 type CourseRow = Course & { note_folder_id?: string | null }
-type RawCourseRow = Omit<CourseRow, 'private' | 'focus'> & { private: number; focus?: string | null }
+type RawCourseRow = Omit<CourseRow, 'private' | 'focus' | 'test' | 'test_draft'> & { private: number; focus?: string | null; test?: string | null; test_draft?: string | null }
 type WeekRow = Omit<Week, 'recall_off' | 'private' | 'test' | 'error_at' | 'priority' | 'learnt' | 'revised' | 'confidence'> & {
   error_at?: string | null
   outline: string | null
@@ -191,7 +204,13 @@ const toWeek = ({ outline: _o, recall_off, private: p, planned_with: _p, test, e
   revised: !!revised,
   confidence: confidence ?? null
 })
-const toCourseRow = (r: RawCourseRow): CourseRow => ({ ...r, private: !!r.private, focus: json<string[]>(r.focus ?? null, []).filter(isCourseFocus) })
+const toCourseRow = (r: RawCourseRow): CourseRow => ({
+  ...r,
+  private: !!r.private,
+  focus: json<string[]>(r.focus ?? null, []).filter(isCourseFocus),
+  test: json<CourseTest | null>(r.test ?? null, null),
+  test_draft: json<CourseTestDraft | null>(r.test_draft ?? null, null)
+})
 
 function courseRow(id: string): CourseRow {
   const r = getDb().prepare('SELECT * FROM courses WHERE id = ?').get(id) as RawCourseRow | undefined
@@ -1676,6 +1695,230 @@ export function saveWeekTestScore(weekId: string, score: number, total: number):
 export function deleteWeekTest(weekId: string): Week {
   setWeek(weekId, { test: null })
   return toWeek(weekRow(weekId))
+}
+
+// ---------------------------------------------------------------------------
+// 1c. An end-of-course test: multiple choice and/or essays, across the course,
+// written like the example questions you give. Claude plans it (one cheap
+// call: just the topic list and your examples), you change the plan, then it's
+// written (one call with the course's notes).
+
+function setCourseTest(courseId: string, patch: { test?: CourseTest | null; test_draft?: CourseTestDraft | null }): void {
+  const sets = Object.keys(patch).map((k) => `${k} = @${k}`)
+  if (!sets.length) return
+  const vals = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v == null ? null : JSON.stringify(v)]))
+  getDb().prepare(`UPDATE courses SET ${sets.join(', ')} WHERE id = @id`).run({ ...vals, id: courseId })
+}
+
+/** A setup with everything in range: known kinds, counts within limits, only this course's weeks. */
+export function cleanCourseTestSetup(courseId: string, s: CourseTestSetup): CourseTestSetup {
+  const weekIds = new Set((getDb().prepare('SELECT id FROM weeks WHERE course_id = ?').all(courseId) as { id: string }[]).map((w) => w.id))
+  const kinds = [...new Set(s.kinds.filter(isCourseTestKind))]
+  const counts = courseTestCounts({ ...s, kinds })
+  return {
+    ...s,
+    kinds,
+    mcqCount: kinds.includes('mcq') ? counts.mcq : s.mcqCount,
+    essayCount: kinds.includes('essay') ? counts.essay : s.essayCount,
+    weekIds: s.weekIds.filter((id) => weekIds.has(id)),
+    exampleFiles: s.exampleFiles.filter((f) => f.text.trim())
+  }
+}
+
+/** The topics an end-of-course test covers: every topic of the weeks picked (every week when none are). */
+function courseTestTopics(courseId: string, setup: CourseTestSetup): { week: Week; topics: Topic[] }[] {
+  const c = getCourse(courseId)
+  const picked = setup.weekIds.length ? c.weeks.filter((w) => setup.weekIds.includes(w.id)) : c.weeks
+  return picked.filter((w) => w.topics.length).map((w) => ({ week: w, topics: w.topics }))
+}
+
+/** Save what you've picked and the plan as you change it (nothing else happens). */
+export function saveCourseTestDraft(courseId: string, draft: CourseTestDraft): Course {
+  courseRow(courseId)
+  setCourseTest(courseId, { test_draft: { setup: cleanCourseTestSetup(courseId, draft.setup), plan: draft.plan ? cleanPlan(draft.plan) : null } })
+  return courseRow(courseId)
+}
+
+function cleanPlan(plan: CourseTestPlan): CourseTestPlan {
+  const questions = plan.questions
+    .filter((q) => isCourseTestKind(q.kind) && q.focus.trim())
+    .map((q) => ({ kind: q.kind, topic: q.topic.trim(), focus: q.focus.trim(), marks: q.kind === 'mcq' ? 1 : Math.max(1, Math.min(COURSE_TEST_MAX.marks, Math.round(q.marks) || 1)) }))
+  return { style: { mcq: plan.style.mcq.trim(), essay: plan.style.essay.trim() }, questions, planned_at: plan.planned_at || now() }
+}
+
+const testDifficulty = (s: CourseTestSetup) =>
+  s.difficulty === 'examples' && !courseTestExamples(s) ? `${COURSE_TEST_LEVEL_INFO.medium.label}. ${COURSE_TEST_LEVEL_INFO.medium.about}` : `${COURSE_TEST_LEVEL_INFO[s.difficulty].label}. ${COURSE_TEST_LEVEL_INFO[s.difficulty].about}`
+
+/**
+ * Plan an end-of-course test: what each question will test, and how each kind
+ * will be written to match your examples. Saved as the draft, for you to change
+ * before the questions are written.
+ */
+export async function planCourseTest(courseId: string, setupIn: CourseTestSetup, ctx: JobContext): Promise<{ questions: number }> {
+  const course = courseRow(courseId)
+  ctx.meta({ courseId })
+  const setup = cleanCourseTestSetup(courseId, setupIn)
+  const counts = courseTestCounts(setup)
+  if (!counts.mcq && !counts.essay) throw new Error('Pick multiple choice, essays or both, and how many of each.')
+  const weeks = courseTestTopics(courseId, setup)
+  if (!weeks.length) throw new Error('Plan some weeks first: the test is made from their topics.')
+  // Saved straight away, so leaving the page doesn't lose what you picked.
+  setCourseTest(courseId, { test_draft: { setup, plan: null } })
+  const live = ctx.live ?? (() => {})
+  ctx.progress(`Planning the end-of-course test for ${course.name}…`)
+  live({ stage: 'Reading your examples and the topics…', percent: 0.05 })
+
+  const topics = weeks
+    .map(
+      ({ week, topics }) =>
+        `${week.label}:\n${topics
+          .map((t) => {
+            const p = t.plan
+            const bits = [p.goal, p.sections?.length ? `covers: ${p.sections.join('; ')}` : '', p.stressed?.length ? `stressed: ${p.stressed.join('; ')}` : ''].filter(Boolean)
+            return `- ${t.content?.title ?? p.title}${bits.length ? ` (${bits.join(' · ')})` : ''}`
+          })
+          .join('\n')}`
+    )
+    .join('\n\n')
+  const examples = courseTestExamples(setup)
+  const r = await runAI<AiCourseTestPlan>({
+    task: 'course_test_plan',
+    vars: {
+      module: course.module || course.name,
+      level: course.level,
+      topics,
+      kinds: setup.kinds.filter((k) => counts[k] > 0).map((k) => (k === 'mcq' ? 'multiple choice' : 'essay')).join(' and '),
+      counts: [counts.mcq ? `${counts.mcq} multiple choice` : '', counts.essay ? `${counts.essay} essay` : ''].filter(Boolean).join(', '),
+      difficulty: testDifficulty(setup),
+      examples: examples || '(None: write them exam-style.)',
+      instructions: priorityInstructions(setup.instructions)
+    },
+    deckId: ensureWeekDeck(weeks[0].week.id),
+    signal: ctx.signal
+  })
+  live({ stage: 'Checking the plan…', percent: 0.95 })
+  const titles = new Map(weeks.flatMap((w) => w.topics).map((t) => [(t.content?.title ?? t.plan.title).toLowerCase(), t.content?.title ?? t.plan.title]))
+  const items = r.data.questions
+    .filter((q) => counts[q.kind] > 0)
+    .map((q) => ({ kind: q.kind, topic: titles.get(q.topic.trim().toLowerCase()) ?? q.topic.trim(), focus: q.focus, marks: q.marks }))
+  // Exactly what was asked for: extras dropped (multiple choice first, then essays, as planned).
+  const plan = cleanPlan({
+    style: { mcq: counts.mcq ? r.data.style.mcq : '', essay: counts.essay ? r.data.style.essay : '' },
+    questions: [...items.filter((q) => q.kind === 'mcq').slice(0, counts.mcq), ...items.filter((q) => q.kind === 'essay').slice(0, counts.essay)],
+    planned_at: now()
+  })
+  if (!plan.questions.length) throw new Error('Claude didn’t plan any questions. Try again.')
+  setCourseTest(courseId, { test_draft: { setup, plan } })
+  return { questions: plan.questions.length }
+}
+
+/** The course's notes for writing the test, sharing one call's worth of text between its topics. */
+async function courseTestSource(weeks: { week: Week; topics: Topic[] }[], courseId: string): Promise<string> {
+  const topics = weeks.flatMap((w) => w.topics.map((t) => ({ week: w.week, t })))
+  const written = topics.filter((x) => x.t.content)
+  // Nothing written yet: the weeks' files stand in.
+  if (!written.length) {
+    const files = listFiles(courseId).filter((f) => weeks.some((w) => w.week.id === f.week_id) && existsSync(f.path))
+    const texts: { name: string; text: string }[] = []
+    for (const f of files) {
+      const text = await fileText(f).catch(() => null)
+      if (text) texts.push({ name: f.name, text })
+    }
+    const share = texts.length ? Math.floor(ONE_CALL_CHARS / texts.length) : 0
+    if (texts.length) return texts.map((t) => fileBlock(t.name, t.text.slice(0, share))).join('\n\n')
+  }
+  const share = Math.floor(ONE_CALL_CHARS / Math.max(1, topics.length))
+  return topics
+    .map(({ week, t }) => {
+      const title = t.content?.title ?? t.plan.title
+      const body = t.content
+        ? t.content.sections.map((s) => `## ${s.heading}\n${s.notes}`).join('\n\n')
+        : `(Not written yet: its plan.)\n${t.plan.goal}\n${[...(t.plan.sections ?? []), ...(t.plan.stressed ?? []).map((x) => `Stressed: ${x}`)].map((x) => `- ${x}`).join('\n')}`
+      return fileBlock(`${week.label} · ${title}`, body.slice(0, share))
+    })
+    .join('\n\n')
+}
+
+/**
+ * Write the end-of-course test to the plan (as you've changed it). Replaces
+ * the test the course had, and its scores. The plan stays as the draft.
+ */
+export async function writeCourseTest(courseId: string, draft: CourseTestDraft, ctx: JobContext): Promise<{ questions: number }> {
+  const course = courseRow(courseId)
+  ctx.meta({ courseId })
+  const setup = cleanCourseTestSetup(courseId, draft.setup)
+  if (!draft.plan) throw new Error('Plan the test first.')
+  const plan = cleanPlan(draft.plan)
+  if (!plan.questions.length) throw new Error('The plan has no questions. Add some, or plan it again.')
+  setCourseTest(courseId, { test_draft: { setup, plan } })
+  const weeks = courseTestTopics(courseId, setup)
+  if (!weeks.length) throw new Error('Plan some weeks first: the test is made from their topics.')
+  const live = ctx.live ?? (() => {})
+  ctx.progress(`Writing the end-of-course test for ${course.name}…`)
+  live({ stage: 'Reading the course notes…', percent: 0.03 })
+  const source = await courseTestSource(weeks, courseId)
+  const has = (k: 'mcq' | 'essay') => plan.questions.some((q) => q.kind === k)
+  const style = [has('mcq') ? `Multiple choice: ${plan.style.mcq || 'exam-style.'}` : '', has('essay') ? `Essay: ${plan.style.essay || 'exam-style.'}` : ''].filter(Boolean).join('\n')
+  const planText = plan.questions
+    .map((q, i) => `${i + 1}. ${q.kind === 'mcq' ? 'Multiple choice' : `Essay, ${q.marks} mark${q.marks === 1 ? '' : 's'}`} · ${q.topic || 'any topic'} · ${q.focus}`)
+    .join('\n')
+
+  live({ stage: 'Sending it to Claude…', percent: 0.08, log: [`${plan.questions.length} questions planned`] })
+  const r = await runAI<AiCourseTest>({
+    task: 'course_test_write',
+    vars: {
+      module: course.module || course.name,
+      level: course.level,
+      plan: planText,
+      style,
+      difficulty: testDifficulty(setup),
+      examples: courseTestExamples(setup) || '(None: write them exam-style.)',
+      source_text: source,
+      instructions: priorityInstructions(setup.instructions)
+    },
+    deckId: ensureWeekDeck(weeks[0].week.id),
+    signal: ctx.signal
+  })
+  live({ stage: 'Checking the questions…', percent: 0.97 })
+  const questions = courseTestQuestions(r.data)
+  if (!questions.length) throw new Error('Claude didn’t write any usable questions. Try again.')
+  const test: CourseTest = { setup, questions, written_at: now(), last: null, best: null }
+  setCourseTest(courseId, { test })
+  touchCourse(courseId)
+  return { questions: questions.length }
+}
+
+/** The questions Claude wrote that can be asked: essays become "explain" questions, marked against their mark scheme. */
+export function courseTestQuestions(out: AiCourseTest): CourseTestQuestion[] {
+  const qs: CourseTestQuestion[] = []
+  for (const q of out.questions) {
+    const topic = q.topic.trim()
+    const [ok] =
+      q.type === 'mcq'
+        ? sanitizeQuestions([{ type: 'mcq', q: q.q, options: q.options, answer: q.answer, hint: q.hint, why: q.why }])
+        : sanitizeQuestions([{ type: 'explain', q: q.q, model: q.model, points: q.points.slice(0, COURSE_TEST_MAX.marks), hint: q.hint, why: '' }])
+    if (ok?.type !== 'mcq' && ok?.type !== 'explain') continue
+    qs.push(topic ? { ...ok, topic } : ok)
+  }
+  return qs
+}
+
+/** Save a go at the course's test (in marks): the last score, and the best if it beats it. */
+export function saveCourseTestScore(courseId: string, score: number, total: number): Course {
+  const c = courseRow(courseId)
+  if (!c.test) throw new Error('This course has no end-of-course test.')
+  const s = { score, total, at: now() }
+  const ratio = (x: { score: number; total: number } | null) => (x && x.total ? x.score / x.total : -1)
+  setCourseTest(courseId, { test: { ...c.test, last: s, best: ratio(s) >= ratio(c.test.best) ? s : c.test.best } })
+  return courseRow(courseId)
+}
+
+/** What the course's test is out of, in marks. */
+export const courseTestTotal = (t: Pick<CourseTest, 'questions'>) => t.questions.reduce((n, q) => n + courseTestMarks(q), 0)
+
+export function deleteCourseTest(courseId: string): Course {
+  setCourseTest(courseId, { test: null })
+  return courseRow(courseId)
 }
 
 // ---------------------------------------------------------------------------

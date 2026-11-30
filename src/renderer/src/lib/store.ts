@@ -30,6 +30,8 @@ export type Route =
   | { name: 'topic'; id: string; section?: number; test?: boolean }
   /** A week's end-of-week test (multiple choice). */
   | { name: 'weektest'; courseId: string; weekId: string }
+  /** A course's end-of-course test: set it up, plan it, change the plan, write it, take it. */
+  | { name: 'coursetest'; courseId: string }
   /** The course marketplace; with courseId, one course's weeks. */
   | { name: 'market'; courseId?: string }
 
