@@ -75,7 +75,6 @@ export const CHANNELS = [
   'courses.writeCourseTest',
   'courses.courseTestScore',
   'courses.deleteCourseTest',
-  'courses.setCoding',
   'courses.writeWalkthrough',
   'courses.walkProgress',
   'courses.reviewCode',

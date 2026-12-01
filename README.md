@@ -44,7 +44,7 @@ Each topic is taught in short sections: a screen of notes, then a few quick ques
 
 ## Coding walkthroughs
 
-For a coding module, turn on **Coding course** in the course's ⋯ menu and say what language it's in. Each week then gets a **Coding walkthrough**, a bit like a W3Schools tutorial: a step explains some of the week's code and shows an example with what it prints, then it's your turn. You write it yourself, fill in the blanks, fix the bug or predict the output, picked at random. Fill-ins and predictions are marked straight away, code you write is checked for the key parts, and **Ask Claude to review** tells you whether it works, what it prints and which line to fix.
+For a coding module, tick **Coding walkthrough** when you write a week, next to Standard, Quick revision and In-depth (or week ⋯ → Write for this week → Coding walkthrough…). You don't pick the language: Claude reads it off the week's slides. Each week then gets a **Coding walkthrough**, a bit like a W3Schools tutorial: a step explains some of the week's code and shows an example with what it prints, then it's your turn. You write it yourself, fill in the blanks, fix the bug or predict the output, picked at random. Fill-ins and predictions are marked straight away, code you write is checked for the key parts, and **Ask Claude to review** tells you whether it works, what it prints and which line to fix.
 
 ## Flashcards
 

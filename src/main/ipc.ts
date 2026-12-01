@@ -524,8 +524,6 @@ export const handlers = {
     }),
     courseTestScore: h(z.object({ courseId: id, score: z.number().min(0), total: z.number().int().min(1) }), (i) => course.saveCourseTestScore(i.courseId, i.score, i.total)),
     deleteCourseTest: h(z.object({ courseId: id }), (i) => course.deleteCourseTest(i.courseId)),
-    /** Make a course a coding course, with its language ('' lets Claude work it out), or not (null): coding courses get walkthroughs. */
-    setCoding: h(z.object({ courseId: id, lang: z.string().max(60).nullable() }), (i) => walk.setCourseCoding(i.courseId, i.lang)),
     /** Write (or write again) a week's coding walkthrough: explain, show, then you try. */
     writeWalkthrough: h(z.object({ weekId: id, instructions: z.string().max(4000).default('') }), (i) => {
       const c = course.getCourse(course.getCourseIdForWeek(i.weekId))

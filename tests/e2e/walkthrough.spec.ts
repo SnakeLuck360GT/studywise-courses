@@ -5,9 +5,10 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import JSZip from 'jszip'
 
-// Coding walkthroughs: turn on Coding course, write a week's walkthrough, and
-// go through it: whichever exercise each step picks at random, answer it,
-// check it, and have Claude review code you wrote.
+// Coding walkthroughs: write a week's walkthrough (an option alongside the
+// levels of detail when writing the week; the language comes from the slides),
+// and go through it: whichever exercise each step picks at random, answer it,
+// check it, and have Claude review code you wrote. Also the ⋯ menus' sub-sections.
 
 let app: ElectronApplication
 let win: Page
@@ -27,8 +28,11 @@ async function studyweek(): Promise<Buffer> {
   const plan = { id: 'w1t1', title: content.title, goal: content.goal, sections: headings, needs: [], sources: [] }
   const week = { id: weekId, course_id: courseId, position: 0, label: 'Week 1', status: 'ready', error: null, outline: null }
   const topic = { id: randomUUID(), course_id: courseId, week_id: weekId, key: 'w1t1', position: 0, plan: JSON.stringify(plan), status: 'ready', error: null, content: JSON.stringify(content), level: 'standard', versions: '{}', progress: '{}', written_with: '{}' }
+  // A second topic, planned but not written yet, so the week offers Write (with its coding walkthrough option).
+  const plan2 = { id: 'w1t2', title: 'While loops', goal: 'Loop until something changes', sections: ['While loops'], needs: [], sources: [] }
+  const planned = { ...topic, id: randomUUID(), key: 'w1t2', position: 1, plan: JSON.stringify(plan2), status: 'planned', content: null }
   const zip = new JSZip()
-  zip.file('week.json', JSON.stringify({ app: 'studywise-courses', kind: 'week', format: 1, exportedAt: new Date().toISOString(), course: { name: 'Programming 1', module: '', level: '' }, week, files: [], topics: [topic], cards: [] }))
+  zip.file('week.json', JSON.stringify({ app: 'studywise-courses', kind: 'week', format: 1, exportedAt: new Date().toISOString(), course: { name: 'Programming 1', module: '', level: '' }, week, files: [], topics: [topic, planned], cards: [] }))
   return zip.generateAsync({ type: 'nodebuffer' })
 }
 
@@ -71,7 +75,7 @@ async function answer(): Promise<string> {
   return kind
 }
 
-test('turn on Coding course, write a walkthrough and go through it', async () => {
+test('write a coding walkthrough alongside the notes and go through it', async () => {
   await expect(win.getByRole('heading', { name: 'Welcome to Studywise.' })).toBeVisible()
   for (let i = 0; i < 4; i++) {
     await win.getByRole('button', { name: /^(Continue|Skip for now)$/ }).click()
@@ -87,26 +91,40 @@ test('turn on Coding course, write a walkthrough and go through it', async () =>
   await win.getByText('Programming 1').first().click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Programming 1')
 
-  // Not a coding course yet: the week has no walkthrough section.
+  // The course ⋯ menu is in sub-sections, and has no Coding course switch any more.
+  await win.getByRole('button', { name: 'More' }).click()
+  await expect(win.getByRole('button', { name: 'AI for this course' })).toBeVisible()
+  await expect(win.getByText(/Coding course/)).toHaveCount(0)
+  await win.getByRole('button', { name: 'Study & exams' }).click()
+  await expect(win.getByText('End-of-course test…')).toBeVisible()
+  await expect(win.getByText('Rename course')).toHaveCount(0)
+  await shot('1-course-menu')
+  await win.keyboard.press('Escape')
+  await expect(win.getByText('Rename course')).toBeVisible()
+  await win.keyboard.press('Escape')
+
+  // Not tailored as coding: the week has no walkthrough section until one is written.
   await win.getByText('Week 1').first().click()
   await expect(win.getByRole('heading', { name: 'Files' })).toBeVisible()
   await expect(win.getByRole('heading', { name: 'Coding walkthrough' })).toHaveCount(0)
-  await win.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Programming 1')
 
-  // ⋯ → Coding course…, in C++.
-  await win.getByRole('button', { name: 'More' }).click()
-  await win.getByRole('menuitem', { name: /Coding course/ }).or(win.getByText('Coding course…')).first().click()
-  await win.getByPlaceholder('e.g. C++').fill('C++')
-  await shot('1-coding-course')
-  await win.getByRole('button', { name: 'Turn on', exact: true }).click()
-  await expect(win.getByText(/Coding course on/)).toBeVisible()
+  // ⋯ → Write for this week › Coding walkthrough…: no language to pick, it's read from the slides.
+  await win.getByRole('button', { name: 'Week 1 options' }).click()
+  await win.locator('[data-menu]').getByRole('button', { name: 'Write for this week' }).click()
+  await shot('2-week-menu')
+  await win.getByText('Coding walkthrough…').click()
+  await expect(win.getByText(/in the language the slides use/)).toBeVisible()
+  await win.getByRole('button', { name: 'Cancel', exact: true }).click()
 
-  // The week now offers one.
-  await win.getByText('Week 1').first().click()
-  await expect(win.getByRole('heading', { name: 'Coding walkthrough' })).toBeVisible()
-  await win.getByRole('button', { name: 'Coding walkthrough…' }).click()
-  await win.getByPlaceholder('Leave empty for the usual walkthrough').fill('Keep it to loops')
+  // Writing the week: the coding walkthrough is an option alongside Standard, Quick and In-depth.
+  await win.getByRole('button', { name: /^Write 1 more/ }).click()
+  const coding = win.locator('[data-coding-option]')
+  await expect(coding).toHaveAttribute('aria-checked', 'false')
+  await coding.click()
+  // Just the walkthrough: untick the notes.
+  await win.getByRole('checkbox', { name: /^Standard/ }).click()
+  await win.getByPlaceholder(/More code examples/).fill('Keep it to loops')
+  await shot('3-write-options')
   await win.getByRole('button', { name: 'Write walkthrough', exact: true }).click()
   const card = win.locator('[data-walkthrough-card]')
   await expect(card).toBeVisible({ timeout: 20000 })

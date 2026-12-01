@@ -115,16 +115,13 @@ describe('tidying what Claude writes', () => {
 })
 
 describe('coding walkthroughs (mock AI)', () => {
-  it('needs a coding course, writes a walkthrough, saves progress and reviews code', async () => {
+  it('writes a walkthrough for any week, saves progress and reviews code', async () => {
     const course = svc.createCourse({ name: 'Programming', level: 'first-year' })
     const w = svc.addWeek(course.id)
     await svc.addFiles(w.id, [resolve('tests/fixtures/photoelectric-lecture.pdf')])
     await svc.planWeek(w.id, ctx())
-    expect(svc.getCourse(course.id).code_lang).toBeNull()
-    await expect(walk.writeWalkthrough(w.id, ctx())).rejects.toThrow(/Coding course/)
 
-    walk.setCourseCoding(course.id, '  C++ ')
-    expect(svc.getCourse(course.id).code_lang).toBe('C++')
+    // No course setting to turn on first, and no language to give: Claude reads it off the slides (the mock answers C++ only when asked to work it out).
     expect((await walk.writeWalkthrough(w.id, ctx())).steps).toBe(2)
     const wt = svc.getCourse(course.id).weeks[0].walkthrough!
     expect(wt.language).toBe('C++')
@@ -168,10 +165,6 @@ describe('coding walkthroughs (mock AI)', () => {
     expect(copy.walkthrough!.steps).toHaveLength(2)
     expect(copy.walkthrough!.progress).toEqual({ step: 0, done: [] })
 
-    // Turning it off keeps what's written.
-    walk.setCourseCoding(course.id, null)
-    expect(svc.getCourse(course.id).code_lang).toBeNull()
-    expect(svc.getCourse(course.id).weeks[0].walkthrough).not.toBeNull()
     walk.deleteWalkthrough(w.id)
     expect(svc.getCourse(course.id).weeks[0].walkthrough).toBeNull()
   })

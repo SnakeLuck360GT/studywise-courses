@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, CodeXml } from 'lucide-react'
-import { mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
+import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap } from 'lucide-react'
+import { looksLikeCoding, mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { declinedMarketWeek, marketMatches, offerMarketWeek, publishAllToMarket, setCourseVisibility } from '../lib/market'
 import { TrimCardsModal } from '../components/TrimCards'
@@ -12,7 +12,7 @@ import { askText, confirmDialog } from '../lib/dialogs'
 import { Shell, PageTitle } from '../components/Shell'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
 import { IS_MOBILE } from '../lib/platform'
-import { Button, Field, Input, Menu, MenuItem, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle } from '../components/ui'
+import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle } from '../components/ui'
 import { FileDrop } from './Courses'
 import { runningJob } from './Week'
 import { DeckSettings } from './Deck'
@@ -28,7 +28,6 @@ export function CoursePage({ id }: { id: string }) {
   const [trimAll, setTrimAll] = useState(false)
   const [examOpen, setExamOpen] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)
-  const [codingOpen, setCodingOpen] = useState(false)
   const load = () =>
     api.courses
       .get({ id })
@@ -62,8 +61,10 @@ export function CoursePage({ id }: { id: string }) {
   if (!c) return null
 
   const topics = c.weeks.flatMap((w) => w.topics)
+  // Every level of detail, and a coding walkthrough of each week the topics are in.
   const write = async (list: typeof topics) => {
-    if (await writeTopics(list)) void load()
+    const weeks = c.weeks.filter((w) => list.some((t) => t.week_id === w.id))
+    if (await writeTopics(list, { weeks, coding: looksLikeCoding(c) })) void load()
   }
   const rename = async () => {
     const name = await askText('Rename course', { initial: c.name, confirmText: 'Rename' })
@@ -126,44 +127,51 @@ export function CoursePage({ id }: { id: string }) {
                   <MenuItem icon={<Plus className="size-4" />} onClick={() => (close(), setAdding(true))}>
                     Add a week
                   </MenuItem>
-                  {topics.some((t) => t.status === 'ready') && !c.private && (
-                    <MenuItem desktopOnly icon={<Store className="size-4" />} onClick={() => (close(), void publishAllToMarket(id))}>
-                      Publish course to marketplace…
+                  <MenuSub label="Study & exams" icon={<GraduationCap className="size-4" />}>
+                    {topics.length > 0 && (
+                      <MenuItem icon={<GraduationCap className="size-4" />} onClick={() => (close(), go({ name: 'coursetest', courseId: c.id }))}>
+                        End-of-course test…
+                      </MenuItem>
+                    )}
+                    <MenuItem icon={<CalendarDays className="size-4" />} onClick={() => (close(), setExamOpen(true))}>
+                      {c.exam_date ? 'Change exam date…' : 'Set exam date…'}
                     </MenuItem>
+                  </MenuSub>
+                  {(topics.some((t) => t.card_count > 0) || c.deck_folder_id) && (
+                    <MenuSub label="Recall cards" icon={<Layers className="size-4" />}>
+                      {topics.some((t) => t.card_count > 0) && (
+                        <MenuItem icon={<Scissors className="size-4" />} onClick={() => (close(), setTrimAll(true))}>
+                          Trim recall cards (whole course)…
+                        </MenuItem>
+                      )}
+                      {c.deck_folder_id && (
+                        <MenuItem icon={<Layers className="size-4" />} onClick={() => (close(), go({ name: 'decks', folderId: c.deck_folder_id }))}>
+                          Open flashcard folder
+                        </MenuItem>
+                      )}
+                    </MenuSub>
                   )}
-                  <MenuItem desktopOnly icon={c.private ? <Globe className="size-4" /> : <Lock className="size-4" />} onClick={() => (close(), void setCourseVisibility(c, !c.private).then((ok) => void (ok && load())))}>
-                    {c.private ? 'Make course public' : 'Make course private…'}
-                  </MenuItem>
-                  {topics.length > 0 && (
-                    <MenuItem icon={<GraduationCap className="size-4" />} onClick={() => (close(), go({ name: 'coursetest', courseId: c.id }))}>
-                      End-of-course test…
+                  <MenuSub label="AI for this course" icon={<StickyNote className="size-4" />}>
+                    <MenuItem icon={<StickyNote className="size-4" />} onClick={() => (close(), setNoteOpen(true))}>
+                      Tailor the AI to this course (theory, coding, formulas)…
                     </MenuItem>
-                  )}
-                  <MenuItem icon={<CalendarDays className="size-4" />} onClick={() => (close(), setExamOpen(true))}>
-                    {c.exam_date ? 'Change exam date…' : 'Set exam date…'}
-                  </MenuItem>
-                  {topics.some((t) => t.card_count > 0) && (
-                    <MenuItem icon={<Scissors className="size-4" />} onClick={() => (close(), setTrimAll(true))}>
-                      Trim recall cards (whole course)…
+                    <MenuItem icon={<SlidersHorizontal className="size-4" />} onClick={() => (close(), void openAiSettings())}>
+                      Models &amp; instructions
                     </MenuItem>
-                  )}
-                  <MenuItem icon={<CodeXml className="size-4" />} onClick={() => (close(), setCodingOpen(true))}>
-                    {c.code_lang !== null ? `Coding course${c.code_lang ? ` (${c.code_lang})` : ''}…` : 'Coding course…'}
-                  </MenuItem>
-                  <MenuItem icon={<StickyNote className="size-4" />} onClick={() => (close(), setNoteOpen(true))}>
-                    Tailor the AI to this course (theory, coding, formulas)…
-                  </MenuItem>
-                  <MenuItem icon={<SlidersHorizontal className="size-4" />} onClick={() => (close(), void openAiSettings())}>
-                    Models &amp; instructions
-                  </MenuItem>
+                  </MenuSub>
+                  <MenuSub desktopOnly label="Marketplace" icon={<Store className="size-4" />}>
+                    {topics.some((t) => t.status === 'ready') && !c.private && (
+                      <MenuItem icon={<Store className="size-4" />} onClick={() => (close(), void publishAllToMarket(id))}>
+                        Publish course to marketplace…
+                      </MenuItem>
+                    )}
+                    <MenuItem icon={c.private ? <Globe className="size-4" /> : <Lock className="size-4" />} onClick={() => (close(), void setCourseVisibility(c, !c.private).then((ok) => void (ok && load())))}>
+                      {c.private ? 'Make course public' : 'Make course private…'}
+                    </MenuItem>
+                  </MenuSub>
                   <MenuItem icon={<Pencil className="size-4" />} onClick={() => (close(), void rename())}>
                     Rename course
                   </MenuItem>
-                  {c.deck_folder_id && (
-                    <MenuItem icon={<Layers className="size-4" />} onClick={() => (close(), go({ name: 'decks', folderId: c.deck_folder_id }))}>
-                      Open flashcard folder
-                    </MenuItem>
-                  )}
                   <MenuItem danger icon={<Trash2 className="size-4" />} onClick={() => (close(), void del())}>
                     Delete course
                   </MenuItem>
@@ -252,17 +260,6 @@ export function CoursePage({ id }: { id: string }) {
               void load()
               useStore.getState().bump()
             }
-          }}
-        />
-      )}
-
-      {codingOpen && (
-        <CodingModal
-          courseId={c.id}
-          lang={c.code_lang}
-          onClose={(changed) => {
-            setCodingOpen(false)
-            if (changed) void load()
           }}
         />
       )}
@@ -432,60 +429,6 @@ function CourseNoteModal({ courseId, note, focus, onClose }: { courseId: string;
         placeholder="e.g. This course is coding heavy and in C, so tailor the notes towards learning the theory and the coding at the same time."
       />
       <p className="mt-2 text-[0.82rem] text-muted">It applies to new AI calls. Topics already written stay as they are until you write them again.</p>
-    </Modal>
-  )
-}
-
-const LANGUAGE_IDEAS = ['C', 'C++', 'C#', 'Java', 'Python', 'JavaScript', 'TypeScript', 'SQL', 'Haskell', 'Rust', 'Go', 'Kotlin', 'MATLAB', 'R']
-
-/** Turn Coding course on (with its language) or off. A coding course gets a coding walkthrough for each week. */
-function CodingModal({ courseId, lang, onClose }: { courseId: string; lang: string | null; onClose: (changed: boolean) => void }) {
-  const [value, setValue] = useState(lang ?? '')
-  const [busy, setBusy] = useState(false)
-  const save = async (next: string | null) => {
-    setBusy(true)
-    try {
-      await api.courses.setCoding({ courseId, lang: next })
-      toast(next === null ? 'Coding walkthroughs turned off. Any already written are kept.' : 'Coding course on: every week now has a Coding walkthrough.', 'good')
-      onClose(true)
-    } catch (e) {
-      toast(errorText(e), 'bad')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Modal
-      open
-      onClose={() => onClose(false)}
-      title="Coding course"
-      footer={
-        <>
-          {lang !== null && (
-            <Button variant="ghost" onClick={() => void save(null)}>
-              Turn off
-            </Button>
-          )}
-          <Button variant="ghost" onClick={() => onClose(false)}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={busy} onClick={() => void save(value.trim())}>
-            {lang === null ? 'Turn on' : 'Save'}
-          </Button>
-        </>
-      }
-    >
-      <p className="mb-4 text-[0.92rem] text-muted">
-        Every week of a coding course gets a <span className="font-semibold text-ink">Coding walkthrough</span>: Claude goes through the week’s code step by step, like a W3Schools tutorial, and after each bit you write, fill in, fix or predict some code yourself, and it’s checked.
-      </p>
-      <Field label="Language" hint="Leave it empty and Claude works it out from each week’s slides.">
-        <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder="e.g. C++" list="code-langs" maxLength={60} />
-      </Field>
-      <datalist id="code-langs">
-        {LANGUAGE_IDEAS.map((l) => (
-          <option key={l} value={l} />
-        ))}
-      </datalist>
     </Modal>
   )
 }

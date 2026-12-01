@@ -32,13 +32,8 @@ function week(weekId: string): Week {
 const setWalkthrough = (weekId: string, w: Walkthrough | null) => getDb().prepare('UPDATE weeks SET walkthrough = ? WHERE id = ?').run(w ? JSON.stringify(w) : null, weekId)
 const touchCourse = (courseId: string) => getDb().prepare('UPDATE courses SET updated_at = ? WHERE id = ?').run(now(), courseId)
 
-/** Make a course a coding course (with its language; '' lets Claude work it out), or not (null). Walkthroughs already written stay. */
-export function setCourseCoding(courseId: string, lang: string | null): Course {
-  course(courseId)
-  getDb().prepare('UPDATE courses SET code_lang = ? WHERE id = ?').run(lang === null ? null : lang.trim().slice(0, 60), courseId)
-  touchCourse(courseId)
-  return course(courseId)
-}
+/** The language is never asked for: Claude reads it off the week's slides. */
+const LANGUAGE_FROM_SLIDES = 'Work it out from the material: the language the slides’ code is written in.'
 
 /** The week's material for the walkthrough: its files' text (sharing one call's worth), and PDFs with no text to attach. */
 async function weekSource(weekId: string, courseId: string): Promise<{ source: string; attach: string[]; files: CourseFile[] }> {
@@ -61,14 +56,14 @@ async function weekSource(weekId: string, courseId: string): Promise<{ source: s
 }
 
 /**
- * Write (or write again) a week's coding walkthrough. Replaces the one it had,
- * and where you'd got to in it.
+ * Write (or write again) a week's coding walkthrough: one of the ways a week can
+ * be written, alongside its notes at each depth. Replaces the one it had, and
+ * where you'd got to in it.
  */
 export async function writeWalkthrough(weekId: string, ctx: JobContext, instructions = ''): Promise<{ steps: number }> {
   const w = week(weekId)
   const c = course(w.course_id)
   ctx.meta({ weekId, courseId: c.id })
-  if (c.code_lang === null) throw new Error(`Turn on Coding course for ${c.name} first (its ⋯ menu).`)
   const topics = listTopics(c.id).filter((t) => t.week_id === weekId)
   const live = ctx.live ?? (() => {})
   ctx.progress(`Writing the coding walkthrough for ${w.label}…`)
@@ -88,7 +83,7 @@ export async function writeWalkthrough(weekId: string, ctx: JobContext, instruct
       module: c.module || c.name,
       level: c.level,
       week: w.label,
-      language: c.code_lang || 'Work it out from the material (the language the slides’ code is in).',
+      language: LANGUAGE_FROM_SLIDES,
       steps: `about ${steps}`,
       topics: topicList,
       files: files.length ? files.map((f) => f.name).join(', ') : 'none (the notes are included below)',
@@ -102,7 +97,7 @@ export async function writeWalkthrough(weekId: string, ctx: JobContext, instruct
   live({ stage: 'Checking the exercises…', percent: 0.97 })
   const clean = cleanWalkthrough(r.data)
   if (!clean.steps.length) throw new Error('Claude didn’t write any usable steps. Try again.')
-  setWalkthrough(weekId, { ...clean, language: clean.language || c.code_lang || '', written_at: now(), progress: emptyWalkProgress() })
+  setWalkthrough(weekId, { ...clean, written_at: now(), progress: emptyWalkProgress() })
   touchCourse(c.id)
   return { steps: clean.steps.length }
 }
@@ -140,7 +135,7 @@ export async function reviewCode(weekId: string, step: number, exercise: number,
     vars: {
       module: c.module || c.name,
       level: c.level,
-      language: w.walkthrough!.language || c.code_lang || 'the course’s language',
+      language: w.walkthrough!.language || 'the language the walkthrough’s code is in',
       kind: `${EXERCISE_INFO[e.kind].label}. ${EXERCISE_INFO[e.kind].about}`,
       task: e.task,
       starter: e.starter || '(a blank editor)',

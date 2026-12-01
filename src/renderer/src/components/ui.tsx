@@ -1,7 +1,7 @@
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, type SelectHTMLAttributes } from 'react'
+import { createContext, forwardRef, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, type SelectHTMLAttributes } from 'react'
 import { IS_MOBILE } from '../lib/platform'
 import { createPortal } from 'react-dom'
-import { X, Loader2 } from 'lucide-react'
+import { X, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { create } from 'zustand'
 import { prettyKey, keyLabel, COMMAND_BY_ID } from '@shared/keymap'
@@ -295,13 +295,27 @@ export function Empty({ icon, title, children }: { icon?: ReactNode; title: stri
   )
 }
 
+/**
+ * Which sub-section of a menu is open (by its label), so the rest of the menu
+ * steps aside for it; `inside` is true for the items within that sub-section.
+ */
+const MenuCtx = createContext<{ sub: string | null; setSub: (s: string | null) => void; inside: boolean } | null>(null)
+
 export function Menu({ trigger, children, align = 'right' }: { trigger: (open: () => void) => ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right' }) {
   const [open, setOpen] = useState(false)
+  const [sub, setSub] = useState<string | null>(null)
+  const subRef = useRef(sub)
+  subRef.current = sub
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    // Escape steps back out of a sub-section first, then closes.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (subRef.current !== null) setSub(null)
+      else setOpen(false)
+    }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
     return () => {
@@ -312,25 +326,68 @@ export function Menu({ trigger, children, align = 'right' }: { trigger: (open: (
   const { mounted, closing } = usePresence(open, 140)
   return (
     <div ref={ref} className="relative">
-      {trigger(() => setOpen((v) => !v))}
+      {trigger(() => {
+        // Every time it opens, it opens at the top level.
+        if (!open) setSub(null)
+        setOpen(!open)
+      })}
       {mounted && (
         <div
+          data-menu
           className={cx(
-            'absolute top-[calc(100%+6px)] z-40 min-w-[220px] overflow-hidden rounded-lg border border-line bg-surface p-1.5 shadow-xl',
+            'absolute top-[calc(100%+6px)] z-40 min-w-[250px] overflow-hidden rounded-lg border border-line bg-surface p-1.5 shadow-xl',
             align === 'right' ? 'right-0 origin-top-right' : 'left-0 origin-top-left',
             closing ? 'menu-out pointer-events-none' : 'menu-in'
           )}
         >
-          {children(() => setOpen(false))}
+          <MenuCtx.Provider value={{ sub, setSub, inside: false }}>{children(() => setOpen(false))}</MenuCtx.Provider>
         </div>
       )}
     </div>
   )
 }
 
+/**
+ * A sub-section of a Menu: one row with a ›, which opens its items in place of
+ * the rest of the menu, with a Back row at the top. Keeps long menus short.
+ */
+export function MenuSub({ label, icon, children, desktopOnly }: { label: string; icon?: ReactNode; children: ReactNode; /** Hidden in the phone app. */ desktopOnly?: boolean }) {
+  const ctx = useContext(MenuCtx)
+  if (desktopOnly && IS_MOBILE) return null
+  // Outside a Menu, or a sub-section inside another: just the items.
+  if (!ctx || ctx.inside) return <>{children}</>
+  if (ctx.sub === null)
+    return (
+      <button
+        onClick={() => ctx.setSub(label)}
+        aria-haspopup="menu"
+        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[0.92rem] transition-colors hover:bg-surface-2"
+      >
+        {icon && <span className="text-muted">{icon}</span>}
+        <span className="flex-1">{label}</span>
+        <ChevronRight className="size-4 text-muted" />
+      </button>
+    )
+  if (ctx.sub !== label) return null
+  return (
+    <div className="menu-in flex flex-col" role="menu" aria-label={label}>
+      <button
+        onClick={() => ctx.setSub(null)}
+        className="mb-1 flex w-full items-center gap-1.5 rounded-xl border-b border-line px-2 py-2 text-left text-[0.84rem] font-semibold text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+      >
+        <ChevronLeft className="size-4" /> {label}
+      </button>
+      <MenuCtx.Provider value={{ ...ctx, inside: true }}>{children}</MenuCtx.Provider>
+    </div>
+  )
+}
+
 export function MenuItem({ onClick, children, icon, kbd, danger, desktopOnly }: { onClick: () => void; children: ReactNode; icon?: ReactNode; kbd?: string; danger?: boolean; /** Hidden in the phone app (it needs files or dialogs on the computer). */ desktopOnly?: boolean }) {
+  const ctx = useContext(MenuCtx)
   const c = kbd ? COMMAND_BY_ID.get(kbd) : undefined
   if (desktopOnly && IS_MOBILE) return null
+  // A sub-section is open and this item isn't in it.
+  if (ctx && ctx.sub !== null && !ctx.inside) return null
   const k = c?.accelerator ?? c?.keys?.[0]
   return (
     <button

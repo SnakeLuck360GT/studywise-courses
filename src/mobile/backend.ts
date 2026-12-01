@@ -131,7 +131,6 @@ const local: Record<string, Fn> = {
   'courses.saveCourseTestDraft': (i: { courseId: string; draft: Parameters<typeof course.saveCourseTestDraft>[1] }) => course.saveCourseTestDraft(i.courseId, i.draft),
   'courses.courseTestScore': (i: { courseId: string; score: number; total: number }) => course.saveCourseTestScore(i.courseId, i.score, i.total),
   'courses.deleteCourseTest': (i: { courseId: string }) => course.deleteCourseTest(i.courseId),
-  'courses.setCoding': (i: { courseId: string; lang: string | null }) => walk.setCourseCoding(i.courseId, i.lang),
   'courses.walkProgress': (i: { weekId: string; progress: { step: number; done: number[] } }) => walk.saveWalkProgress(i.weekId, i.progress),
   'courses.deleteWalkthrough': (i: { weekId: string }) => walk.deleteWalkthrough(i.weekId),
   'stats.home': () => repo.homeStats(),

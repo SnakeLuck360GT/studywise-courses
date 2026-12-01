@@ -26,6 +26,8 @@ interface Ask {
   levels?: NoteLevel[]
   multi?: boolean
   written?: NoteLevel[]
+  /** For "write": also offer a coding walkthrough of the week(s), ticked or not to start with, with a note after it. */
+  coding?: { on: boolean; note?: string }
   cancelText?: string
   /** A third button (for "confirm"), between Cancel and the main one. */
   altText?: string
@@ -140,12 +142,14 @@ const lastLevels = (): NoteLevel[] => {
 /**
  * Pick the level(s) of detail to write topics at, and optional instructions.
  * Null when cancelled. With `multi`, several levels can be ticked (each is a
- * separate write, and every level is kept).
+ * separate write, and every level is kept). With `coding`, a coding walkthrough
+ * of the week is one more option alongside the levels (and can be the only one
+ * ticked, which writes no notes).
  */
 export function askWrite(
   title: string,
-  opts: { message?: string; confirmText?: string; levels?: NoteLevel[]; multi?: boolean; written?: NoteLevel[]; placeholder?: string; danger?: boolean } = {}
-): Promise<{ levels: NoteLevel[]; instructions: string } | null> {
+  opts: { message?: string; confirmText?: string; levels?: NoteLevel[]; multi?: boolean; written?: NoteLevel[]; coding?: { on: boolean; note?: string }; placeholder?: string; danger?: boolean } = {}
+): Promise<{ levels: NoteLevel[]; instructions: string; coding: boolean } | null> {
   return new Promise((resolve) =>
     useDialog.getState().set({
       title,
@@ -154,7 +158,7 @@ export function askWrite(
       multi: true,
       ...opts,
       levels: opts.levels ?? lastLevels(),
-      resolve: (v) => resolve(v === null ? null : (JSON.parse(v) as { levels: NoteLevel[]; instructions: string }))
+      resolve: (v) => resolve(v === null ? null : { coding: false, ...(JSON.parse(v) as { levels: NoteLevel[]; instructions: string; coding?: boolean }) })
     })
   )
 }
@@ -245,6 +249,32 @@ function LevelPicker({ value, onChange, multi, written, only, notes }: { value: 
   )
 }
 
+/** The coding walkthrough, as one more thing to write alongside the levels of detail. */
+function CodingOption({ on, onChange, note }: { on: boolean; onChange: (v: boolean) => void; note?: string }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      data-coding-option
+      className={cx(
+        'flex items-start gap-3 rounded-xl border px-4 py-3 text-left transition-colors',
+        on ? 'border-accent bg-accent-soft/50' : 'border-line hover:border-[color-mix(in_oklab,var(--ink)_22%,transparent)]'
+      )}
+    >
+      <span className={cx('mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border', on ? 'border-accent bg-accent text-accent-ink' : 'border-line')}>{on && <Check className="size-3.5" />}</span>
+      <span className="min-w-0 flex-1">
+        <span className="font-semibold">Coding walkthrough</span>
+        {note && <span className="ml-1.5 text-[0.8rem] text-muted">· {note}</span>}
+        <span className="block text-[0.86rem] text-muted">
+          For coding weeks: step by step through the week’s code, like a W3Schools tutorial, and after each bit you write, fill in, fix or predict code yourself. The language is read from the slides. One AI call a week.
+        </span>
+      </span>
+    </button>
+  )
+}
+
 /** A checklist in groups, with All / None for each group. */
 function PickList({ picks, picked, onChange }: { picks: PickItem[]; picked: Set<string>; onChange: (s: Set<string>) => void }) {
   const groups = [...new Set(picks.map((p) => p.group ?? ''))]
@@ -293,6 +323,8 @@ export function DialogHost() {
   const [value, setValue] = useState('')
   const [levels, setLevels] = useState<NoteLevel[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set())
+  // Writing: also a coding walkthrough of the week(s).
+  const [codingOn, setCodingOn] = useState(false)
   // Planning: also write an end-of-week test, and how hard. "weektest" uses the difficulty too.
   const [testOn, setTestOn] = useState(false)
   const [testLevel, setTestLevel] = useState<WeekTestLevel>('medium')
@@ -302,6 +334,7 @@ export function DialogHost() {
       setValue(ask.initial ?? ask.options?.[0]?.value ?? '')
       setLevels(ask.levels ?? ['standard'])
       setPicked(new Set((ask.picks ?? []).filter((p) => p.on).map((p) => p.value)))
+      setCodingOn(!!ask.coding?.on)
       const t = lastPlanTest()
       setTestOn(t.on)
       setTestLevel(ask.testLevel ?? t.level)
@@ -316,9 +349,10 @@ export function DialogHost() {
   const ok = () => {
     if (ask.kind === 'text' && !value.trim()) return
     if (ask.kind === 'write') {
-      if (!levels.length) return
-      if (ask.multi) localStorage.setItem(LEVELS_KEY, JSON.stringify(levels))
-      return close(JSON.stringify({ levels, instructions: value.trim() }))
+      const coding = !!ask.coding && codingOn
+      if (!levels.length && !coding) return
+      if (ask.multi && levels.length) localStorage.setItem(LEVELS_KEY, JSON.stringify(levels))
+      return close(JSON.stringify({ levels, instructions: value.trim(), coding }))
     }
     if (ask.kind === 'levels') return levels.length ? close(JSON.stringify(levels)) : undefined
     if (ask.kind === 'pick') return picked.size ? close(JSON.stringify((ask.picks ?? []).filter((p) => picked.has(p.value)).map((p) => p.value))) : undefined
@@ -333,6 +367,8 @@ export function DialogHost() {
     close(ask.kind === 'confirm' ? 'ok' : value.trim())
   }
   const many = ask.kind === 'write' && levels.length > 1
+  const walk = ask.kind === 'write' && !!ask.coding && codingOn
+  const nothing = (ask.kind === 'write' && !levels.length && !walk) || (ask.kind === 'levels' && !levels.length)
   return (
     <Modal
       open
@@ -344,9 +380,10 @@ export function DialogHost() {
             {ask.cancelText ?? 'Cancel'}
           </Button>
           {ask.altText && <Button onClick={() => close('alt')}>{ask.altText}</Button>}
-          <Button variant={ask.danger ? 'danger' : 'primary'} onClick={ok} disabled={((ask.kind === 'write' || ask.kind === 'levels') && !levels.length) || (ask.kind === 'pick' && !picked.size)}>
+          <Button variant={ask.danger ? 'danger' : 'primary'} onClick={ok} disabled={nothing || (ask.kind === 'pick' && !picked.size)}>
             {ask.kind === 'pick' && ask.pickText ? ask.pickText(picked.size) : (ask.confirmText ?? 'OK')}
             {many ? ` · ${levels.length} levels` : ''}
+            {walk ? (levels.length ? ' + walkthrough' : ' walkthrough') : ''}
             {ask.kind === 'levels' && ask.only && (levels.length === ask.only.length ? ' all depths' : ` · ${levels.length} of ${ask.only.length} depths`)}
           </Button>
         </>
@@ -372,8 +409,9 @@ export function DialogHost() {
         )}
         {ask.kind === 'write' && (
           <>
-            <div className="text-[0.84rem] font-medium text-ink/80">{ask.multi ? 'Level of detail (pick one or more)' : 'Level of detail'}</div>
+            <div className="text-[0.84rem] font-medium text-ink/80">{ask.coding ? 'What to write (pick one or more)' : ask.multi ? 'Level of detail (pick one or more)' : 'Level of detail'}</div>
             <LevelPicker value={levels} onChange={setLevels} multi={!!ask.multi} written={ask.written ?? []} />
+            {ask.coding && <CodingOption on={codingOn} onChange={setCodingOn} note={ask.coding.note} />}
             {many && <p className="text-[0.84rem] text-muted">Each level is written separately (one AI call each) and all of them are kept. Pick which one to study on the week page.</p>}
           </>
         )}

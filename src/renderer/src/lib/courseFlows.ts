@@ -6,6 +6,7 @@ import { toast, useStore } from './store'
 import { askAboutMatches } from '../components/MarketMatches'
 import { useMarketWeekHere } from './market'
 import { estimateText, guessNote, topicSections, usageRate } from './usageEstimate'
+import { IS_MOBILE } from './platform'
 
 const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`
 
@@ -52,14 +53,29 @@ export async function offerPlan(week: { id: string; label: string; topics?: { st
 
 const levelList = (levels: NoteLevel[]) => levels.map((l) => NOTE_LEVEL_INFO[l].inline).join(' and ')
 
+type WalkWeek = Pick<WeekFull, 'id' | 'label' | 'walkthrough'>
+
+/**
+ * Whether a course looks like a coding one, so writing its weeks starts with
+ * the coding walkthrough ticked: it's tailored as practical/coding heavy, a
+ * week already has a walkthrough, or it was made a coding course in 1.17.
+ */
+export const looksLikeCoding = (c: Pick<CourseFull, 'focus' | 'code_lang'> & { weeks: { walkthrough: unknown }[] }): boolean =>
+  c.focus.includes('practical') || c.code_lang !== null || c.weeks.some((w) => !!w.walkthrough)
+
 /**
  * Pick the level(s) of detail and write topics. For one written topic, the
  * levels it already has are marked (writing one again replaces just that one).
+ * Writing whole weeks (`weeks`) also offers a coding walkthrough of each, as
+ * one more option alongside the levels; `coding` ticks it to start with.
  */
-export async function writeTopics(topics: Topic[], opts: { title?: string; levels?: NoteLevel[] } = {}): Promise<boolean> {
-  if (!topics.length) return false
+export async function writeTopics(topics: Topic[], opts: { title?: string; levels?: NoteLevel[]; weeks?: WalkWeek[]; coding?: boolean } = {}): Promise<boolean> {
+  // Walkthroughs are written on the computer.
+  const weeks = IS_MOBILE ? [] : (opts.weeks ?? [])
+  if (!topics.length && !weeks.length) return false
   const one = topics.length === 1 ? topics[0] : null
-  const name = one ? (one.content?.title ?? one.plan.title) : `${topics.length} topics`
+  const name = one ? (one.content?.title ?? one.plan.title) : topics.length ? `${topics.length} topics` : weeks.length === 1 ? weeks[0].label : `${weeks.length} weeks`
+  const have = weeks.filter((w) => w.walkthrough)
   // Roughly what it'll take of the 5-hour limit (per level written).
   const rate = await usageRate(useStore.getState().version)
   const sections = topics.reduce((n, t) => n + topicSections(t), 0)
@@ -67,19 +83,30 @@ export async function writeTopics(topics: Topic[], opts: { title?: string; level
   const cost = estimate ? `Writing ${sections} section${sections === 1 ? '' : 's'} should use ${estimate} for each level of detail${guessNote(rate)}.` : ''
   const r = await askWrite(opts.title ?? `Write ${name}`, {
     message: [one?.levels.length ? `Already written as ${levelList(one.levels)}. Every level you write is kept, and you can switch between them.` : '', cost].filter(Boolean).join(' ') || undefined,
-    levels: opts.levels,
+    levels: opts.levels ?? (topics.length ? undefined : []),
     written: one?.levels ?? [],
+    coding: weeks.length
+      ? {
+          // Ticked for a coding course, but not when every week already has one (it would replace them).
+          on: !!opts.coding && have.length < weeks.length,
+          note: have.length ? (weeks.length === 1 ? 'already written, this replaces it' : `${have.length} of ${weeks.length} weeks have one, this replaces them`) : undefined
+        }
+      : undefined,
     confirmText: 'Write'
   })
   if (!r) return false
-  try {
-    await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions })
-    useStore.getState().bump()
-    return true
-  } catch (e) {
-    toast(errorText(e), 'bad')
-    return false
+  let started = false
+  if (r.levels.length && topics.length) {
+    try {
+      await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions })
+      started = true
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
   }
+  if (r.coding) for (const w of weeks) if (await writeWalkthrough(w, r.instructions)) started = true
+  if (started) useStore.getState().bump()
+  return started
 }
 
 /**
