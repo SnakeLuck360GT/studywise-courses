@@ -110,6 +110,17 @@ function testWithoutScores(test: unknown): string | null {
   }
 }
 
+/** A coding walkthrough without where you'd got to in it (JSON text in, JSON text or null out). */
+function walkthroughWithoutProgress(w: unknown): string | null {
+  if (typeof w !== 'string' || !w) return null
+  try {
+    const t = JSON.parse(w) as { steps?: unknown[] }
+    return Array.isArray(t.steps) && t.steps.length ? JSON.stringify({ ...t, progress: { step: 0, done: [] } }) : null
+  } catch {
+    return null
+  }
+}
+
 /** The .studyweek file's bytes (and what's in it). */
 /** What goes in a shared or published week: its rows without your progress, and where its files are. */
 function weekRows(weekId: string) {
@@ -117,7 +128,8 @@ function weekRows(weekId: string) {
   const row = d.prepare('SELECT * FROM weeks WHERE id = ?').get(weekId) as Row | undefined
   if (!row) throw new Error('Week not found')
   // Its end-of-week test goes, without your scores (so taking it doesn't count as a change to publish).
-  const week: Row = { ...row, test: testWithoutScores(row.test) }
+  // Its coding walkthrough too, without your progress.
+  const week: Row = { ...row, test: testWithoutScores(row.test), walkthrough: walkthroughWithoutProgress(row.walkthrough) }
   const course = d.prepare('SELECT * FROM courses WHERE id = ?').get(week.course_id) as Row
   const courseDir = join(paths.courses, String(course.id))
   const files = (d.prepare('SELECT * FROM course_files WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map((f): Row & { path: string } => ({ ...f, path: zipPath(relative(courseDir, String(f.path))) }))
@@ -283,6 +295,8 @@ export async function importWeek(
     // Its end-of-week test comes too, unless the week has its own.
     const test = testWithoutScores(json.week.test)
     if (test) d.prepare('UPDATE weeks SET test = COALESCE(test, ?) WHERE id = ?').run(test, week.id)
+    const walk = walkthroughWithoutProgress(json.week.walkthrough)
+    if (walk) d.prepare('UPDATE weeks SET walkthrough = COALESCE(walkthrough, ?) WHERE id = ?').run(walk, week.id)
   } else {
     // The week lands at the end of your course, under its own label (numbered if you already have one by that name).
     const labels = new Set(course.weeks.map((w) => w.label.toLowerCase()))
@@ -299,6 +313,8 @@ export async function importWeek(
     )
     const test = testWithoutScores(json.week.test)
     if (test) d.prepare('UPDATE weeks SET test = ? WHERE id = ?').run(test, week.id)
+    const walk = walkthroughWithoutProgress(json.week.walkthrough)
+    if (walk) d.prepare('UPDATE weeks SET walkthrough = ? WHERE id = ?').run(walk, week.id)
   }
 
   // It holds someone else's work now, so it's never published for you automatically.

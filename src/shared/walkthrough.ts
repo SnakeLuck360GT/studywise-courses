@@ -1,0 +1,205 @@
+import { z } from 'zod'
+
+// Coding walkthroughs: for a coding course, each week can have a walkthrough
+// of its code, a bit like a W3Schools chapter. It's a run of short steps: each
+// explains one idea, shows a small example with what it prints, then asks you
+// to have a go yourself. Every step comes with two exercises of different
+// kinds and one is picked at random each time, so going through it again isn't
+// the same. Fill-the-blanks and predict-the-output are marked by the app;
+// write-it and fix-it are checked for the key pieces of code straight away, and
+// Claude can review them properly when you ask.
+
+export const EXERCISE_KINDS = ['write', 'fill', 'fix', 'predict'] as const
+export type ExerciseKind = (typeof EXERCISE_KINDS)[number]
+export const isExerciseKind = (v: unknown): v is ExerciseKind => typeof v === 'string' && (EXERCISE_KINDS as readonly string[]).includes(v)
+
+export const EXERCISE_INFO: Record<ExerciseKind, { label: string; about: string }> = {
+  write: { label: 'Write it yourself', about: 'Write the code from scratch (or from the start you’re given).' },
+  fill: { label: 'Fill in the blanks', about: 'Type what goes in each gap.' },
+  fix: { label: 'Fix the bug', about: 'This code has a mistake in it. Find it and fix it.' },
+  predict: { label: 'Predict the output', about: 'Read the code and type exactly what it prints.' }
+}
+
+/** Something a right answer has to contain (any one of `any`), or must not contain, and what it means in words. */
+export const CodeCheck = z.object({ any: z.array(z.string()).default([]), why: z.string().default('') })
+export type CodeCheck = z.infer<typeof CodeCheck>
+
+const exerciseBase = { task: z.string(), hint: z.string().default('') }
+// Kept loose on purpose: one bad exercise shouldn't throw away a whole walkthrough. cleanWalkthrough() drops the ones that can't be used.
+export const AiExercise = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('write'), ...exerciseBase, starter: z.string().default(''), solution: z.string(), must: z.array(CodeCheck).default([]), must_not: z.array(CodeCheck).default([]) }),
+  z.object({ kind: z.literal('fix'), ...exerciseBase, starter: z.string(), solution: z.string(), must: z.array(CodeCheck).default([]), must_not: z.array(CodeCheck).default([]) }),
+  z.object({ kind: z.literal('fill'), ...exerciseBase, code: z.string(), blanks: z.array(z.object({ answer: z.string(), accept: z.array(z.string()).default([]) })).default([]) }),
+  z.object({ kind: z.literal('predict'), ...exerciseBase, code: z.string(), output: z.string() })
+])
+export type Exercise = z.infer<typeof AiExercise>
+
+export const AiWalkStep = z.object({
+  title: z.string(),
+  /** The week's topic it belongs to, by title. */
+  topic: z.string().default(''),
+  /** What it teaches, in Markdown (with a Code | What it does table for the example). */
+  explain: z.string(),
+  /** The worked example. */
+  code: z.string().default(''),
+  /** What the example prints (empty when it prints nothing). */
+  output: z.string().default(''),
+  exercises: z.array(AiExercise).default([])
+})
+export type WalkStep = z.infer<typeof AiWalkStep>
+
+export const AiWalkthrough = z.object({
+  language: z.string().default(''),
+  title: z.string().default(''),
+  intro: z.string().default(''),
+  steps: z.array(AiWalkStep).min(1)
+})
+export type AiWalkthrough = z.infer<typeof AiWalkthrough>
+
+/** Where you've got to: the step you're on, and the steps you've done (by index). */
+export interface WalkProgress {
+  step: number
+  done: number[]
+}
+
+/** A week's coding walkthrough, as saved on the week. */
+export interface Walkthrough extends AiWalkthrough {
+  written_at: string
+  progress: WalkProgress
+}
+
+export const emptyWalkProgress = (): WalkProgress => ({ step: 0, done: [] })
+
+/** Claude's review of code you wrote. */
+export const CodeReviewOut = z.object({
+  pass: z.boolean(),
+  /** What the code would print if you ran it ("" if it wouldn't compile or prints nothing). */
+  output: z.string().default(''),
+  issues: z.array(z.object({ line: z.number().int().nullable().default(null), problem: z.string(), fix: z.string().default('') })).default([]),
+  feedback: z.string().default('')
+})
+export type CodeReviewOut = z.infer<typeof CodeReviewOut>
+
+/** How many steps a walkthrough is asked for, and the most kept. */
+export const WALK_STEPS = { min: 5, max: 10, keep: 14 }
+
+/** A blank in a fill-the-blanks exercise: three or more underscores. */
+export const BLANK_RE = /_{3,}/g
+export const blankCount = (code: string): number => (code.match(BLANK_RE) ?? []).length
+
+const trimLines = (s: string) => s.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
+const has = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0
+
+/** An exercise that can be asked as it is, tidied; null when it can't. */
+export function cleanExercise(e: Exercise): Exercise | null {
+  if (!has(e.task)) return null
+  const checks = (cs: CodeCheck[]) => cs.map((c) => ({ any: c.any.filter(has), why: c.why.trim() })).filter((c) => c.any.length)
+  switch (e.kind) {
+    case 'write':
+      return has(e.solution) ? { ...e, starter: trimLines(e.starter), solution: trimLines(e.solution), must: checks(e.must), must_not: checks(e.must_not) } : null
+    case 'fix': {
+      if (!has(e.starter) || !has(e.solution)) return null
+      // A "bug" that's the same as the fix has nothing to find.
+      if (squash(e.starter) === squash(e.solution)) return null
+      return { ...e, starter: trimLines(e.starter), solution: trimLines(e.solution), must: checks(e.must), must_not: checks(e.must_not) }
+    }
+    case 'fill': {
+      const n = blankCount(e.code)
+      const blanks = e.blanks.map((b) => ({ answer: b.answer.trim(), accept: b.accept.filter(has).map((a) => a.trim()) }))
+      // Every gap needs an answer, and every answer a gap.
+      if (!n || n !== blanks.length || blanks.some((b) => !b.answer)) return null
+      return { ...e, code: trimLines(e.code), blanks }
+    }
+    case 'predict':
+      return has(e.code) && typeof e.output === 'string' ? { ...e, code: trimLines(e.code), output: trimLines(e.output) } : null
+  }
+}
+
+/** Claude's walkthrough with what can't be used dropped: a step needs something to read and at least one exercise. */
+export function cleanWalkthrough(w: AiWalkthrough): AiWalkthrough {
+  const steps = w.steps
+    .map((s) => {
+      const seen = new Set<ExerciseKind>()
+      // At most one exercise of each kind per step, so the random pick is always a different kind.
+      const exercises = s.exercises
+        .map(cleanExercise)
+        .filter((e): e is Exercise => !!e && !seen.has(e.kind) && !!seen.add(e.kind))
+        .slice(0, 2)
+      return { ...s, title: s.title.trim(), topic: s.topic.trim(), explain: s.explain.trim(), code: trimLines(s.code), output: trimLines(s.output), exercises }
+    })
+    .filter((s) => s.title && s.explain && s.exercises.length)
+    .slice(0, WALK_STEPS.keep)
+  return { language: w.language.trim(), title: w.title.trim(), intro: w.intro.trim(), steps }
+}
+
+// ---------------------------------------------------------------------------
+// Checking your answers (no AI)
+
+/** Code with every bit of whitespace taken out, for comparing pieces of code however they're spaced. */
+export const squash = (s: string): string => s.replace(/\s+/g, '')
+
+export interface QuickCheck {
+  /** Right (or, for code you wrote, every key piece is there). */
+  ok: boolean
+  /** Close but not exact (output right apart from spacing). */
+  close?: boolean
+  /** One line to show. */
+  message: string
+  /** For fill-the-blanks: which gaps are right. */
+  blanks?: boolean[]
+  /** For code you wrote: what's there, and what's missing or shouldn't be there. */
+  found?: string[]
+  missing?: string[]
+}
+
+/** What a program prints, compared line by line (trailing spaces and blank lines at the end don't count). */
+export function checkOutput(expected: string, got: string): QuickCheck {
+  const lines = (s: string) => trimLines(s).split('\n').map((l) => l.replace(/\s+$/, ''))
+  const a = lines(expected)
+  const b = lines(got)
+  if (a.length === b.length && a.every((l, i) => l === b[i])) return { ok: true, message: 'Exactly right.' }
+  if (squash(expected) === squash(got)) return { ok: true, close: true, message: 'Right, apart from the spacing. Check the spaces and line breaks.' }
+  if (squash(expected).toLowerCase() === squash(got).toLowerCase()) return { ok: false, close: true, message: 'Nearly: the capital letters aren’t quite right.' }
+  return { ok: false, message: 'Not quite. Trace through the code again line by line.' }
+}
+
+/** Your answers to the blanks, each compared with its answer (and the alternatives) however it's spaced. */
+export function checkBlanks(blanks: { answer: string; accept: string[] }[], answers: string[]): QuickCheck {
+  const right = blanks.map((b, i) => [b.answer, ...b.accept].some((x) => squash(x) === squash(answers[i] ?? '')))
+  const n = right.filter(Boolean).length
+  if (n === blanks.length) return { ok: true, message: blanks.length === 1 ? 'Right.' : `All ${blanks.length} right.`, blanks: right }
+  return { ok: false, message: `${n} of ${blanks.length} right.`, blanks: right }
+}
+
+const label = (c: CodeCheck) => c.why || c.any.map((x) => `\`${x}\``).join(' or ')
+
+/**
+ * Code you wrote, checked for the key pieces a right answer has (and none it
+ * shouldn't), however it's spaced. Rough on purpose: it can't run your code,
+ * so it only says the key parts are there. Ask Claude for a proper review.
+ */
+export function checkCode(e: Extract<Exercise, { kind: 'write' | 'fix' }>, code: string): QuickCheck {
+  const c = squash(code)
+  if (!c) return { ok: false, message: 'Write some code first.', found: [], missing: [] }
+  if (e.kind === 'fix' && c === squash(e.starter)) return { ok: false, message: 'That’s the code as it was: find the bug and change it.', found: [], missing: [] }
+  const hit = (k: CodeCheck) => k.any.some((x) => c.includes(squash(x)))
+  const found = e.must.filter(hit).map(label)
+  const missing = [...e.must.filter((k) => !hit(k)).map(label), ...e.must_not.filter(hit).map((k) => `Shouldn’t have: ${label(k)}`)]
+  // Nothing to check against (Claude gave no key pieces): the same as the answer counts.
+  if (!e.must.length && !e.must_not.length) {
+    const same = c === squash(e.solution)
+    return { ok: same, message: same ? 'Matches the answer.' : 'Can’t check this one quickly. Ask Claude to review it.', found, missing }
+  }
+  if (!missing.length) return { ok: true, message: 'Looks right: the key parts are all there. Ask Claude for a full review if you want to be sure.', found, missing }
+  return { ok: false, message: `${missing.length === 1 ? 'One thing' : `${missing.length} things`} to look at.`, found, missing }
+}
+
+/** Pick which of a step's exercises to show this time (at random). */
+export const pickExercise = (n: number, rand = Math.random): number => (n > 1 ? Math.floor(rand() * n) : 0)
+
+/** The language name CodeMirror knows it by ("C++" → "cpp"), for highlighting. */
+export function editorLanguage(lang: string): string {
+  const l = lang.trim().toLowerCase()
+  const map: Record<string, string> = { 'c++': 'C++', cpp: 'C++', c: 'C', 'c#': 'C#', csharp: 'C#', js: 'JavaScript', javascript: 'JavaScript', ts: 'TypeScript', typescript: 'TypeScript', py: 'Python', python: 'Python', java: 'Java', kotlin: 'Kotlin', go: 'Go', golang: 'Go', rust: 'Rust', sql: 'SQL', php: 'PHP', ruby: 'Ruby', swift: 'Swift', haskell: 'Haskell', r: 'R', matlab: 'Octave', bash: 'Shell', shell: 'Shell', html: 'HTML', css: 'CSS', scala: 'Scala', verilog: 'Verilog', vhdl: 'VHDL', lua: 'Lua', perl: 'Perl', dart: 'Dart' }
+  return map[l] ?? lang.trim()
+}

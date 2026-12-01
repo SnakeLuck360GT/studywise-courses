@@ -107,6 +107,24 @@ export async function writeWeekTest(week: Pick<WeekFull, 'id' | 'label' | 'test'
 }
 
 /**
+ * Write (or write again) a week's coding walkthrough, with optional
+ * instructions ("focus on pointers"). Writing it again loses where you'd got
+ * to, so that's asked first. Returns true when writing started.
+ */
+export async function writeWalkthrough(week: Pick<WeekFull, 'id' | 'label' | 'walkthrough'>, instructions = ''): Promise<boolean> {
+  const w = week.walkthrough
+  if (w && w.progress.done.length && !(await confirmDialog(`Write ${week.label}’s walkthrough again?`, `You get new steps and exercises in place of these, and where you’d got to (${w.progress.done.length} of ${w.steps.length} steps done) goes.`, { confirmText: 'Write it again' }))) return false
+  try {
+    await api.courses.writeWalkthrough({ weekId: week.id, instructions })
+    useStore.getState().bump()
+    return true
+  } catch (e) {
+    toast(errorText(e), 'bad')
+    return false
+  }
+}
+
+/**
  * Write a quick review of written topics, saved alongside the notes they
  * already have: those stay as they are (and stay shown), the recall cards are
  * reused, and you can switch between the two. Sharing or publishing the week

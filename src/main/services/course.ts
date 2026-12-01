@@ -101,6 +101,7 @@ import {
 import { sameCourse } from '@shared/market'
 import { weekNumber } from '@shared/course'
 import { assertCanMerge, planMerge } from './contentCombine'
+import type { Walkthrough } from '@shared/walkthrough'
 
 // A course is a run of weeks. Each week has its own files; its topics are
 // planned from those files only, knowing what earlier weeks already cover.
@@ -108,7 +109,7 @@ import { assertCanMerge, planMerge } from './contentCombine'
 export const COURSE_SOURCE_EXT = ['.pdf', '.docx', '.pptx', '.txt', '.md', '.markdown', '.vtt', '.srt', '.html', '.htm', '.rtf', '.csv', ...IMAGE_EXT]
 
 /** Above this much text, a week is planned one file at a time and merged. */
-const ONE_CALL_CHARS = 300_000
+export const ONE_CALL_CHARS = 300_000
 /** Attach a whole PDF to a topic call up to this many pages; beyond it we need page ranges. */
 const WHOLE_PDF_PAGES = 40
 
@@ -116,14 +117,15 @@ const WHOLE_PDF_PAGES = 40
 // Rows
 
 type CourseRow = Course & { note_folder_id?: string | null }
-type RawCourseRow = Omit<CourseRow, 'private' | 'focus' | 'test' | 'test_draft'> & { private: number; focus?: string | null; test?: string | null; test_draft?: string | null }
-type WeekRow = Omit<Week, 'recall_off' | 'private' | 'test' | 'error_at' | 'priority' | 'learnt' | 'revised' | 'confidence'> & {
+type RawCourseRow = Omit<CourseRow, 'private' | 'focus' | 'test' | 'test_draft' | 'code_lang'> & { private: number; focus?: string | null; test?: string | null; test_draft?: string | null; code_lang?: string | null }
+type WeekRow = Omit<Week, 'recall_off' | 'private' | 'test' | 'walkthrough' | 'error_at' | 'priority' | 'learnt' | 'revised' | 'confidence'> & {
   error_at?: string | null
   outline: string | null
   recall_off: number
   private: number
   planned_with?: string | null
   test?: string | null
+  walkthrough?: string | null
   priority?: number | null
   learnt?: number | null
   revised?: number | null
@@ -193,12 +195,13 @@ const toTopic = (r: TopicRow, counts: Map<string, number>): Topic => ({
   updated_at: r.updated_at
 })
 
-const toWeek = ({ outline: _o, recall_off, private: p, planned_with: _p, test, error_at, priority, learnt, revised, confidence, ...w }: WeekRow): Week => ({
+const toWeek = ({ outline: _o, recall_off, private: p, planned_with: _p, test, walkthrough, error_at, priority, learnt, revised, confidence, ...w }: WeekRow): Week => ({
   ...w,
   error_at: error_at ?? null,
   recall_off: !!recall_off,
   private: !!p,
   test: json<WeekTest | null>(test ?? null, null),
+  walkthrough: json<Walkthrough | null>(walkthrough ?? null, null),
   priority: !!priority,
   learnt: !!learnt,
   revised: !!revised,
@@ -209,7 +212,8 @@ const toCourseRow = (r: RawCourseRow): CourseRow => ({
   private: !!r.private,
   focus: json<string[]>(r.focus ?? null, []).filter(isCourseFocus),
   test: json<CourseTest | null>(r.test ?? null, null),
-  test_draft: json<CourseTestDraft | null>(r.test_draft ?? null, null)
+  test_draft: json<CourseTestDraft | null>(r.test_draft ?? null, null),
+  code_lang: r.code_lang ?? null
 })
 
 function courseRow(id: string): CourseRow {
@@ -895,6 +899,11 @@ export async function mergeWeeks(
       setWeek(targetId, { test: w.test })
       target.test = w.test
     }
+    // And the same for its coding walkthrough.
+    if (!target.walkthrough && w.walkthrough) {
+      getDb().prepare('UPDATE weeks SET walkthrough = ? WHERE id = ?').run(w.walkthrough, targetId)
+      target.walkthrough = w.walkthrough
+    }
     deleteWeek(w.id)
   }
   }))
@@ -1474,7 +1483,7 @@ async function pdfPagesText(file: string): Promise<{ num: number; text: string }
 }
 
 /** Text of a file for the prompt; PDFs get [page N] markers. Null for a PDF with no text layer. */
-async function fileText(f: CourseFile): Promise<string | null> {
+export async function fileText(f: CourseFile): Promise<string | null> {
   // Pictures have no text: they're sent as files for Claude to look at.
   if (isImageFile(f.name)) return null
   if (extname(f.name).toLowerCase() === '.pdf') {
@@ -1504,7 +1513,7 @@ export async function weekFingerprint(weekId: string): Promise<WeekFingerprint> 
   return { v: FINGERPRINT_VERSION, sig: signature(texts), hashes }
 }
 
-const fileBlock = (name: string, body: string, where = '') => `<file name="${name}"${where ? ` part="${where.replace(/"/g, "'")}"` : ''}>\n${body}\n</file>`
+export const fileBlock = (name: string, body: string, where = '') => `<file name="${name}"${where ? ` part="${where.replace(/"/g, "'")}"` : ''}>\n${body}\n</file>`
 
 // ---------------------------------------------------------------------------
 // 1. Plan a week's topics

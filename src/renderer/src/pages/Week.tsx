@@ -34,10 +34,10 @@ import {
   Zap,
   FilePlus2,
   Merge,
-  BookOpen, UploadCloud, Download } from 'lucide-react'
+  BookOpen, UploadCloud, Download, CodeXml } from 'lucide-react'
 import { NOTE_LEVEL_INFO, NOTE_LEVELS, READING_WEEK, showError, WEEK_TEST_INFO, asReadingWeek, isReadingWeek, notReadingWeek, unreviewedSections, weekNumber, type CourseFile, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
 import { estimateText, guessNote, topicSections, useUsageRate } from '../lib/usageEstimate'
-import { mergeWeekWith, offerPlan, switchLevel, switchWeekLevel, writeQuickReview, writeTopics, writeWeekTest } from '../lib/courseFlows'
+import { mergeWeekWith, offerPlan, switchLevel, switchWeekLevel, writeQuickReview, writeTopics, writeWalkthrough, writeWeekTest } from '../lib/courseFlows'
 import { planUsageText, type JobInfo } from '@shared/types'
 import { shareWeek, addSharedToWeek } from '../lib/weekShare'
 import { chooseMarketWeek, declinedMarketWeek, findMarketWeek, marketMatches, modelsText, publishToMarket, setWeekVisibility } from '../lib/market'
@@ -46,7 +46,7 @@ import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
 import { askText, confirmDialog } from '../lib/dialogs'
 import { Shell, PageTitle } from '../components/Shell'
-import { Button, Dots, Menu, MenuItem, Pill, ProgressBar, Segmented, cx } from '../components/ui'
+import { Button, Dots, Field, Menu, MenuItem, Modal, Pill, ProgressBar, Segmented, Textarea, cx } from '../components/ui'
 import { TrimCardsModal } from '../components/TrimCards'
 import { AddNotesModal } from '../components/AddNotes'
 import { JobBar, JobLive } from '../components/JobLive'
@@ -122,6 +122,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   // Going up to the marketplace (published automatically once it's written, or by hand).
   const publishJob = jobs.find((j) => j.status === 'running' && j.meta?.publishing && j.meta?.weekId === w.id)
   const canWriteTest = !IS_MOBILE && !planning && !testJob && (w.files.length > 0 || written.length > 0)
+  // A coding course: each week can have a coding walkthrough (explain, show, then you try).
+  const coding = c.code_lang !== null
+  const walkJob = runningJob(jobs, 'course_walkthrough', 'weekId', w.id)
+  const canWriteWalk = coding && !IS_MOBILE && !planning && !walkJob && (w.files.length > 0 || written.length > 0)
+  const [walkAsk, setWalkAsk] = useState(false)
   // Reading week (usually week 6): no lectures, so nothing to plan or look for unless it gets files.
   const reading = isReadingWeek(w.label)
   const canBeReading = reading || weekNumber(w.label) === READING_WEEK
@@ -277,6 +282,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                   {w.card_count > 0 && (
                     <MenuItem icon={<Scissors className="size-4" />} onClick={() => (close(), setTrim({ title: w.label, cut: true }))}>
                       Cut down flashcards to key content…
+                    </MenuItem>
+                  )}
+                  {canWriteWalk && (
+                    <MenuItem desktopOnly icon={<CodeXml className="size-4" />} onClick={() => (close(), setWalkAsk(true))}>
+                      {w.walkthrough ? 'Write the coding walkthrough again…' : 'Write a coding walkthrough…'}
                     </MenuItem>
                   )}
                   {canWriteTest && (
@@ -525,6 +535,63 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
             )}
           </section>
         )}
+
+        {coding && (w.walkthrough || walkJob || w.topics.length > 0 || w.files.length > 0) && (
+          <section>
+            <h2 className="mb-3 text-[1.1rem] font-semibold tracking-tight">Coding walkthrough</h2>
+            {walkJob ? (
+              <div className="rounded-xl border border-accent/30 bg-accent-soft/40 p-5">
+                <div className="flex items-center gap-2 font-semibold">
+                  <CodeXml className="size-4 text-accent" /> Writing the coding walkthrough <Dots />
+                </div>
+                <p className="mt-1 text-[0.9rem] text-muted">Step by step through the week’s code, with exercises. You can leave this page; it keeps going.</p>
+                <div className="mt-4">
+                  <JobLive job={walkJob} />
+                </div>
+              </div>
+            ) : w.walkthrough ? (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4" data-walkthrough-card>
+                <CodeXml className="size-5 text-muted" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold">
+                    {w.walkthrough.title || 'Coding walkthrough'}
+                    {w.walkthrough.language && <span className="font-normal text-muted"> · {w.walkthrough.language}</span>}
+                  </div>
+                  <div className="text-[0.88rem] text-muted">
+                    {w.walkthrough.progress.done.length >= w.walkthrough.steps.length
+                      ? `All ${w.walkthrough.steps.length} steps done.`
+                      : w.walkthrough.progress.done.length
+                        ? `${w.walkthrough.progress.done.length} of ${w.walkthrough.steps.length} steps done.`
+                        : `${w.walkthrough.steps.length} steps: each explains a bit of code, then you write some yourself.`}
+                  </div>
+                </div>
+                <Button size="sm" variant={w.walkthrough.progress.done.length ? 'soft' : 'primary'} onClick={() => go({ name: 'walkthrough', courseId: c.id, weekId: w.id })}>
+                  {w.walkthrough.progress.done.length >= w.walkthrough.steps.length ? 'Go through it again' : w.walkthrough.progress.done.length ? 'Carry on' : 'Start'}
+                </Button>
+                {canWriteWalk && (
+                  <Button size="sm" variant="ghost" onClick={() => setWalkAsk(true)} title="New steps and exercises">
+                    <RefreshCw className="size-4" /> Write again
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line px-5 py-4">
+                <CodeXml className="size-5 text-muted" />
+                <div className="min-w-0 flex-1 text-[0.9rem] text-muted">
+                  A walkthrough of this week’s code{c.code_lang ? ` in ${c.code_lang}` : ''}, like a W3Schools tutorial: each step explains and shows some code, then you write, fill in, fix or predict code yourself and it’s checked. One AI call.
+                </div>
+                {canWriteWalk ? (
+                  <Button size="sm" variant="soft" onClick={() => setWalkAsk(true)}>
+                    Coding walkthrough…
+                  </Button>
+                ) : (
+                  IS_MOBILE && <span className="text-[0.85rem] text-muted">Write it on the computer.</span>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+        {walkAsk && <WalkthroughModal week={w} language={c.code_lang ?? ''} onClose={(started) => (setWalkAsk(false), started && reload())} />}
 
         <section>
           <div className="mb-3 flex items-center justify-between gap-3">
@@ -869,5 +936,43 @@ function NewPill({ children, title }: { children: React.ReactNode; title?: strin
     <span title={title} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2 py-px text-[0.72rem] font-semibold text-accent-ink">
       <Sparkles className="size-3" /> {children}
     </span>
+  )
+}
+
+/** Write (or write again) a week's coding walkthrough, with anything to focus on. */
+function WalkthroughModal({ week, language, onClose }: { week: WeekFull; language: string; onClose: (started: boolean) => void }) {
+  const [instructions, setInstructions] = useState('')
+  const [busy, setBusy] = useState(false)
+  const start = async () => {
+    setBusy(true)
+    const ok = await writeWalkthrough(week, instructions)
+    setBusy(false)
+    if (ok) onClose(true)
+  }
+  return (
+    <Modal
+      open
+      onClose={() => onClose(false)}
+      title={week.walkthrough ? `Write ${week.label}’s walkthrough again` : `Coding walkthrough for ${week.label}`}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => onClose(false)}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => void start()} disabled={busy}>
+            {week.walkthrough ? 'Write it again' : 'Write walkthrough'}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <p className="text-[0.92rem] text-muted">
+          Claude goes through the week’s code{language ? ` (${language})` : ''} step by step, like a W3Schools chapter. Each step explains one thing and shows a small example with what it prints, then gives you an exercise: write it yourself, fill in the blanks, fix the bug or predict the output, picked at random. Fill-in and predict are marked straight away; for code you write, the app checks the key parts and Claude can review it properly when you ask.
+        </p>
+        <Field label="Anything to focus on? (optional)" hint="It comes before the usual rules, e.g. “more on pointers”, “use the lab sheet’s examples”, “harder exercises”.">
+          <Textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Leave empty for the usual walkthrough" />
+        </Field>
+      </div>
+    </Modal>
   )
 }

@@ -316,6 +316,10 @@ export const MIGRATIONS: string[] = [
   /* 19: a course can have an end-of-course test (multiple choice and essays, JSON), and one being set up or planned */ `
   ALTER TABLE courses ADD COLUMN test TEXT;
   ALTER TABLE courses ADD COLUMN test_draft TEXT;
+  `,
+  /* 20: coding walkthroughs: a coding course has a language (null: not a coding course; '': work it out from the slides), and a week can have a walkthrough (JSON) */ `
+  ALTER TABLE courses ADD COLUMN code_lang TEXT;
+  ALTER TABLE weeks ADD COLUMN walkthrough TEXT;
   `
 ]
 

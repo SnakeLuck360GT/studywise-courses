@@ -28,6 +28,7 @@ import * as marketTasks from './services/marketTasks'
 import * as marketFill from './services/marketFill'
 import * as deadlines from './services/deadlines'
 import * as usageEstimate from './services/usageEstimate'
+import * as walk from './services/walkthrough'
 import { CARD_CUTS, COURSE_FOCUSES, COURSE_TEST_KINDS, COURSE_TEST_LEVELS, COURSE_TEST_MAX, CourseQuestion, NOTE_LEVELS, WEEK_TEST_LEVELS } from '@shared/course'
 import * as io from './importexport'
 import { backupLibrary, restoreLibrary } from './backup'
@@ -523,6 +524,19 @@ export const handlers = {
     }),
     courseTestScore: h(z.object({ courseId: id, score: z.number().min(0), total: z.number().int().min(1) }), (i) => course.saveCourseTestScore(i.courseId, i.score, i.total)),
     deleteCourseTest: h(z.object({ courseId: id }), (i) => course.deleteCourseTest(i.courseId)),
+    /** Make a course a coding course, with its language ('' lets Claude work it out), or not (null): coding courses get walkthroughs. */
+    setCoding: h(z.object({ courseId: id, lang: z.string().max(60).nullable() }), (i) => walk.setCourseCoding(i.courseId, i.lang)),
+    /** Write (or write again) a week's coding walkthrough: explain, show, then you try. */
+    writeWalkthrough: h(z.object({ weekId: id, instructions: z.string().max(4000).default('') }), (i) => {
+      const c = course.getCourse(course.getCourseIdForWeek(i.weekId))
+      const w = c.weeks.find((x) => x.id === i.weekId)!
+      return startJob('course_walkthrough', `Walkthrough: ${c.name} · ${w.label}`, (ctx) => walk.writeWalkthrough(i.weekId, ctx, i.instructions))
+    }),
+    /** Where you've got to in a week's walkthrough. */
+    walkProgress: h(z.object({ weekId: id, progress: z.object({ step: z.number().int().min(0).max(1000), done: z.array(z.number().int().min(0).max(1000)).max(1000) }) }), (i) => walk.saveWalkProgress(i.weekId, i.progress)),
+    /** Claude reviews code you wrote for a walkthrough exercise. */
+    reviewCode: h(z.object({ weekId: id, step: z.number().int().min(0), exercise: z.number().int().min(0).max(5), code: z.string().max(50_000) }), (i) => walk.reviewCode(i.weekId, i.step, i.exercise, i.code)),
+    deleteWalkthrough: h(z.object({ weekId: id }), (i) => walk.deleteWalkthrough(i.weekId)),
     /**
      * Add new notes to a planned week: files, and/or text you paste (saved as a
      * file in the week). Claude works what's new into the week's topics.

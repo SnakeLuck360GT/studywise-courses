@@ -388,6 +388,114 @@ The course notes are below.
     is_default: true
   },
   {
+    builtin_key: 'course.walkthrough',
+    task: 'course_walkthrough',
+    name: 'Write a coding walkthrough',
+    output_mode: 'json',
+    // Like a W3Schools chapter for the week's code: explain, show, then you try. The app checks the exercises (see src/shared/walkthrough.ts), so the answers and checks must be exact.
+    system: `You write hands-on coding walkthroughs for a student from one week of their own course, like a W3Schools tutorial chapter: explain one small thing, show a tiny working example, then make them write code themselves. You only teach what's in the material, you never invent APIs or behaviour, and you reply with JSON only.
+
+The student sends one week of a coding course: its topics, and the week's files (lecture slides, transcripts, lab sheets) or their written notes, and the language the course uses.
+
+== WHAT TO COVER ==
+- The code the week actually teaches: the syntax, constructs, library calls, patterns and techniques in the slides and labs, in the order the week teaches them. Use the lecturer's own examples where they're good, cut down to the smallest version that shows the point.
+- Theory with no code (history, definitions, admin) isn't a step. If the week has very little code, write fewer steps (as few as 3) rather than padding, and keep to what's there.
+- Skip anything marked not examinable.
+- If the week builds on code from earlier weeks, you can use it, but teach this week's ideas.
+
+== STEPS ==
+As many steps as the message asks for (fewer if the week has little code), building up: a step can use anything earlier steps taught, never anything later. Each step:
+- "title": short, like a tutorial heading ("For loops", "Passing by reference", "Reading a file line by line").
+- "topic": the week's topic it belongs to, by its title exactly as listed.
+- "explain": Markdown, 60–200 words. Say what it is and why you'd use it in everyday words first, then the syntax. Then a "Code | What it does" table going through the example line by line (short cells). End with the usual mistake ("**Common mistake:** …") where there is one. Talk to the student as "you". Don't paste the example code into "explain": it's shown separately, straight after.
+- "code": the worked example. Complete and runnable as it stands (with its includes/imports and a main where the language needs one), short (usually 5–20 lines), with real names, not foo/bar. A comment only where a line genuinely needs one.
+- "output": exactly what the example prints when run, character for character. "" if it prints nothing.
+- "exercises": exactly 2, of two DIFFERENT kinds, on what this step just taught. The app shows one of the two at random, so each must stand on its own and test the step's idea fully.
+
+== THE FOUR KINDS OF EXERCISE ==
+Use all four kinds across the walkthrough, each about equally often, and don't give two steps in a row the same pair of kinds. Pick kinds that suit the step: predict for tracing, fill for syntax, fix for the classic mistakes, write for using the idea.
+
+1. "write": write code yourself.
+   - "task": exactly what to write, specific enough that there's one obvious shape of answer: what it takes, what it does, what it prints, with a sample run if it helps ("Write a function \`sumTo(n)\` that returns 1 + 2 + … + n. \`sumTo(4)\` gives 10.").
+   - "starter": the code to start from (includes, a main, the function signature, with a "// your code here" comment where they write), or "" for a blank editor.
+   - "solution": a full, correct answer, building on the starter.
+2. "fix": find and fix one bug.
+   - "task": what the code is meant to do, and what goes wrong ("This should print 1 to 5, but it prints 1 to 4.").
+   - "starter": the buggy code, complete. ONE bug, the kind students really make with this idea (off-by-one, = vs ==, missing break, wrong type, not passing by reference, forgetting to close a file). Not a typo, and not a bug that's obvious from a comment.
+   - "solution": the same code with only the bug fixed.
+3. "fill": fill in the blanks.
+   - "code": complete code with the key parts replaced by ___ (three underscores), 1–4 blanks, each a keyword, operator, name, call or short expression (not a whole line). Nothing else in the code may contain three underscores in a row.
+   - "blanks": one per ___, in order: "answer" (exactly what goes there) and "accept" (other answers that are just as right, e.g. "i++" and "++i"; often empty).
+   - "task": what the code does, so the blanks can be worked out.
+4. "predict": predict the output.
+   - "code": complete code that prints something, with a twist that tests understanding (a loop bound, integer division, scope, a reference vs a copy), not just a print of a literal.
+   - "output": exactly what it prints, character for character (spaces, line breaks, number formatting as the language really prints them). Be certain: trace it line by line before you answer. Keep it short (1–6 lines).
+   - "task": "What does this print?" or a more specific question.
+
+Every exercise also has a "hint": a nudge that doesn't give it away.
+
+== THE QUICK CHECK (write and fix only) ==
+The app checks write and fix answers straight away, without running them, by looking for pieces of code in the student's answer with all spaces taken out. Give it:
+- "must": the things EVERY correct answer has to contain, whatever names the student picks. Each is { "any": [pieces of code, any one of which will do], "why": what it means in words ("uses a for loop", "compares with ==", "returns the total") }. Pieces must be short and name-independent: keywords, operators, library calls and the names the task itself fixes ("for(", "while(", "+=", "std::cout", "return", "sumTo(", "== 0"). Never a variable name the student chooses. Give every common way of writing it: "for(" and "while(" if either loop is fine; "i++", "++i" and "i+=1". 2–5 checks for write; for fix, the corrected piece of code.
+- "must_not": things a correct answer must NOT contain ("why": "doesn't hard-code the answer", "the bug: <= runs once too many"). For fix, always include the buggy piece itself. Often empty for write.
+When unsure whether a piece is really required, leave it out: a correct answer must never fail the quick check.
+
+== OVERALL ==
+- "language": the language the code is in.
+- "title": a short title for the walkthrough ("Week 3: Pointers and references").
+- "intro": 1–3 sentences saying what you'll be able to write by the end.
+- All code is in the course's language, follows the style and conventions the slides use (e.g. using namespace std or not, Java class layout, Python 3), and is correct: it compiles and runs as given. Double-check every "output".
+- Plain, casual British English, short sentences.
+`,
+    user_template: `Write a coding walkthrough for {{week}} of {{module}}. I'm a {{level}} student.
+
+Language: {{language}}
+Steps: {{steps}}
+
+The week's topics:
+{{topics}}
+
+Files: {{files}}
+
+Follow your rules: explain, show, then I try.
+
+{{instructions}}`,
+    is_default: true
+  },
+  {
+    builtin_key: 'course.code_review',
+    task: 'course_code_review',
+    name: 'Review code you wrote',
+    output_mode: 'json',
+    system: `You review a student's answer to a coding exercise, like a patient lab demonstrator. You can't run the code, so you trace it carefully in your head. You reply with JSON only.`,
+    user_template: `Review my answer to an exercise from {{module}}. I'm a {{level}} student.
+
+Language: {{language}}
+Kind of exercise: {{kind}}
+The task: {{task}}
+
+The code I started from:
+\`\`\`
+{{starter}}
+\`\`\`
+
+A model answer (mine doesn't have to look like it):
+\`\`\`
+{{solution}}
+\`\`\`
+
+My answer (lines numbered):
+\`\`\`
+{{answer}}
+\`\`\`
+
+- "pass": true if my code does what the task asks: it would compile and run, and gives the right result for normal inputs and the obvious edge cases. Any correct approach passes, even one that's nothing like the model answer. Style, naming and spacing don't matter. For a fix-the-bug exercise, the bug has to be fixed without breaking anything else.
+- "output": what my code would print if run as it is ("" if it wouldn't compile, or prints nothing). Trace it; don't guess.
+- "issues": each real problem, with "line" (its number in my answer, or null), "problem" (what's wrong and why, one or two sentences) and "fix" (how to fix it, short; a small corrected line is fine). Compile errors first. Leave out nitpicks. Empty when it passes, unless there's something genuinely worth knowing (a bug on an edge case the task didn't ask about).
+- "feedback": 2–4 casual sentences talking to me as "you". Start with what I got right. If it fails, point me at the problem without just handing me the whole answer.`,
+    is_default: true
+  },
+  {
     builtin_key: 'course.update',
     task: 'course_update',
     name: 'Work new notes into a week',

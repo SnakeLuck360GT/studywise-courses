@@ -443,6 +443,84 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       }
       return { text: JSON.stringify(out), structured: out }
     }
+    case 'course_walkthrough': {
+      // Two steps in C++, with all four kinds of exercise between them.
+      const lang = /^Work it out/.test(v('language')) || !v('language') ? 'C++' : v('language')
+      const topic = v('topics').match(/^-\s*([^:\n]+)/m)?.[1]?.trim() ?? ''
+      const loop = 'for (int i = 1; i <= 3; i++) {\n    cout << i << endl;\n}'
+      const prog = (body: string) => `#include <iostream>\nusing namespace std;\n\nint main() {\n${body.replace(/^/gm, '    ')}\n    return 0;\n}`
+      const out = {
+        language: lang,
+        title: `${v('week') || 'This week'}: loops`,
+        intro: 'By the end you can write a for loop and add things up with one.',
+        steps: [
+          {
+            title: 'For loops',
+            topic,
+            explain: 'A **for loop** runs the same code a set number of times.\n\n| Code | What it does |\n|---|---|\n| `int i = 1` | start counting at 1 |\n| `i <= 3` | keep going while i is 3 or less |\n| `i++` | add 1 each time round |\n\n**Common mistake:** `i < 3` stops one early.',
+            code: prog(loop),
+            output: '1\n2\n3',
+            exercises: [
+              { kind: 'predict', task: 'What does this print?', code: prog('for (int i = 0; i < 6; i += 2) {\n    cout << i << " ";\n}'), output: '0 2 4', hint: 'i goes up by 2 each time.' },
+              {
+                kind: 'fill',
+                task: 'Print 1 to 5, one per line.',
+                code: prog('for (int i = 1; i ___ 5; ___) {\n    cout << i << endl;\n}'),
+                blanks: [
+                  { answer: '<=', accept: [] },
+                  { answer: 'i++', accept: ['++i', 'i += 1', 'i+=1'] }
+                ],
+                hint: 'It should include 5.'
+              }
+            ]
+          },
+          {
+            title: 'Adding up with a loop',
+            topic,
+            explain: 'Keep a running **total** and add to it each time round.\n\n| Code | What it does |\n|---|---|\n| `int total = 0;` | start at nothing |\n| `total += i;` | add i on |',
+            code: prog('int total = 0;\nfor (int i = 1; i <= 4; i++) {\n    total += i;\n}\ncout << total << endl;'),
+            output: '10',
+            exercises: [
+              {
+                kind: 'write',
+                task: 'Write a function `int sumTo(int n)` that returns 1 + 2 + … + n. `sumTo(4)` gives 10.',
+                starter: 'int sumTo(int n) {\n    // your code here\n}',
+                solution: 'int sumTo(int n) {\n    int total = 0;\n    for (int i = 1; i <= n; i++) {\n        total += i;\n    }\n    return total;\n}',
+                must: [
+                  { any: ['for(', 'while('], why: 'uses a loop' },
+                  { any: ['+='], why: 'adds to a running total' },
+                  { any: ['return'], why: 'returns the total' }
+                ],
+                must_not: [{ any: ['return10;'], why: 'doesn’t hard-code the answer' }],
+                hint: 'Start a total at 0.'
+              },
+              {
+                kind: 'fix',
+                task: 'This should print 10 (1 + 2 + 3 + 4), but it prints 6.',
+                starter: prog('int total = 0;\nfor (int i = 1; i < 4; i++) {\n    total += i;\n}\ncout << total << endl;'),
+                solution: prog('int total = 0;\nfor (int i = 1; i <= 4; i++) {\n    total += i;\n}\ncout << total << endl;'),
+                must: [{ any: ['i<=4', 'i<5'], why: 'the loop includes 4' }],
+                must_not: [{ any: ['i<4;'], why: 'the bug: < 4 stops before 4' }],
+                hint: 'Does the loop ever reach 4?'
+              }
+            ]
+          }
+        ]
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
+    case 'course_code_review': {
+      // Passes when the code has a loop and a return (enough for the mock walkthrough's exercises).
+      const code = v('answer')
+      const pass = /\b(for|while)\s*\(/.test(code) && (/return\s+\w/.test(code) || /cout/.test(code)) && !/i < 4;/.test(code)
+      const out = {
+        pass,
+        output: pass ? '10' : '',
+        issues: pass ? [] : [{ line: 2, problem: 'There’s no loop adding the numbers up, so it can’t give the total.', fix: 'for (int i = 1; i <= n; i++) total += i;' }],
+        feedback: pass ? 'Nice, that works: the loop adds each number on and you return the total.' : 'You’ve got the function started. Now add the numbers up with a loop.'
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
   }
 }
 

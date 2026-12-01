@@ -11,6 +11,7 @@ import {
 } from '@shared/questions'
 import type { TaskId } from '@shared/tasks'
 import { CourseOutline, AiTopic, CourseMarkOut, CourseTrimOut, CourseUpdate, CourseExtendOut, CourseDedupeOut, CourseCombineOut, AiWeekTest, AiCourseTestPlan, AiCourseTest } from '@shared/course'
+import { AiWalkthrough, CodeReviewOut } from '@shared/walkthrough'
 
 /** Output schemas for json presets. These live in code and are always appended,
  * so editing a prompt can change behaviour but never break parsing. */
@@ -35,7 +36,9 @@ export const TASK_SCHEMAS: Partial<Record<TaskId, z.ZodType>> = {
   course_combine: CourseCombineOut,
   course_week_test: AiWeekTest,
   course_test_plan: AiCourseTestPlan,
-  course_test_write: AiCourseTest
+  course_test_write: AiCourseTest,
+  course_walkthrough: AiWalkthrough,
+  course_code_review: CodeReviewOut
 }
 
 export function schemaFor(task: TaskId): z.ZodType {

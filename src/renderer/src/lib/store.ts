@@ -32,6 +32,8 @@ export type Route =
   | { name: 'weektest'; courseId: string; weekId: string }
   /** A course's end-of-course test: set it up, plan it, change the plan, write it, take it. */
   | { name: 'coursetest'; courseId: string }
+  /** A week's coding walkthrough: explain, show, then you try. */
+  | { name: 'walkthrough'; courseId: string; weekId: string }
   /** The course marketplace; with courseId, one course's weeks. */
   | { name: 'market'; courseId?: string }
 

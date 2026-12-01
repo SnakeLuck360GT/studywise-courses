@@ -3,6 +3,7 @@ import { normalizeAnswer, blankMatches, markInCode, verdictFor } from './marking
 import type { BlankSegment } from './blanks'
 import type { LearnQuestion, LearnAnswer, Mark } from './questions'
 import type { Thresholds } from './types'
+import type { Walkthrough } from './walkthrough'
 
 // Courses: an outline of topics, each topic a run of short sections
 // (notes, then a few questions), a topic check at the end, and recall cards.
@@ -554,6 +555,8 @@ export interface Week {
   private: boolean
   /** Its end-of-week test (multiple choice), when one has been written. */
   test: WeekTest | null
+  /** Its coding walkthrough (a coding course only), when one has been written. */
+  walkthrough: Walkthrough | null
   /** A priority for review: its due cards come before other weeks' (Tracker, or Choose weeks on Home). */
   priority: boolean
   /** Tracker: you've learnt it, you've revised it, and how confident you are (1-5; null until you say). */
@@ -687,6 +690,8 @@ export interface Course {
   test: CourseTest | null
   /** An end-of-course test being set up or planned (kept after writing, to start the next one from). */
   test_draft: CourseTestDraft | null
+  /** A coding course: the language its code is in ('' when Claude works it out from the slides). Null: not a coding course, so no walkthroughs. */
+  code_lang: string | null
   created_at: string
   updated_at: string
 }

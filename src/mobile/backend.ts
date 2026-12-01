@@ -12,6 +12,7 @@ import * as repo from '../main/db/repo'
 import { getDb } from '../main/db'
 import { wipeDb } from './db'
 import * as course from '../main/services/course'
+import * as walk from '../main/services/walkthrough'
 import * as learn from '../main/services/learn'
 import * as phone from './phoneSync'
 import { idb } from './idb'
@@ -130,6 +131,9 @@ const local: Record<string, Fn> = {
   'courses.saveCourseTestDraft': (i: { courseId: string; draft: Parameters<typeof course.saveCourseTestDraft>[1] }) => course.saveCourseTestDraft(i.courseId, i.draft),
   'courses.courseTestScore': (i: { courseId: string; score: number; total: number }) => course.saveCourseTestScore(i.courseId, i.score, i.total),
   'courses.deleteCourseTest': (i: { courseId: string }) => course.deleteCourseTest(i.courseId),
+  'courses.setCoding': (i: { courseId: string; lang: string | null }) => walk.setCourseCoding(i.courseId, i.lang),
+  'courses.walkProgress': (i: { weekId: string; progress: { step: number; done: number[] } }) => walk.saveWalkProgress(i.weekId, i.progress),
+  'courses.deleteWalkthrough': (i: { weekId: string }) => walk.deleteWalkthrough(i.weekId),
   'stats.home': () => repo.homeStats(),
   'stats.addTime': (i: { seconds: number }) => repo.addStudyTime(Math.max(0, Math.min(600, i.seconds))),
   'courses.figure': (i: { fileId: string; page: number }) => phone.figureUrl(i.fileId, i.page),
@@ -192,6 +196,8 @@ const AI_CHANNELS = new Set([
   'courses.writeWeekTest',
   'courses.planCourseTest',
   'courses.writeCourseTest',
+  'courses.writeWalkthrough',
+  'courses.reviewCode',
   'courses.addNotes',
   'courses.write',
   'courses.mark',

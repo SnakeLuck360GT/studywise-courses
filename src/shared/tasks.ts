@@ -27,6 +27,8 @@ export const TASKS = [
   'course_week_test',
   'course_test_plan',
   'course_test_write',
+  'course_walkthrough',
+  'course_code_review',
   'voice_tag'
 ] as const
 export type TaskId = (typeof TASKS)[number]
@@ -296,6 +298,24 @@ export const TASK_INFO: Record<TaskId, TaskInfo> = {
     variables: ['module', 'level', 'plan', 'style', 'difficulty', 'examples', 'source_text', 'instructions'],
     streams: false,
     long: true
+  },
+  course_walkthrough: {
+    id: 'course_walkthrough',
+    label: 'Course: write a coding walkthrough of a week',
+    defaultModel: 'opus',
+    modes: ['json'],
+    variables: ['module', 'level', 'week', 'language', 'steps', 'topics', 'files', 'source_text', 'instructions'],
+    streams: false,
+    long: true
+  },
+  course_code_review: {
+    id: 'course_code_review',
+    label: 'Course: review code you wrote in a walkthrough',
+    defaultModel: 'sonnet',
+    modes: ['json'],
+    variables: ['module', 'level', 'language', 'kind', 'task', 'starter', 'solution', 'answer'],
+    streams: false,
+    long: false
   },
   voice_tag: {
     id: 'voice_tag',

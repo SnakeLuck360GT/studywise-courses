@@ -48,6 +48,7 @@ const Learn = lazy(() => import('./pages/Learn').then((m) => ({ default: m.Learn
 const TopicPage = lazy(() => import('./pages/Topic').then((m) => ({ default: m.TopicPage })))
 const WeekTestPage = lazy(() => import('./pages/WeekTest').then((m) => ({ default: m.WeekTestPage })))
 const CourseTestPage = lazy(() => import('./pages/CourseTest').then((m) => ({ default: m.CourseTestPage })))
+const WalkthroughPage = lazy(() => import('./pages/Walkthrough').then((m) => ({ default: m.WalkthroughPage })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
 
 type Theme = 'system' | 'light' | 'dark'
@@ -169,6 +170,13 @@ export function App() {
             const n = (j.result as { questions?: number } | null)?.questions
             const name = j.title.replace(/^(Plan test|Course test): /, '')
             if (first) toast(j.kind === 'course_test_plan' ? `${name}: test planned${n ? ` (${n} questions)` : ''}. Have a look and change anything before it’s written.` : `${name}: end-of-course test ready${n ? ` (${n} questions)` : ''}`, 'good', st.route.name === 'coursetest' ? undefined : { label: 'Open', run: () => st.go({ name: 'coursetest', courseId: String(j.meta?.courseId ?? '') }) })
+          }
+          if (j.kind === 'course_walkthrough') {
+            if (j.status !== 'done' || first) st.bump()
+            const n = (j.result as { steps?: number } | null)?.steps
+            const courseId = String(j.meta?.courseId ?? '')
+            const weekId = String(j.meta?.weekId ?? '')
+            if (first) toast(`${j.title.replace(/^Walkthrough: /, '')}: coding walkthrough ready${n ? ` (${n} steps)` : ''}`, 'good', st.route.name === 'walkthrough' || !weekId ? undefined : { label: 'Open', run: () => st.go({ name: 'walkthrough', courseId, weekId }) })
           }
           if (j.kind === 'course_week_test') {
             if (j.status !== 'done' || first) st.bump()
@@ -501,6 +509,8 @@ function Page({ route }: { route: Route }) {
       return <WeekTestPage key={route.weekId} courseId={route.courseId} weekId={route.weekId} />
     case 'coursetest':
       return <CourseTestPage key={route.courseId} courseId={route.courseId} />
+    case 'walkthrough':
+      return <WalkthroughPage key={route.weekId} courseId={route.courseId} weekId={route.weekId} />
     case 'topic':
       return (
         <TopicPage
