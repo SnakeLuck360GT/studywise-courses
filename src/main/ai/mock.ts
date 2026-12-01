@@ -444,7 +444,7 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       return { text: JSON.stringify(out), structured: out }
     }
     case 'course_walkthrough': {
-      // Two steps in C++, with all four kinds of exercise between them.
+      // Two steps in C++, with all four kinds of exercise between them, and from-scratch drills on each.
       const lang = /^Work it out/.test(v('language')) || !v('language') ? 'C++' : v('language')
       const topic = v('topics').match(/^-\s*([^:\n]+)/m)?.[1]?.trim() ?? ''
       const loop = 'for (int i = 1; i <= 3; i++) {\n    cout << i << endl;\n}'
@@ -471,6 +471,18 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
                   { answer: 'i++', accept: ['++i', 'i += 1', 'i+=1'] }
                 ],
                 hint: 'It should include 5.'
+              },
+              { kind: 'scratch', task: 'Print the number `7` on its own line.', solution: 'cout << 7 << endl;', must: [{ any: ['cout<<7'], why: 'prints 7 with cout' }], must_not: [], hint: 'You used it in the example.' },
+              {
+                kind: 'scratch',
+                task: 'Write a for loop that counts `i` from 1 to 10 (the body can be empty).',
+                solution: 'for (int i = 1; i <= 10; i++) {\n}',
+                must: [
+                  { any: ['for('], why: 'a for loop' },
+                  { any: ['<=10', '<11'], why: 'stops after 10' }
+                ],
+                must_not: [],
+                hint: 'Start, keep going while…, then step.'
               }
             ]
           },
@@ -502,7 +514,8 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
                 must: [{ any: ['i<=4', 'i<5'], why: 'the loop includes 4' }],
                 must_not: [{ any: ['i<4;'], why: 'the bug: < 4 stops before 4' }],
                 hint: 'Does the loop ever reach 4?'
-              }
+              },
+              { kind: 'scratch', task: 'Add 5 onto a variable called `total`.', solution: 'total += 5;', must: [{ any: ['total+=5', 'total=total+5'], why: 'adds 5 onto total' }], must_not: [], hint: 'There’s a short way to write “add on”.' }
             ]
           }
         ]

@@ -314,7 +314,7 @@ function CodingOption({ on, onChange, note }: { on: boolean; onChange: (v: boole
         <span className="font-semibold">Coding walkthrough</span>
         {note && <span className="ml-1.5 text-[0.8rem] text-muted">· {note}</span>}
         <span className="block text-[0.86rem] text-muted">
-          For coding weeks: step by step through the week’s code, like a W3Schools tutorial, and after each bit you write, fill in, fix or predict code yourself. The language is read from the slides. One AI call a week.
+          For coding weeks: step by step through the week’s code, like a W3Schools tutorial, and after each bit you write, fill in, fix or predict code yourself, with drills where you write small pieces from scratch. The language is read from the slides. One AI call a week.
         </span>
       </span>
     </button>

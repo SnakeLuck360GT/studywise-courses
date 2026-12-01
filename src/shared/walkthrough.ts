@@ -5,20 +5,30 @@ import { z } from 'zod'
 // explains one idea, shows a small example with what it prints, then asks you
 // to have a go yourself. Every step comes with two exercises of different
 // kinds and one is picked at random each time, so going through it again isn't
-// the same. Fill-the-blanks and predict-the-output are marked by the app;
-// write-it and fix-it are checked for the key pieces of code straight away, and
-// Claude can review them properly when you ask.
+// the same. Each step also has a few from-scratch drills: small pieces of code
+// written from memory into an empty editor ("print Hello in Haskell"). One of
+// them can come up in the random pick, and "From scratch" mode asks you all of
+// them instead. Fill-the-blanks and predict-the-output are marked by the app;
+// code you write is checked for the key pieces straight away, and Claude can
+// review it properly when you ask.
 
-export const EXERCISE_KINDS = ['write', 'fill', 'fix', 'predict'] as const
+export const EXERCISE_KINDS = ['write', 'fill', 'fix', 'predict', 'scratch'] as const
 export type ExerciseKind = (typeof EXERCISE_KINDS)[number]
 export const isExerciseKind = (v: unknown): v is ExerciseKind => typeof v === 'string' && (EXERCISE_KINDS as readonly string[]).includes(v)
 
 export const EXERCISE_INFO: Record<ExerciseKind, { label: string; about: string }> = {
-  write: { label: 'Write it yourself', about: 'Write the code from scratch (or from the start you’re given).' },
+  write: { label: 'Write it yourself', about: 'Write the code, from the start you’re given (or a blank editor).' },
   fill: { label: 'Fill in the blanks', about: 'Type what goes in each gap.' },
   fix: { label: 'Fix the bug', about: 'This code has a mistake in it. Find it and fix it.' },
-  predict: { label: 'Predict the output', about: 'Read the code and type exactly what it prints.' }
+  predict: { label: 'Predict the output', about: 'Read the code and type exactly what it prints.' },
+  scratch: { label: 'From scratch', about: 'Write a small piece of code from memory, with nothing to start from. A line or a few lines is fine; it doesn’t have to be a whole program unless the task says so.' }
 }
+
+/** Kinds where you type code into an editor (checked for key pieces, and Claude can review). */
+export type CodeExercise = Extract<Exercise, { kind: 'write' | 'fix' | 'scratch' }>
+export const isCodeExercise = (e: Exercise): e is CodeExercise => e.kind === 'write' || e.kind === 'fix' || e.kind === 'scratch'
+/** The code an exercise's editor starts with. */
+export const starterOf = (e: Exercise): string => (e.kind === 'write' || e.kind === 'fix' ? e.starter : '')
 
 /** Something a right answer has to contain (any one of `any`), or must not contain, and what it means in words. */
 export const CodeCheck = z.object({ any: z.array(z.string()).default([]), why: z.string().default('') })
@@ -30,7 +40,8 @@ export const AiExercise = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('write'), ...exerciseBase, starter: z.string().default(''), solution: z.string(), must: z.array(CodeCheck).default([]), must_not: z.array(CodeCheck).default([]) }),
   z.object({ kind: z.literal('fix'), ...exerciseBase, starter: z.string(), solution: z.string(), must: z.array(CodeCheck).default([]), must_not: z.array(CodeCheck).default([]) }),
   z.object({ kind: z.literal('fill'), ...exerciseBase, code: z.string(), blanks: z.array(z.object({ answer: z.string(), accept: z.array(z.string()).default([]) })).default([]) }),
-  z.object({ kind: z.literal('predict'), ...exerciseBase, code: z.string(), output: z.string() })
+  z.object({ kind: z.literal('predict'), ...exerciseBase, code: z.string(), output: z.string() }),
+  z.object({ kind: z.literal('scratch'), ...exerciseBase, solution: z.string(), must: z.array(CodeCheck).default([]), must_not: z.array(CodeCheck).default([]) })
 ])
 export type Exercise = z.infer<typeof AiExercise>
 
@@ -112,7 +123,25 @@ export function cleanExercise(e: Exercise): Exercise | null {
     }
     case 'predict':
       return has(e.code) && typeof e.output === 'string' ? { ...e, code: trimLines(e.code), output: trimLines(e.output) } : null
+    case 'scratch':
+      return has(e.solution) ? { ...e, solution: trimLines(e.solution), must: checks(e.must), must_not: checks(e.must_not) } : null
+    default:
+      return null
   }
+}
+
+/** How many from-scratch drills a step keeps. */
+export const SCRATCH_MAX = 3
+
+/** A step's from-scratch drills, by their index in its exercises. */
+export const scratchIndexes = (exercises: Exercise[]): number[] => exercises.flatMap((e, i) => (e.kind === 'scratch' ? [i] : []))
+/**
+ * What the random pick chooses from: the step's other exercises and its first
+ * from-scratch drill, so drills come up about as often as any other kind.
+ */
+export const mixedIndexes = (exercises: Exercise[]): number[] => {
+  const first = exercises.findIndex((e) => e.kind === 'scratch')
+  return exercises.flatMap((e, i) => (e.kind !== 'scratch' || i === first ? [i] : []))
 }
 
 /** Claude's walkthrough with what can't be used dropped: a step needs something to read and at least one exercise. */
@@ -120,11 +149,12 @@ export function cleanWalkthrough(w: AiWalkthrough): AiWalkthrough {
   const steps = w.steps
     .map((s) => {
       const seen = new Set<ExerciseKind>()
-      // At most one exercise of each kind per step, so the random pick is always a different kind.
-      const exercises = s.exercises
-        .map(cleanExercise)
-        .filter((e): e is Exercise => !!e && !seen.has(e.kind) && !!seen.add(e.kind))
-        .slice(0, 2)
+      const usable = s.exercises.map(cleanExercise).filter((e): e is Exercise => !!e)
+      // At most one exercise of each other kind per step, so the random pick is always a different kind; then its drills.
+      const exercises = [
+        ...usable.filter((e) => e.kind !== 'scratch' && !seen.has(e.kind) && !!seen.add(e.kind)).slice(0, 2),
+        ...usable.filter((e) => e.kind === 'scratch').slice(0, SCRATCH_MAX)
+      ]
       return { ...s, title: s.title.trim(), topic: s.topic.trim(), explain: s.explain.trim(), code: trimLines(s.code), output: trimLines(s.output), exercises }
     })
     .filter((s) => s.title && s.explain && s.exercises.length)
@@ -178,7 +208,7 @@ const label = (c: CodeCheck) => c.why || c.any.map((x) => `\`${x}\``).join(' or 
  * shouldn't), however it's spaced. Rough on purpose: it can't run your code,
  * so it only says the key parts are there. Ask Claude for a proper review.
  */
-export function checkCode(e: Extract<Exercise, { kind: 'write' | 'fix' }>, code: string): QuickCheck {
+export function checkCode(e: CodeExercise, code: string): QuickCheck {
   const c = squash(code)
   if (!c) return { ok: false, message: 'Write some code first.', found: [], missing: [] }
   if (e.kind === 'fix' && c === squash(e.starter)) return { ok: false, message: 'That’s the code as it was: find the bug and change it.', found: [], missing: [] }

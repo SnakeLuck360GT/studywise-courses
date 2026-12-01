@@ -55,8 +55,7 @@ test.afterAll(async () => {
 })
 
 /** Answer the exercise on screen correctly (it's random which of the step's two it is), and check it. */
-async function answer(): Promise<string> {
-  const ex = win.locator('[data-exercise]')
+async function answer(ex = win.locator('[data-exercise]')): Promise<string> {
   const kind = (await ex.getAttribute('data-exercise')) ?? ''
   if (kind === 'predict') await ex.getByPlaceholder('Type the output exactly').fill('0 2 4')
   if (kind === 'fill') {
@@ -68,6 +67,12 @@ async function answer(): Promise<string> {
       kind === 'write'
         ? 'int sumTo(int n) {\n    int total = 0;\n    for (int i = 1; i <= n; i++) {\n        total += i;\n    }\n    return total;\n}'
         : '#include <iostream>\nusing namespace std;\n\nint main() {\n    int total = 0;\n    for (int i = 1; i <= 4; i++) {\n        total += i;\n    }\n    cout << total << endl;\n    return 0;\n}'
+    await ex.locator('.cm-content').first().fill(code)
+  }
+  if (kind === 'scratch') {
+    // The mock's drills: print 7, a loop header to 10, or add 5 onto total.
+    const task = (await ex.textContent()) ?? ''
+    const code = /number\s*7/.test(task) ? 'cout << 7 << endl;' : /1 to 10/.test(task) ? 'for (int i = 1; i <= 10; i++) {\n}' : 'total += 5;'
     await ex.locator('.cm-content').first().fill(code)
   }
   await ex.getByRole('button', { name: /^Check/ }).click()
@@ -140,15 +145,31 @@ test('write a coding walkthrough alongside the notes and go through it', async (
   // The example code is highlighted as C++ once the language loads.
   await expect(win.locator('[data-code-editor] .cm-content').first()).toContainText('cout')
   const first = await answer()
-  expect(['predict', 'fill']).toContain(first)
+  expect(['predict', 'fill', 'scratch']).toContain(first)
   await shot('3-step-1')
-  // The other exercise of the step is there too.
-  await win.getByRole('button', { name: /Try a different one/ }).click()
-  expect(await win.locator('[data-exercise]').getAttribute('data-exercise')).not.toBe(first)
+  // The step's other exercises are there too, a from-scratch drill among them.
+  const seen = new Set([first])
+  for (let i = 0; i < 2; i++) {
+    await win.getByRole('button', { name: /Try a different one/ }).click()
+    seen.add((await win.locator('[data-exercise]').getAttribute('data-exercise')) ?? '')
+  }
+  expect([...seen].sort()).toEqual(['fill', 'predict', 'scratch'])
+
+  // From scratch: every drill of the step, small pieces from an empty editor; the step's done once they're all right.
+  await win.getByRole('radio', { name: 'From scratch' }).click()
+  const drills = win.locator('[data-exercise="scratch"]')
+  await expect(drills).toHaveCount(2)
+  await expect(win.getByText('Drill 1 of 2 · From scratch')).toBeVisible()
+  for (let i = 0; i < 2; i++) await answer(drills.nth(i))
+  await shot('3b-from-scratch')
+  await expect(win.getByRole('button', { name: 'Next step', exact: true })).toBeVisible()
+  await win.getByRole('radio', { name: 'Mixed' }).click()
   await win.getByRole('button', { name: 'Next step', exact: true }).click()
 
   // Step 2: code you write; the quick check, then Claude's review.
   await expect(win.getByRole('heading', { name: 'Adding up with a loop' })).toBeVisible()
+  // The review here is of the bigger write/fix exercises.
+  while ((await win.locator('[data-exercise]').getAttribute('data-exercise')) === 'scratch') await win.getByRole('button', { name: /Try a different one/ }).click()
   const second = await answer()
   expect(['write', 'fix']).toContain(second)
   await win.getByRole('button', { name: /Ask Claude to review/ }).click()

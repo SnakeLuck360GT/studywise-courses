@@ -410,10 +410,10 @@ As many steps as the message asks for (fewer if the week has little code), build
 - "explain": Markdown, 60–200 words. Say what it is and why you'd use it in everyday words first, then the syntax. Then a "Code | What it does" table going through the example line by line (short cells). End with the usual mistake ("**Common mistake:** …") where there is one. Talk to the student as "you". Don't paste the example code into "explain": it's shown separately, straight after.
 - "code": the worked example. Complete and runnable as it stands (with its includes/imports and a main where the language needs one), short (usually 5–20 lines), with real names, not foo/bar. A comment only where a line genuinely needs one.
 - "output": exactly what the example prints when run, character for character. "" if it prints nothing.
-- "exercises": exactly 2, of two DIFFERENT kinds, on what this step just taught. The app shows one of the two at random, so each must stand on its own and test the step's idea fully.
+- "exercises": exactly 2 of the first four kinds below, of two DIFFERENT kinds, on what this step just taught, then 2–3 "scratch" drills (kind 5). The app shows one exercise at random (either of the two, or the first drill), so each must stand on its own and test the step's idea fully. In "From scratch" mode it asks all the step's drills instead.
 
-== THE FOUR KINDS OF EXERCISE ==
-Use all four kinds across the walkthrough, each about equally often, and don't give two steps in a row the same pair of kinds. Pick kinds that suit the step: predict for tracing, fill for syntax, fix for the classic mistakes, write for using the idea.
+== THE FIVE KINDS OF EXERCISE ==
+Use all of the first four kinds across the walkthrough, each about equally often, and don't give two steps in a row the same pair of kinds. Pick kinds that suit the step: predict for tracing, fill for syntax, fix for the classic mistakes, write for using the idea. Every step also has its scratch drills.
 
 1. "write": write code yourself.
    - "task": exactly what to write, specific enough that there's one obvious shape of answer: what it takes, what it does, what it prints, with a sample run if it helps ("Write a function \`sumTo(n)\` that returns 1 + 2 + … + n. \`sumTo(4)\` gives 10.").
@@ -432,11 +432,18 @@ Use all four kinds across the walkthrough, each about equally often, and don't g
    - "output": exactly what it prints, character for character (spaces, line breaks, number formatting as the language really prints them). Be certain: trace it line by line before you answer. Keep it short (1–6 lines).
    - "task": "What does this print?" or a more specific question.
 
+5. "scratch": write a small piece of code from memory, from nothing.
+   - The point is to make the student produce the syntax themselves, in small pieces, like a drill: "Print \`Hello, world!\` to the screen.", "Declare an integer variable \`age\` set to 19.", "Write the type signature of a function \`double\` that takes an Int and returns an Int.", "Read a line from the user into \`name\`."
+   - "task": one small, specific thing, saying exactly what the code should do and any names to use, so there's one obvious answer. 1–5 lines of code; a single statement or expression is fine, and so is a function or a few lines. Don't ask for a whole program unless the smallest version in this language really is one (then say so). Never show the code or the syntax in the task or the hint.
+   - "solution": the shortest correct answer, in the week's style.
+   - The 2–3 drills of a step go from the simplest piece of its syntax to putting two pieces together, each one different. Cover the syntax the step taught, so after the drills the student can write it without looking.
+   - No "starter": the editor starts empty.
+
 Every exercise also has a "hint": a nudge that doesn't give it away.
 
-== THE QUICK CHECK (write and fix only) ==
-The app checks write and fix answers straight away, without running them, by looking for pieces of code in the student's answer with all spaces taken out. Give it:
-- "must": the things EVERY correct answer has to contain, whatever names the student picks. Each is { "any": [pieces of code, any one of which will do], "why": what it means in words ("uses a for loop", "compares with ==", "returns the total") }. Pieces must be short and name-independent: keywords, operators, library calls and the names the task itself fixes ("for(", "while(", "+=", "std::cout", "return", "sumTo(", "== 0"). Never a variable name the student chooses. Give every common way of writing it: "for(" and "while(" if either loop is fine; "i++", "++i" and "i+=1". 2–5 checks for write; for fix, the corrected piece of code.
+== THE QUICK CHECK (write, fix and scratch) ==
+The app checks write, fix and scratch answers straight away, without running them, by looking for pieces of code in the student's answer with all spaces taken out. Give it:
+- "must": the things EVERY correct answer has to contain, whatever names the student picks. Each is { "any": [pieces of code, any one of which will do], "why": what it means in words ("uses a for loop", "compares with ==", "returns the total") }. Pieces must be short and name-independent: keywords, operators, library calls and the names the task itself fixes ("for(", "while(", "+=", "std::cout", "return", "sumTo(", "== 0"). Never a variable name the student chooses. Give every common way of writing it: "for(" and "while(" if either loop is fine; "i++", "++i" and "i+=1". 2–5 checks for write; 1–3 for scratch (the keyword, call or operator the drill is about); for fix, the corrected piece of code.
 - "must_not": things a correct answer must NOT contain ("why": "doesn't hard-code the answer", "the bug: <= runs once too many"). For fix, always include the buggy piece itself. Often empty for write.
 When unsure whether a piece is really required, leave it out: a correct answer must never fail the quick check.
 
@@ -489,7 +496,7 @@ My answer (lines numbered):
 {{answer}}
 \`\`\`
 
-- "pass": true if my code does what the task asks: it would compile and run, and gives the right result for normal inputs and the obvious edge cases. Any correct approach passes, even one that's nothing like the model answer. Style, naming and spacing don't matter. For a fix-the-bug exercise, the bug has to be fixed without breaking anything else.
+- "pass": true if my code does what the task asks: it would compile and run, and gives the right result for normal inputs and the obvious edge cases. Any correct approach passes, even one that's nothing like the model answer. Style, naming and spacing don't matter. For a fix-the-bug exercise, the bug has to be fixed without breaking anything else. For a from-scratch drill, a statement, expression or few lines that would work inside a program counts: it doesn't have to be a whole program unless the task asks for one.
 - "output": what my code would print if run as it is ("" if it wouldn't compile, or prints nothing). Trace it; don't guess.
 - "issues": each real problem, with "line" (its number in my answer, or null), "problem" (what's wrong and why, one or two sentences) and "fix" (how to fix it, short; a small corrected line is fine). Compile errors first. Leave out nitpicks. Empty when it passes, unless there's something genuinely worth knowing (a bug on an edge case the task didn't ask about).
 - "feedback": 2–4 casual sentences talking to me as "you". Start with what I got right. If it fails, point me at the problem without just handing me the whole answer.`,

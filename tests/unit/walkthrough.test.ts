@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { blankCount, checkBlanks, checkCode, checkOutput, cleanWalkthrough, pickExercise, type AiWalkthrough, type Exercise } from '../../src/shared/walkthrough'
+import { blankCount, checkBlanks, checkCode, checkOutput, cleanWalkthrough, mixedIndexes, pickExercise, scratchIndexes, type AiWalkthrough, type Exercise } from '../../src/shared/walkthrough'
 
 let dir: string
 let svc: typeof import('../../src/main/services/course')
@@ -112,6 +112,24 @@ describe('tidying what Claude writes', () => {
     expect(w.steps[0].exercises.map((e) => e.kind)).toEqual(['predict', 'fill'])
     expect(blankCount('x ___ y _____ z __init__')).toBe(2)
   })
+  it('keeps up to three from-scratch drills on top, and the random pick sees only the first', () => {
+    const p = { kind: 'predict', task: 't', hint: '', code: 'print(1)', output: '1' }
+    const d = (n: number) => ({ kind: 'scratch', task: `drill ${n}`, hint: '', solution: `putStrLn "${n}"`, must: [{ any: ['putStrLn'], why: 'prints a line' }], must_not: [] })
+    const noAnswer = { kind: 'scratch', task: 'no answer', hint: '', solution: ' ', must: [], must_not: [] }
+    const w = cleanWalkthrough({ language: '', title: '', intro: '', steps: [step([d(1), p, noAnswer, d(2), d(3), d(4)])] } as AiWalkthrough)
+    const ex = w.steps[0].exercises
+    expect(ex.map((e) => e.kind)).toEqual(['predict', 'scratch', 'scratch', 'scratch'])
+    expect(scratchIndexes(ex)).toEqual([1, 2, 3])
+    expect(mixedIndexes(ex)).toEqual([0, 1])
+    // A step with only drills is still a step.
+    expect(cleanWalkthrough({ language: '', title: '', intro: '', steps: [step([d(1)])] } as AiWalkthrough).steps).toHaveLength(1)
+  })
+  it('checks a from-scratch drill for its key pieces, from an empty editor', () => {
+    const drill: Extract<Exercise, { kind: 'scratch' }> = { kind: 'scratch', task: 'Print Hello.', hint: '', solution: 'main = putStrLn "Hello"', must: [{ any: ['putStrLn', 'print'], why: 'prints it' }], must_not: [] }
+    expect(checkCode(drill, '').ok).toBe(false)
+    expect(checkCode(drill, 'putStrLn  "Hello"').ok).toBe(true)
+    expect(checkCode(drill, 'show "Hello"')).toMatchObject({ ok: false, missing: ['prints it'] })
+  })
 })
 
 describe('coding walkthroughs (mock AI)', () => {
@@ -125,8 +143,10 @@ describe('coding walkthroughs (mock AI)', () => {
     expect((await walk.writeWalkthrough(w.id, ctx())).steps).toBe(2)
     const wt = svc.getCourse(course.id).weeks[0].walkthrough!
     expect(wt.language).toBe('C++')
-    expect(wt.steps[0].exercises.map((e) => e.kind)).toEqual(['predict', 'fill'])
-    expect(wt.steps[1].exercises.map((e) => e.kind)).toEqual(['write', 'fix'])
+    expect(wt.steps[0].exercises.map((e) => e.kind)).toEqual(['predict', 'fill', 'scratch', 'scratch'])
+    expect(wt.steps[1].exercises.map((e) => e.kind)).toEqual(['write', 'fix', 'scratch'])
+    // Every drill passes the quick check with its own answer.
+    for (const e of wt.steps.flatMap((s) => s.exercises)) if (e.kind === 'scratch') expect(checkCode(e, e.solution).ok).toBe(true)
     expect(wt.progress).toEqual({ step: 0, done: [] })
 
     // Progress: out-of-range and repeated steps are dropped.
@@ -144,7 +164,8 @@ describe('coding walkthroughs (mock AI)', () => {
       expect(checkCode(fx, fx.starter).ok).toBe(false)
     }
 
-    // Claude reviews code you wrote (write and fix only).
+    // Claude reviews code you wrote (write, fix and from-scratch drills).
+    expect((await walk.reviewCode(w.id, 1, 2, 'total += 5;')).feedback).toBeTruthy()
     const good = await walk.reviewCode(w.id, 1, 0, 'int sumTo(int n) {\n  int t = 0;\n  for (int i = 1; i <= n; i++) t += i;\n  return t;\n}')
     expect(good.pass).toBe(true)
     const bad = await walk.reviewCode(w.id, 1, 0, 'int sumTo(int n) {\n}')
@@ -175,6 +196,7 @@ describe('coding walkthroughs (mock AI)', () => {
     expect(p.prompt).toContain('Steps: about 6')
     expect(p.prompt).toContain('SLIDES')
     expect(p.system).toMatch(/THE QUICK CHECK/)
-    expect(p.system).toMatch(/FOUR KINDS OF EXERCISE/)
+    expect(p.system).toMatch(/FIVE KINDS OF EXERCISE/)
+    expect(p.system).toMatch(/"scratch": write a small piece of code from memory/)
   })
 })

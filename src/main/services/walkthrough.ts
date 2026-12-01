@@ -10,6 +10,8 @@ import {
   WALK_STEPS,
   cleanWalkthrough,
   emptyWalkProgress,
+  isCodeExercise,
+  starterOf,
   type AiWalkthrough,
   type CodeReviewOut,
   type WalkProgress,
@@ -117,13 +119,13 @@ export function deleteWalkthrough(weekId: string): Week {
   return week(weekId)
 }
 
-/** Claude reviews code you wrote for one of a step's exercises (write it, or fix the bug). */
+/** Claude reviews code you wrote for one of a step's exercises (write it, fix the bug, or from scratch). */
 export async function reviewCode(weekId: string, step: number, exercise: number, code: string): Promise<CodeReviewOut> {
   const w = week(weekId)
   const c = course(w.course_id)
   const e = w.walkthrough?.steps[step]?.exercises[exercise]
   if (!e) throw new Error('That exercise isn’t in the walkthrough any more.')
-  if (e.kind !== 'write' && e.kind !== 'fix') throw new Error('Only code you write is reviewed.')
+  if (!isCodeExercise(e)) throw new Error('Only code you write is reviewed.')
   if (!code.trim()) return { pass: false, output: '', issues: [], feedback: 'Write some code first, even a rough go.' }
   const numbered = code
     .replace(/\r\n?/g, '\n')
@@ -138,7 +140,7 @@ export async function reviewCode(weekId: string, step: number, exercise: number,
       language: w.walkthrough!.language || 'the language the walkthrough’s code is in',
       kind: `${EXERCISE_INFO[e.kind].label}. ${EXERCISE_INFO[e.kind].about}`,
       task: e.task,
-      starter: e.starter || '(a blank editor)',
+      starter: starterOf(e) || '(a blank editor)',
       solution: e.solution,
       answer: numbered
     },

@@ -594,7 +594,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line px-5 py-4">
                 <CodeXml className="size-5 text-muted" />
                 <div className="min-w-0 flex-1 text-[0.9rem] text-muted">
-                  A walkthrough of this week’s code, in the language the slides use, like a W3Schools tutorial: each step explains and shows some code, then you write, fill in, fix or predict code yourself and it’s checked. One AI call.
+                  A walkthrough of this week’s code, in the language the slides use, like a W3Schools tutorial: each step explains and shows some code, then you write, fill in, fix or predict code yourself, or write small pieces from scratch, and it’s checked. One AI call.
                 </div>
                 {canWriteWalk ? (
                   <Button size="sm" variant="soft" onClick={() => setWalkAsk(true)}>
@@ -983,7 +983,7 @@ function WalkthroughModal({ week, onClose }: { week: WeekFull; onClose: (started
     >
       <div className="flex flex-col gap-4">
         <p className="text-[0.92rem] text-muted">
-          Claude goes through the week’s code step by step, in the language the slides use, like a W3Schools chapter. Each step explains one thing and shows a small example with what it prints, then gives you an exercise: write it yourself, fill in the blanks, fix the bug or predict the output, picked at random. Fill-in and predict are marked straight away; for code you write, the app checks the key parts and Claude can review it properly when you ask.
+          Claude goes through the week’s code step by step, in the language the slides use, like a W3Schools chapter. Each step explains one thing and shows a small example with what it prints, then gives you an exercise: write it yourself, fill in the blanks, fix the bug, predict the output or write a small piece from scratch, picked at random. Or switch to From scratch to do every step’s drills: small pieces of code from memory, like a print statement. Fill-in and predict are marked straight away; for code you write, the app checks the key parts and Claude can review it properly when you ask.
         </p>
         <Field label="Anything to focus on? (optional)" hint="It comes before the usual rules, e.g. “more on pointers”, “use the lab sheet’s examples”, “harder exercises”.">
           <Textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Leave empty for the usual walkthrough" />

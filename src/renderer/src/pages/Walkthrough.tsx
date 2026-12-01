@@ -7,7 +7,11 @@ import {
   checkBlanks,
   checkCode,
   checkOutput,
+  isCodeExercise,
+  mixedIndexes,
   pickExercise,
+  scratchIndexes,
+  starterOf,
   type CodeReviewOut,
   type Exercise,
   type QuickCheck,
@@ -35,7 +39,7 @@ interface Attempt {
 }
 
 const fresh = (e: Exercise): Attempt => ({
-  code: e.kind === 'write' || e.kind === 'fix' ? e.starter : '',
+  code: starterOf(e),
   blanks: e.kind === 'fill' ? e.blanks.map(() => '') : [],
   output: '',
   check: null,
@@ -46,10 +50,20 @@ const fresh = (e: Exercise): Attempt => ({
 })
 
 /**
+ * Mixed: each step asks one exercise, picked at random. From scratch: each
+ * step asks all its from-scratch drills, small pieces of code written from
+ * memory into an empty editor. Kept on this device.
+ */
+type WalkMode = 'mixed' | 'scratch'
+const MODE_KEY = 'studywise.walkMode'
+const savedMode = (): WalkMode => (localStorage.getItem(MODE_KEY) === 'scratch' ? 'scratch' : 'mixed')
+
+/**
  * A week's coding walkthrough, like a W3Schools chapter: each step explains a
  * bit of code and shows an example with what it prints, then you have a go
- * (one of the step's two exercises, picked at random). A step is done once
- * your answer is right; where you've got to is saved as you go.
+ * (one of the step's exercises, picked at random, or in From scratch mode all
+ * of its drills). A step is done once your answers are right; where you've got
+ * to is saved as you go.
  */
 export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId: string }) {
   const go = useStore((s) => s.go)
@@ -60,6 +74,13 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
   // Which of each step's exercises you're doing, picked at random the first time you reach it.
   const [picks, setPicks] = useState<Record<number, number>>({})
   const [attempts, setAttempts] = useState<Record<string, Attempt>>({})
+  const [mode, setModeState] = useState<WalkMode>(savedMode)
+  // Drills you've got right (step:index), so a step in From scratch mode is done once they all are.
+  const [right, setRight] = useState<Set<string>>(new Set())
+  const setMode = (m: WalkMode) => {
+    localStorage.setItem(MODE_KEY, m)
+    setModeState(m)
+  }
   const top = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -92,13 +113,13 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
   const goTo = (i: number) => {
     const n = Math.max(-1, Math.min(total, i))
     setAt(n)
-    if (n >= 0 && n < total && picks[n] === undefined) setPicks((p) => ({ ...p, [n]: pickExercise(steps[n].exercises.length) }))
+    if (n >= 0 && n < total && picks[n] === undefined) setPicks((p) => ({ ...p, [n]: pickMixed(steps[n].exercises) }))
     if (n >= 0) save(n, done)
     top.current?.scrollIntoView({ block: 'start' })
   }
   // The first step shown also needs its pick.
   useEffect(() => {
-    if (at >= 0 && at < total && picks[at] === undefined) setPicks((p) => ({ ...p, [at]: pickExercise(steps[at].exercises.length) }))
+    if (at >= 0 && at < total && picks[at] === undefined) setPicks((p) => ({ ...p, [at]: pickMixed(steps[at].exercises) }))
   }, [at, total])
 
   const markDone = (step: number) => {
@@ -107,8 +128,15 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
     setDone(d)
     save(step, d)
   }
+  /** One exercise right: the step's done, or in From scratch mode once every drill is. */
+  const gotRight = (step: number, index: number, drills: number[] | null) => {
+    const next = new Set(right).add(`${step}:${index}`)
+    setRight(next)
+    if (!drills || drills.every((i) => next.has(`${step}:${i}`))) markDone(step)
+  }
   const again = () => {
     setDone([])
+    setRight(new Set())
     setAttempts({})
     setPicks({})
     save(0, [])
@@ -144,11 +172,61 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
   if (!week || !walk) return null
 
   const step = at >= 0 && at < total ? steps[at] : null
-  const exIndex = step ? Math.min(picks[at] ?? 0, step.exercises.length - 1) : 0
-  const exercise = step?.exercises[exIndex] ?? null
-  const key = `${at}:${exIndex}`
-  const attempt = exercise ? (attempts[key] ?? fresh(exercise)) : null
-  const setAttempt = (patch: Partial<Attempt>) => exercise && setAttempts((cur) => ({ ...cur, [key]: { ...(cur[key] ?? fresh(exercise)), ...patch } }))
+  const mixed = step ? mixedIndexes(step.exercises) : []
+  const exIndex = step ? (mixed.includes(picks[at] ?? -1) ? picks[at]! : (mixed[0] ?? 0)) : 0
+  // A walkthrough written before drills only has the mixed mode.
+  const hasDrills = steps.some((s) => s.exercises.some((e) => e.kind === 'scratch'))
+  const useMode: WalkMode = hasDrills ? mode : 'mixed'
+  // From scratch: this step's drills (a step with none asks its usual one).
+  const drills = step && useMode === 'scratch' ? scratchIndexes(step.exercises) : []
+  const shown = drills.length ? drills : step?.exercises[exIndex] ? [exIndex] : []
+  const card = (index: number, n: number) => {
+    const exercise = step!.exercises[index]
+    const key = `${at}:${index}`
+    const attempt = attempts[key] ?? fresh(exercise)
+    const setAttempt = (patch: Partial<Attempt>) => setAttempts((cur) => ({ ...cur, [key]: { ...(cur[key] ?? fresh(exercise)), ...patch } }))
+    const isRight = right.has(key) || (!drills.length && done.includes(at))
+    const nextMixed = mixed[(mixed.indexOf(index) + 1) % mixed.length]
+    return (
+      <div key={key} className={cx('rounded-xl border-2 bg-surface p-[clamp(16px,3vw,30px)] transition-colors duration-500', isRight ? 'border-good/40' : 'border-accent/30')} data-exercise={exercise.kind}>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Pill tone="accent">
+            {drills.length ? `Drill ${n + 1} of ${drills.length}` : 'Your turn'} · {EXERCISE_INFO[exercise.kind].label}
+          </Pill>
+          {drills.length > 0 && isRight && <CheckCircle2 className="size-4 text-good" />}
+          <span className="flex-1" />
+          {exercise.hint && !attempt.hint && (
+            <Button size="sm" variant="ghost" onClick={() => setAttempt({ hint: true })}>
+              <Lightbulb className="size-4" /> Hint
+            </Button>
+          )}
+          {!drills.length && mixed.length > 1 && (
+            <Button size="sm" variant="ghost" onClick={() => setPicks((p) => ({ ...p, [at]: nextMixed }))} title={`Swap for a ${EXERCISE_INFO[step!.exercises[nextMixed].kind].label.toLowerCase()} exercise`}>
+              <Shuffle className="size-4" /> Try a different one
+            </Button>
+          )}
+        </div>
+        <Markdown className="mb-4">{exercise.task}</Markdown>
+        {attempt.hint && (
+          <div className="pop-in mb-4 flex items-start gap-2 rounded-lg bg-warn-soft px-4 py-2.5 text-[0.95rem]">
+            <Lightbulb className="mt-0.5 size-4 shrink-0 text-warn" /> <span>{exercise.hint}</span>
+          </div>
+        )}
+        <ExerciseView
+          weekId={weekId}
+          step={at}
+          index={index}
+          exercise={exercise}
+          language={walk!.language}
+          attempt={attempt}
+          setAttempt={setAttempt}
+          onRight={() => gotRight(at, index, drills.length ? drills : null)}
+          // Several drills on screen: only the one you're typing in checks with ⌘↩.
+          scoped={drills.length > 1}
+        />
+      </div>
+    )
+  }
 
   return (
     <div ref={top} className={cx('flex min-h-full flex-col px-[clamp(16px,3vw,40px)] pb-12', IS_MOBILE ? 'pt-2' : 'pt-5')}>
@@ -183,8 +261,9 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
             <h2 className="text-[clamp(1.4rem,2.6vw,1.9rem)] leading-tight font-semibold tracking-tight">{walk.title || 'Coding walkthrough'}</h2>
             {walk.intro && <p className="text-muted">{walk.intro}</p>}
             <p className="text-[0.92rem] text-muted">
-              {total} steps. Each one explains a bit of code and shows an example, then it’s your turn: write it yourself, fill in the blanks, fix the bug or predict the output. Which one you get is random, so going through again is different.
+              {total} steps. Each one explains a bit of code and shows an example, then it’s your turn: write it yourself, fill in the blanks, fix the bug, predict the output or write a small piece from scratch. Which one you get is random, so going through again is different.
             </p>
+            <ModeSwitch mode={useMode} onChange={setMode} hasDrills={hasDrills} />
             <ol className="flex w-full flex-col gap-1 text-[0.92rem]">
               {steps.map((s, i) => (
                 <li key={i} className="flex items-center gap-2">
@@ -200,7 +279,7 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
           </div>
         )}
 
-        {step && exercise && attempt && (
+        {step && shown.length > 0 && (
           <div key={at} className="pop-in flex flex-col gap-5">
             <div>
               <div className="mb-1 flex flex-wrap items-center gap-2 text-[0.85rem] text-muted">
@@ -227,37 +306,13 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
               </div>
             )}
 
-            <div className={cx('rounded-xl border-2 bg-surface p-[clamp(16px,3vw,30px)] transition-colors duration-500', done.includes(at) ? 'border-good/40' : 'border-accent/30')} data-exercise={exercise.kind}>
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <Pill tone="accent">Your turn · {EXERCISE_INFO[exercise.kind].label}</Pill>
-                <span className="flex-1" />
-                {exercise.hint && !attempt.hint && (
-                  <Button size="sm" variant="ghost" onClick={() => setAttempt({ hint: true })}>
-                    <Lightbulb className="size-4" /> Hint
-                  </Button>
-                )}
-                {step.exercises.length > 1 && (
-                  <Button size="sm" variant="ghost" onClick={() => setPicks((p) => ({ ...p, [at]: (exIndex + 1) % step.exercises.length }))} title={`Swap for a ${EXERCISE_INFO[step.exercises[(exIndex + 1) % step.exercises.length].kind].label.toLowerCase()} exercise`}>
-                    <Shuffle className="size-4" /> Try a different one
-                  </Button>
-                )}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[0.78rem] font-semibold tracking-wide text-muted uppercase">{drills.length ? 'Write it from scratch' : 'Your turn'}</h3>
+                {hasDrills && <ModeSwitch mode={useMode} onChange={setMode} hasDrills compact />}
               </div>
-              <Markdown className="mb-4">{exercise.task}</Markdown>
-              {attempt.hint && (
-                <div className="pop-in mb-4 flex items-start gap-2 rounded-lg bg-warn-soft px-4 py-2.5 text-[0.95rem]">
-                  <Lightbulb className="mt-0.5 size-4 shrink-0 text-warn" /> <span>{exercise.hint}</span>
-                </div>
-              )}
-              <ExerciseView
-                weekId={weekId}
-                step={at}
-                index={exIndex}
-                exercise={exercise}
-                language={walk.language}
-                attempt={attempt}
-                setAttempt={setAttempt}
-                onRight={() => markDone(at)}
-              />
+              {useMode === 'scratch' && !drills.length && <p className="text-[0.88rem] text-muted">This step has no from-scratch drills, so here’s its usual exercise.</p>}
+              {shown.map((i, n) => card(i, n))}
             </div>
 
             <div className="flex items-center justify-between gap-2">
@@ -315,6 +370,58 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
   )
 }
 
+/** Pick a step's exercise at random, from the ones the mixed mode asks (the others and its first drill). */
+function pickMixed(exercises: Exercise[]): number {
+  const m = mixedIndexes(exercises)
+  return m[pickExercise(m.length)] ?? 0
+}
+
+/** Mixed exercises, or every step's from-scratch drills. */
+function ModeSwitch({ mode, onChange, hasDrills, compact = false }: { mode: WalkMode; onChange: (m: WalkMode) => void; hasDrills: boolean; compact?: boolean }) {
+  const opts: { value: WalkMode; label: string; about: string }[] = [
+    { value: 'mixed', label: 'Mixed', about: 'One exercise a step, picked at random from every kind.' },
+    { value: 'scratch', label: 'From scratch', about: 'Every step’s drills: small pieces of code you write from memory into an empty editor, like a print statement or a loop header.' }
+  ]
+  if (compact)
+    return (
+      <div className="inline-flex rounded-lg bg-surface-2 p-0.5" role="radiogroup" aria-label="Exercises">
+        {opts.map((o) => (
+          <button key={o.value} type="button" role="radio" aria-checked={mode === o.value} title={o.about} onClick={() => onChange(o.value)} className={cx('rounded-md px-2.5 py-1 text-[0.82rem] font-medium transition-colors', mode === o.value ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    )
+  return (
+    <div className="flex w-full flex-col gap-2">
+      <div className="text-[0.84rem] font-medium text-ink/80">Exercises</div>
+      <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Exercises">
+        {opts.map((o) => {
+          const on = mode === o.value
+          const off = o.value === 'scratch' && !hasDrills
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={off}
+              onClick={() => onChange(o.value)}
+              className={cx('flex items-start gap-3 rounded-xl border px-4 py-3 text-left transition-colors disabled:opacity-50', on ? 'border-accent bg-accent-soft/50' : 'border-line hover:border-[color-mix(in_oklab,var(--ink)_22%,transparent)]')}
+            >
+              <span className={cx('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border', on ? 'border-accent bg-accent text-accent-ink' : 'border-line')}>{on && <CheckCircle2 className="size-3.5" />}</span>
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold">{o.label}</span>
+                <span className="block text-[0.86rem] text-muted">{off ? 'This walkthrough was written before drills. Write it again from the week page to get them.' : o.about}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function OutputBox({ label, text, tone }: { label: string; text: string; tone?: 'good' | 'bad' }) {
   return (
     <div className={cx('rounded-lg border px-4 py-3', tone === 'good' ? 'border-good/40 bg-good-soft/60' : tone === 'bad' ? 'border-bad/40 bg-bad-soft/60' : 'border-line bg-surface-2/60')}>
@@ -333,7 +440,8 @@ function ExerciseView({
   language,
   attempt: a,
   setAttempt,
-  onRight
+  onRight,
+  scoped = false
 }: {
   weekId: string
   step: number
@@ -343,14 +451,17 @@ function ExerciseView({
   attempt: Attempt
   setAttempt: (p: Partial<Attempt>) => void
   onRight: () => void
+  /** Only check with ⌘↩ when the keys are pressed inside this exercise (several are on screen). */
+  scoped?: boolean
 }) {
+  const box = useRef<HTMLDivElement>(null)
   const check = () => {
     const c = e.kind === 'predict' ? checkOutput(e.output, a.output) : e.kind === 'fill' ? checkBlanks(e.blanks, a.blanks) : checkCode(e, a.code)
     setAttempt({ check: c })
     if (c.ok) onRight()
   }
   const review = async () => {
-    if (e.kind !== 'write' && e.kind !== 'fix') return
+    if (!isCodeExercise(e)) return
     setAttempt({ reviewing: true, review: null })
     try {
       const r = await api.courses.reviewCode({ weekId, step, exercise: index, code: a.code })
@@ -364,6 +475,7 @@ function ExerciseView({
   // ⌘/Ctrl+↩ checks, from anywhere in the exercise (the editors keep ↩ for new lines).
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
+      if (scoped && !box.current?.contains(ev.target as Node)) return
       if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !document.querySelector('[data-modal]')) {
         ev.preventDefault()
         check()
@@ -375,9 +487,9 @@ function ExerciseView({
 
   const c = a.check
   return (
-    <div className="flex flex-col gap-4">
-      {(e.kind === 'write' || e.kind === 'fix') && (
-        <CodeEditor value={a.code} onChange={(code) => setAttempt({ code, check: null })} language={language} minHeight="160px" maxHeight="520px" label="Your code" />
+    <div ref={box} className="flex flex-col gap-4">
+      {isCodeExercise(e) && (
+        <CodeEditor value={a.code} onChange={(code) => setAttempt({ code, check: null })} language={language} minHeight={e.kind === 'scratch' ? '96px' : '160px'} maxHeight="520px" label="Your code" />
       )}
 
       {e.kind === 'fill' && <FillBlanks code={e.code} blanks={e.blanks} values={a.blanks} right={c?.blanks} reveal={a.answer} onChange={(blanks) => setAttempt({ blanks, check: null })} />}
@@ -396,14 +508,14 @@ function ExerciseView({
         <Button variant="primary" onClick={check}>
           Check {!IS_MOBILE && <Kbd className="ml-1 border-current/30">{keyLabel('⌘↩')}</Kbd>}
         </Button>
-        {(e.kind === 'write' || e.kind === 'fix') && (
+        {isCodeExercise(e) && (
           <Button variant="soft" onClick={() => void review()} disabled={a.reviewing || !a.code.trim()} title="Claude reads your code properly: whether it works, what it prints and what to fix">
             {a.reviewing ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />} {a.reviewing ? 'Claude is reading it…' : 'Ask Claude to review'}
           </Button>
         )}
         <span className="flex-1" />
-        {(e.kind === 'write' || e.kind === 'fix') && a.code !== e.starter && (
-          <Button size="sm" variant="ghost" onClick={() => setAttempt({ code: e.starter, check: null, review: null })}>
+        {isCodeExercise(e) && a.code !== starterOf(e) && (
+          <Button size="sm" variant="ghost" onClick={() => setAttempt({ code: starterOf(e), check: null, review: null })}>
             <RotateCcw className="size-4" /> Start again
           </Button>
         )}
@@ -436,7 +548,7 @@ function ExerciseView({
             </ul>
           )}
           {e.kind === 'predict' && !c.ok && a.answer && <div className="mt-2 text-[0.9rem] text-muted">The answer is below.</div>}
-          {(e.kind === 'write' || e.kind === 'fix') && !a.review && !a.reviewing && <div className="mt-2 text-[0.85rem] text-muted">This only looks for the key parts; it doesn’t run your code. Ask Claude to review it for a proper check.</div>}
+          {isCodeExercise(e) && !a.review && !a.reviewing && <div className="mt-2 text-[0.85rem] text-muted">This only looks for the key parts; it doesn’t run your code. Ask Claude to review it for a proper check.</div>}
         </div>
       )}
 
@@ -445,7 +557,7 @@ function ExerciseView({
       {a.answer && (
         <div className="pop-in flex flex-col gap-2">
           <h3 className="text-[0.78rem] font-semibold tracking-wide text-muted uppercase">Answer</h3>
-          {(e.kind === 'write' || e.kind === 'fix') && <CodeEditor value={e.solution} language={language} readOnly label="Answer" />}
+          {isCodeExercise(e) && <CodeEditor value={e.solution} language={language} readOnly label="Answer" />}
           {e.kind === 'predict' && <OutputBox label="It prints" text={e.output} tone="good" />}
           {e.kind === 'fill' && <p className="text-[0.92rem] text-muted">The answers are filled in above.</p>}
         </div>
