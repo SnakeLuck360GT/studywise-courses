@@ -242,6 +242,8 @@ export interface TopicContent {
   goal: string
   sections: TopicSection[]
   check: CourseQuestion[]
+  /** Quick revision written to a time you gave: about this many minutes for the whole topic. */
+  minutes?: number
 }
 
 export interface TopicProgress {
@@ -292,6 +294,27 @@ export const NOTE_LEVEL_INFO: Record<NoteLevel, { label: string; short: string; 
   simple: { label: 'Explain it like I’m 12', short: 'Like I’m 12', inline: '“explain it like I’m 12”', about: 'Everyday words and simple examples, one small step at a time, so it really clicks. Easy to review.' }
 }
 export const isNoteLevel = (v: unknown): v is NoteLevel => typeof v === 'string' && (NOTE_LEVELS as readonly string[]).includes(v)
+
+/**
+ * The levels that are the same notes at more or less coverage, least first.
+ * A level further down can be cut down from one further up that's already
+ * written, instead of being written from the files again. "Like I'm 12" is a
+ * different way of explaining, not less coverage, so it isn't on the ladder.
+ */
+export const COVERAGE_LADDER: readonly NoteLevel[] = ['quick', 'standard', 'deep']
+/** The fuller level a level can be cut down from, out of those written (the nearest one up), or null. */
+export function stepDownFrom(level: NoteLevel, written: readonly NoteLevel[]): NoteLevel | null {
+  const at = COVERAGE_LADDER.indexOf(level)
+  if (at < 0) return null
+  return COVERAGE_LADDER.slice(at + 1).find((l) => written.includes(l)) ?? null
+}
+
+/** Quick revision's time for a topic, in minutes: what it aims for when you don't say. */
+export const QUICK_MINUTES = { default: 5, min: 1, max: 60 } as const
+export const clampMinutes = (n: unknown): number | undefined => {
+  const v = Math.round(Number(n))
+  return Number.isFinite(v) && v > 0 ? Math.min(QUICK_MINUTES.max, Math.max(QUICK_MINUTES.min, v)) : undefined
+}
 
 /**
  * How many questions Claude writes when it writes a topic (Settings → General

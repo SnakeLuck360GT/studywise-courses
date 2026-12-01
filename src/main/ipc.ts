@@ -29,7 +29,7 @@ import * as marketFill from './services/marketFill'
 import * as deadlines from './services/deadlines'
 import * as usageEstimate from './services/usageEstimate'
 import * as walk from './services/walkthrough'
-import { CARD_CUTS, COURSE_FOCUSES, COURSE_TEST_KINDS, COURSE_TEST_LEVELS, COURSE_TEST_MAX, CourseQuestion, NOTE_LEVELS, WEEK_TEST_LEVELS } from '@shared/course'
+import { CARD_CUTS, COURSE_FOCUSES, COURSE_TEST_KINDS, COURSE_TEST_LEVELS, COURSE_TEST_MAX, CourseQuestion, NOTE_LEVELS, QUICK_MINUTES, WEEK_TEST_LEVELS } from '@shared/course'
 import * as io from './importexport'
 import { backupLibrary, restoreLibrary } from './backup'
 import * as library from './library'
@@ -561,13 +561,13 @@ export const handlers = {
       )
     }),
     /** Write topics at one or more levels of detail (all levels are kept). No levels: write the level shown again. */
-    /** keepShown: written topics keep showing their current notes; the new levels go alongside (a quick review, say). */
-    write: h(z.object({ topicIds: z.array(id).min(1).max(200), instructions: z.string().max(4000).default(''), levels: z.array(z.enum(NOTE_LEVELS)).max(NOTE_LEVELS.length).default([]), keepShown: z.boolean().default(false) }), (i) => {
+    /** keepShown: written topics keep showing their current notes; the new levels go alongside (a quick review, say). minutes: quick revision's time per topic. */
+    write: h(z.object({ topicIds: z.array(id).min(1).max(200), instructions: z.string().max(4000).default(''), levels: z.array(z.enum(NOTE_LEVELS)).max(NOTE_LEVELS.length).default([]), keepShown: z.boolean().default(false), minutes: z.number().int().min(QUICK_MINUTES.min).max(QUICK_MINUTES.max).optional() }), (i) => {
       const topics = i.topicIds.map((tid) => course.getTopic(tid)).filter((t) => t.status !== 'writing')
       return topics.map((t) =>
         startJob('course_topic', `Topic: ${t.plan.title}`, (ctx) =>
           // Done or not, the week may be ready to publish (Settings → Marketplace → automatically).
-          course.writeTopic(t.id, ctx, i.instructions, i.levels, i.keepShown).finally(() => market.queueAutoPublish(t.week_id))
+          course.writeTopic(t.id, ctx, i.instructions, i.levels, i.keepShown, i.minutes).finally(() => market.queueAutoPublish(t.week_id))
         )
       )
     }),

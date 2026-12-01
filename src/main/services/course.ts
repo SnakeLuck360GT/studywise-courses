@@ -32,6 +32,8 @@ import {
   mergeOutlines,
   NOTE_LEVELS,
   NOTE_LEVEL_INFO,
+  COVERAGE_LADDER,
+  stepDownFrom,
   pageList,
   sanitizeQuestions,
   explainMarks,
@@ -2206,17 +2208,30 @@ function questionRule(level: NoteLevel, amount: QuestionAmount, check: boolean):
 }
 
 /**
+ * Quick revision to a time you gave: about how much to write so reading the
+ * notes and answering the questions takes that long. Reading runs at about
+ * 150 words a minute, with a little under half the time left for questions.
+ */
+function quickTimeRule(minutes: number): string {
+  const words = Math.round((minutes * 85) / 10) * 10
+  const sections = Math.min(10, Math.max(1, Math.round(minutes / 1.75)))
+  const lo = Math.max(1, sections - 1)
+  const hi = sections + 1
+  return `- TIME: I've got about ${minutes} minute${minutes === 1 ? '' : 's'} for this whole topic, reading the notes and answering the questions. This is a hard limit: fit the topic to it. About ${words} words of notes in total, in ${lo === hi ? lo : `${lo}–${hi}`} short section${hi === 1 ? '' : 's'}, merging the outline's sections freely. Ignore the usual one-screen-per-idea rule. If the core doesn't fit, keep what's most likely to be examined and drop the rest; with time to spare, add the next most examinable points, never padding.`
+}
+
+/**
  * What each level of detail asks for on top of the usual rules, with the
  * number of questions from Settings → Courses. Standard at the usual amount is
  * the usual write-up, so it adds nothing. `check`: false when adding sections
  * to a written topic, which asks for its own few extra test questions.
  */
-export function levelInstructions(level: NoteLevel, amount: QuestionAmount = 'usual', check = true): string {
+export function levelInstructions(level: NoteLevel, amount: QuestionAmount = 'usual', check = true, minutes?: number): string {
   const questions = questionRule(level, amount, check)
   if (level === 'quick')
-    return `LEVEL OF DETAIL: QUICK REVISION. I'm revising and short on time. I want the fastest way through this topic: just the main ideas, the things most likely to come up in the exam, in a fraction of the time the full notes take (aim for about a third: roughly 5 minutes for a typical topic).
+    return `LEVEL OF DETAIL: QUICK REVISION. I'm revising and short on time. I want the fastest way through this topic: just the main ideas, the things most likely to come up in the exam, in a fraction of the time the full notes take${minutes ? '' : ' (aim for about a third: roughly 5 minutes for a typical topic)'}.
 - Focus on the core only: the key definitions, the main ideas and how they fit together, the key lists and steps, the important contrasts and formulas, and anything the lecturer stressed. Leave out minor details, side points, background, history, extra examples and edge cases. If something wouldn't be worth a mark in the exam, cut it.
-- Few, short sections: about 2–4 for the whole topic (never more than 5), merging the outline's sections freely. Each section about 30–80 words of notes. Ignore the usual one-screen-per-idea rule.
+${minutes ? quickTimeRule(minutes) : "- Few, short sections: about 2–4 for the whole topic (never more than 5), merging the outline's sections freely. Each section about 30–80 words of notes. Ignore the usual one-screen-per-idea rule."}
 - Tight bullets, short definitions and compact tables only. No "Imagine…" stories, analogies, scene-setting or worked examples, unless one line is essential to get the idea. No figures or diagrams unless one shows the main idea at a glance.
 - The last section still ends with "**Quick exam summary:**" and 3–5 bullets.
 - Questions are quick to answer: mostly mcq, true_false, match and fill_blank. No explain questions in the sections.
@@ -2254,21 +2269,31 @@ const sameFront = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowe
  * already has replaces just that level. With no levels given, the level shown
  * is written again. With `keepShown`, a topic that's already written keeps
  * showing what it shows now and the new levels are saved alongside it (a quick
- * review next to your notes, say).
+ * review next to your notes, say). `minutes`: quick revision written to about
+ * that long for the whole topic.
+ *
+ * A level with less coverage than one the topic already has (quick revision
+ * when it has standard or in-depth notes, standard when it has in-depth) is
+ * cut down from those notes instead of being written from the files again.
+ * Levels are written fullest first, so ticking in-depth and quick together
+ * writes in-depth from the files and cuts quick down from it.
  */
-export async function writeTopic(topicId: string, ctx: JobContext, instructions = '', levels: NoteLevel[] = [], keepShown = false): Promise<{ topicId: string; sections: number; cards: number }> {
+export async function writeTopic(topicId: string, ctx: JobContext, instructions = '', levels: NoteLevel[] = [], keepShown = false, minutes?: number): Promise<{ topicId: string; sections: number; cards: number }> {
   const first = getTopic(topicId)
   const pick = levels.length ? levels : [first.content ? first.level : ('standard' as NoteLevel)]
-  const want = NOTE_LEVELS.filter((l) => pick.includes(l))
+  // Fullest first, so the levels after can be cut down from it. What's shown is still the first in NOTE_LEVELS order.
+  const order = (l: NoteLevel) => (COVERAGE_LADDER.includes(l) ? -COVERAGE_LADDER.indexOf(l) : 1)
+  const want = NOTE_LEVELS.filter((l) => pick.includes(l)).sort((a, b) => order(a) - order(b))
+  const shownLevel = NOTE_LEVELS.find((l) => pick.includes(l))
   const live = ctx.live
   let out = { topicId, sections: 0, cards: 0 }
   let sections = 0
   for (const [i, level] of want.entries()) {
     // Each level gets its share of the progress bar.
     const scaled: typeof live = live && ((u) => live(u.percent == null ? u : { ...u, percent: (i + u.percent) / want.length }))
-    const show = i === 0 && !(keepShown && first.content && level !== first.level)
-    const r = await writeTopicLevel(topicId, { ...ctx, live: scaled }, instructions, level, show, want.length > 1)
-    if (i === 0) out = r
+    const show = level === shownLevel && !(keepShown && first.content && level !== first.level)
+    const r = await writeTopicLevel(topicId, { ...ctx, live: scaled }, instructions, level, show, want.length > 1, level === 'quick' ? minutes : undefined)
+    if (level === shownLevel) out = r
     sections += r.sections
   }
   // What writing took is measured per section (usageEstimate), to estimate the next ones.
@@ -2276,7 +2301,36 @@ export async function writeTopic(topicId: string, ctx: JobContext, instructions 
   return out
 }
 
-async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: string, level: NoteLevel, show: boolean, several: boolean): Promise<{ topicId: string; sections: number; cards: number }> {
+/** A topic's notes at a level it's written at (shown or put aside), or null. */
+function contentAt(topicId: string, level: NoteLevel): TopicContent | null {
+  const row = topicRow(topicId)
+  if (rowLevel(row) === level) return json<TopicContent | null>(row.content, null)
+  return rowVersions(row)[level]?.content ?? null
+}
+
+/**
+ * Fuller notes as the source for a level with less coverage: each section
+ * numbered, its slide (if it shows one) as a figure the new notes can reuse.
+ */
+function notesAsSource(c: TopicContent, from: NoteLevel): { text: string; attached: Attached[] } {
+  const attached: Attached[] = []
+  const blocks = c.sections.map((s, i) => {
+    let fig = ''
+    if (s.figure) {
+      const name = `figure-${attached.length + 1}`
+      attached.push({ name, fileId: s.figure.fileId, pages: [s.figure.page] })
+      fig = `\n[Figure available: "file": "${name}", "page": 1. It shows: ${s.figure.caption || 'a slide for this section'}]`
+    }
+    return `## ${i + 1}. ${s.heading}\n${s.notes}${fig}`
+  })
+  return { text: fileBlock(`My ${NOTE_LEVEL_INFO[from].inline} notes on ${c.title}`, blocks.join('\n\n')), attached }
+}
+
+/** Telling Claude the source is your fuller notes, to cut down rather than write afresh. */
+const stepDownRule = (from: NoteLevel, to: NoteLevel) =>
+  `SOURCE: Instead of the lecture files, the source is this topic's ${NOTE_LEVEL_INFO[from].inline} notes, already written for me (below). Write the ${NOTE_LEVEL_INFO[to].inline} version by cutting them down to this level of detail: keep their facts, definitions, wording of anything examinable and examples where this level has room for them, and don't add anything they don't teach. Where a section shows a figure you want to keep, use it as "figure" with the file and page given. Write the questions and the topic check afresh for this level.`
+
+async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: string, level: NoteLevel, show: boolean, several: boolean, minutes?: number): Promise<{ topicId: string; sections: number; cards: number }> {
   const topic = getTopic(topicId)
   const course = courseRow(topic.course_id)
   ctx.meta({ topicId, courseId: course.id, level })
@@ -2285,12 +2339,25 @@ async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: s
   const live = ctx.live ?? (() => {})
   const levelName = NOTE_LEVEL_INFO[level].inline
   try {
-    ctx.progress('Gathering this topic’s sources…')
-    live({ stage: 'Picking out this topic’s pages…', percent: 0.02 })
-    const weekFiles = listFiles(course.id).filter((f) => f.week_id === topic.week_id)
-    const src = await topicSources(weekFiles, topic.plan, work)
-    ctx.progress(several || level !== 'standard' ? `Writing ${topic.plan.title} (${levelName})…` : `Writing ${topic.plan.title}…`)
-    live({ stage: several ? `Sending them to Claude for the ${levelName} notes…` : 'Sending them to Claude…', percent: 0.06, log: src.notes.length ? src.notes : ['Sending the week’s files'] })
+    // Already written with more coverage: cut those notes down rather than reading the files again (far less of your limit).
+    const from = stepDownFrom(level, topic.levels)
+    const fuller = from ? contentAt(topicId, from) : null
+    let src: { attach: string[]; attached: Attached[]; text: string; notes: string[] }
+    if (from && fuller?.sections.length) {
+      ctx.meta({ cutFrom: from })
+      ctx.progress(`Cutting ${topic.plan.title} down from the ${NOTE_LEVEL_INFO[from].inline} notes…`)
+      const n = notesAsSource(fuller, from)
+      src = { attach: [], attached: n.attached, text: n.text, notes: [] }
+      live({ stage: `Sending the ${NOTE_LEVEL_INFO[from].inline} notes to Claude to cut down…`, percent: 0.06, log: [`Using the ${NOTE_LEVEL_INFO[from].inline} notes you already have, not the files`] })
+    } else {
+      ctx.progress('Gathering this topic’s sources…')
+      live({ stage: 'Picking out this topic’s pages…', percent: 0.02 })
+      const weekFiles = listFiles(course.id).filter((f) => f.week_id === topic.week_id)
+      src = await topicSources(weekFiles, topic.plan, work)
+      ctx.progress(several || level !== 'standard' ? `Writing ${topic.plan.title} (${levelName})…` : `Writing ${topic.plan.title}…`)
+      live({ stage: several ? `Sending them to Claude for the ${levelName} notes…` : 'Sending them to Claude…', percent: 0.06, log: src.notes.length ? src.notes : ['Sending the week’s files'] })
+    }
+    const cutDown = from && fuller?.sections.length ? stepDownRule(from, level) : ''
 
     // Written at another level already: its recall cards (and their review history)
     // stay, and this level reuses them rather than adding near-duplicates.
@@ -2311,7 +2378,7 @@ async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: s
         topic_title: topic.plan.title,
         source_text: src.text,
         part_info: src.notes.join('\n'),
-        instructions: [levelInstructions(level, questionAmount()), reuse, priorityInstructions(instructions)].filter(Boolean).join('\n\n')
+        instructions: [cutDown, levelInstructions(level, questionAmount(), true, minutes), reuse, priorityInstructions(instructions)].filter(Boolean).join('\n\n')
       },
       files: src.attach.length ? src.attach : undefined,
       deckId: ensureWeekDeck(topic.week_id),
@@ -2327,7 +2394,8 @@ async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: s
         .map((s, i) => ({ s, cards: sectionCards(ai.cards, i + 1) }))
         .filter(({ s }) => s.heading.trim() || s.notes.trim())
         .map(({ s, cards }) => ({ heading: s.heading.trim(), notes: s.notes.trim(), figure: mapFigure(s.figure, src.attached), cards, questions: shuffleMcqs(sanitizeQuestions(s.questions)) })),
-      check: shuffleMcqs(sanitizeQuestions(ai.check))
+      check: shuffleMcqs(sanitizeQuestions(ai.check)),
+      ...(minutes ? { minutes } : {})
     }
     if (!content.sections.length) throw new Error('Claude returned a topic with no sections.')
 
@@ -2577,7 +2645,7 @@ async function extendTopic(topicId: string, u: CourseUpdate['updates'][number], 
           new_sections: u.sections.map((h) => `- ${h}`).join('\n'),
           source_text: src.text,
           part_info: [src.notes.join('\n'), u.stressed.length ? `Stressed in the new material: ${u.stressed.join('; ')}` : ''].filter(Boolean).join('\n'),
-          instructions: [levelInstructions(level, questionAmount(), false), reuse, priorityInstructions(instructions)].filter(Boolean).join('\n\n')
+          instructions: [levelInstructions(level, questionAmount(), false, content.minutes), reuse, priorityInstructions(instructions)].filter(Boolean).join('\n\n')
         },
         files: src.attach.length ? src.attach : undefined,
         deckId,

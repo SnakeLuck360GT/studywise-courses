@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { Check } from 'lucide-react'
-import { NOTE_LEVELS, NOTE_LEVEL_INFO, WEEK_TEST_INFO, WEEK_TEST_LEVELS, isWeekTestLevel, type NoteLevel, type WeekTestLevel } from '@shared/course'
+import { NOTE_LEVELS, NOTE_LEVEL_INFO, QUICK_MINUTES, WEEK_TEST_INFO, WEEK_TEST_LEVELS, clampMinutes, isWeekTestLevel, type NoteLevel, type WeekTestLevel } from '@shared/course'
 import { Button, Input, Modal, Select, Textarea, Toggle, cx } from '../components/ui'
 
 interface Ask {
@@ -12,7 +12,8 @@ interface Ask {
   danger?: boolean
   /**
    * "confirm" shows only a message; "text" asks for a string; "choose" picks from
-   * options; "plan" asks whether to plan, with optional instructions; "write" picks
+   * options; "plan" asks whether to plan, with the level(s) of coverage to write
+   * at and optional instructions; "write" picks
    * levels of detail, with optional instructions; "weektest" picks a test's
    * difficulty, with optional instructions.
    */
@@ -26,6 +27,8 @@ interface Ask {
   levels?: NoteLevel[]
   multi?: boolean
   written?: NoteLevel[]
+  /** For "write" and "plan": quick revision's time per topic to start with (empty for the usual). */
+  minutes?: number
   /** For "write": also offer a coding walkthrough of the week(s), ticked or not to start with, with a note after it. */
   coding?: { on: boolean; note?: string }
   cancelText?: string
@@ -99,16 +102,19 @@ const lastPlanTest = (): { on: boolean; level: WeekTestLevel } => {
  */
 export function askPlan(
   title: string,
-  opts: { message?: string; confirmText?: string; cancelText?: string; danger?: boolean; placeholder?: string } = {}
-): Promise<{ instructions: string; test: WeekTestLevel | null } | null> {
+  opts: { message?: string; confirmText?: string; cancelText?: string; danger?: boolean; placeholder?: string; levels?: NoteLevel[]; minutes?: number } = {}
+): Promise<{ instructions: string; test: WeekTestLevel | null; levels: NoteLevel[]; minutes?: number } | null> {
   return new Promise((resolve) =>
     useDialog.getState().set({
       title,
       kind: 'plan',
       confirmText: 'Plan topics',
       cancelText: 'Not now',
+      multi: true,
       ...opts,
-      resolve: (v) => resolve(v === null ? null : (JSON.parse(v) as { instructions: string; test: WeekTestLevel | null }))
+      levels: opts.levels ?? lastLevels(),
+      minutes: opts.minutes ?? lastMinutes(),
+      resolve: (v) => resolve(v === null ? null : (JSON.parse(v) as { instructions: string; test: WeekTestLevel | null; levels: NoteLevel[]; minutes?: number }))
     })
   )
 }
@@ -129,6 +135,9 @@ export function askWeekTest(title: string, opts: { message?: string; confirmText
 }
 
 const LEVELS_KEY = 'studywise.writeLevels'
+/** Quick revision's time per topic, as last typed (none: the usual, about 5 minutes). */
+const MINUTES_KEY = 'studywise.quickMinutes'
+const lastMinutes = (): number | undefined => clampMinutes(localStorage.getItem(MINUTES_KEY))
 const lastLevels = (): NoteLevel[] => {
   try {
     const v = JSON.parse(localStorage.getItem(LEVELS_KEY) ?? '[]') as string[]
@@ -148,8 +157,19 @@ const lastLevels = (): NoteLevel[] => {
  */
 export function askWrite(
   title: string,
-  opts: { message?: string; confirmText?: string; levels?: NoteLevel[]; multi?: boolean; written?: NoteLevel[]; coding?: { on: boolean; note?: string }; placeholder?: string; danger?: boolean } = {}
-): Promise<{ levels: NoteLevel[]; instructions: string; coding: boolean } | null> {
+  opts: {
+    message?: string
+    confirmText?: string
+    levels?: NoteLevel[]
+    multi?: boolean
+    written?: NoteLevel[]
+    notes?: Partial<Record<NoteLevel, string>>
+    minutes?: number
+    coding?: { on: boolean; note?: string }
+    placeholder?: string
+    danger?: boolean
+  } = {}
+): Promise<{ levels: NoteLevel[]; instructions: string; coding: boolean; minutes?: number } | null> {
   return new Promise((resolve) =>
     useDialog.getState().set({
       title,
@@ -158,7 +178,8 @@ export function askWrite(
       multi: true,
       ...opts,
       levels: opts.levels ?? lastLevels(),
-      resolve: (v) => resolve(v === null ? null : { coding: false, ...(JSON.parse(v) as { levels: NoteLevel[]; instructions: string; coding?: boolean }) })
+      minutes: opts.minutes ?? lastMinutes(),
+      resolve: (v) => resolve(v === null ? null : { coding: false, ...(JSON.parse(v) as { levels: NoteLevel[]; instructions: string; coding?: boolean; minutes?: number }) })
     })
   )
 }
@@ -249,6 +270,31 @@ function LevelPicker({ value, onChange, multi, written, only, notes }: { value: 
   )
 }
 
+/** Quick revision's time: about how long each topic should take. Empty for the usual (about 5 minutes). */
+function MinutesField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="-mt-1 flex flex-col gap-1.5 rounded-xl border border-line px-4 py-3">
+      <span className="text-[0.84rem] font-medium text-ink/80">Quick revision: about how long should each topic take?</span>
+      <span className="flex items-center gap-2">
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={QUICK_MINUTES.min}
+          max={QUICK_MINUTES.max}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={String(QUICK_MINUTES.default)}
+          className="w-24"
+          aria-label="Minutes per topic"
+          data-quick-minutes
+        />
+        <span className="text-[0.9rem] text-muted">minutes per topic, notes and questions</span>
+      </span>
+      <span className="text-[0.8rem] text-muted">Claude fits each topic to this: the main ideas first, then more if there’s time. Leave it empty for the usual, about {QUICK_MINUTES.default} minutes.</span>
+    </label>
+  )
+}
+
 /** The coding walkthrough, as one more thing to write alongside the levels of detail. */
 function CodingOption({ on, onChange, note }: { on: boolean; onChange: (v: boolean) => void; note?: string }) {
   return (
@@ -325,6 +371,8 @@ export function DialogHost() {
   const [picked, setPicked] = useState<Set<string>>(new Set())
   // Writing: also a coding walkthrough of the week(s).
   const [codingOn, setCodingOn] = useState(false)
+  // Quick revision's time per topic, as typed.
+  const [minutes, setMinutes] = useState('')
   // Planning: also write an end-of-week test, and how hard. "weektest" uses the difficulty too.
   const [testOn, setTestOn] = useState(false)
   const [testLevel, setTestLevel] = useState<WeekTestLevel>('medium')
@@ -335,6 +383,7 @@ export function DialogHost() {
       setLevels(ask.levels ?? ['standard'])
       setPicked(new Set((ask.picks ?? []).filter((p) => p.on).map((p) => p.value)))
       setCodingOn(!!ask.coding?.on)
+      setMinutes(ask.minutes ? String(ask.minutes) : '')
       const t = lastPlanTest()
       setTestOn(t.on)
       setTestLevel(ask.testLevel ?? t.level)
@@ -346,19 +395,29 @@ export function DialogHost() {
     set(null)
     ask.resolve(v)
   }
+  // Only with quick revision ticked; remembered for next time (emptied: back to the usual).
+  const quickMinutes = () => {
+    if (!levels.includes('quick')) return undefined
+    const m = clampMinutes(minutes)
+    if (m) localStorage.setItem(MINUTES_KEY, String(m))
+    else localStorage.removeItem(MINUTES_KEY)
+    return m
+  }
   const ok = () => {
     if (ask.kind === 'text' && !value.trim()) return
     if (ask.kind === 'write') {
       const coding = !!ask.coding && codingOn
       if (!levels.length && !coding) return
       if (ask.multi && levels.length) localStorage.setItem(LEVELS_KEY, JSON.stringify(levels))
-      return close(JSON.stringify({ levels, instructions: value.trim(), coding }))
+      return close(JSON.stringify({ levels, instructions: value.trim(), coding, minutes: quickMinutes() }))
     }
     if (ask.kind === 'levels') return levels.length ? close(JSON.stringify(levels)) : undefined
     if (ask.kind === 'pick') return picked.size ? close(JSON.stringify((ask.picks ?? []).filter((p) => picked.has(p.value)).map((p) => p.value))) : undefined
     if (ask.kind === 'plan') {
+      if (!levels.length) return
       localStorage.setItem(PLAN_TEST_KEY, JSON.stringify({ on: testOn, level: testLevel }))
-      return close(JSON.stringify({ instructions: value.trim(), test: testOn ? testLevel : null }))
+      localStorage.setItem(LEVELS_KEY, JSON.stringify(levels))
+      return close(JSON.stringify({ instructions: value.trim(), test: testOn ? testLevel : null, levels, minutes: quickMinutes() }))
     }
     if (ask.kind === 'weektest') {
       localStorage.setItem(PLAN_TEST_KEY, JSON.stringify({ ...lastPlanTest(), level: testLevel }))
@@ -368,7 +427,7 @@ export function DialogHost() {
   }
   const many = ask.kind === 'write' && levels.length > 1
   const walk = ask.kind === 'write' && !!ask.coding && codingOn
-  const nothing = (ask.kind === 'write' && !levels.length && !walk) || (ask.kind === 'levels' && !levels.length)
+  const nothing = (ask.kind === 'write' && !levels.length && !walk) || ((ask.kind === 'levels' || ask.kind === 'plan') && !levels.length)
   return (
     <Modal
       open
@@ -410,7 +469,8 @@ export function DialogHost() {
         {ask.kind === 'write' && (
           <>
             <div className="text-[0.84rem] font-medium text-ink/80">{ask.coding ? 'What to write (pick one or more)' : ask.multi ? 'Level of detail (pick one or more)' : 'Level of detail'}</div>
-            <LevelPicker value={levels} onChange={setLevels} multi={!!ask.multi} written={ask.written ?? []} />
+            <LevelPicker value={levels} onChange={setLevels} multi={!!ask.multi} written={ask.written ?? []} notes={ask.notes} />
+            {levels.includes('quick') && <MinutesField value={minutes} onChange={setMinutes} />}
             {ask.coding && <CodingOption on={codingOn} onChange={setCodingOn} note={ask.coding.note} />}
             {many && <p className="text-[0.84rem] text-muted">Each level is written separately (one AI call each) and all of them are kept. Pick which one to study on the week page.</p>}
           </>
@@ -429,6 +489,14 @@ export function DialogHost() {
             </div>
             <LevelPicker value={levels} onChange={setLevels} multi written={[]} only={ask.only} notes={ask.notes} />
             <p className="text-[0.84rem] text-muted">A topic that isn’t written at any depth you pick comes in at the depth it has. You can switch depths, or write another, on the week page later.</p>
+          </>
+        )}
+        {ask.kind === 'plan' && (
+          <>
+            <div className="text-[0.84rem] font-medium text-ink/80">Level of coverage to write it at (pick one or more)</div>
+            <LevelPicker value={levels} onChange={setLevels} multi written={[]} />
+            {levels.includes('quick') && <MinutesField value={minutes} onChange={setMinutes} />}
+            <p className="text-[0.84rem] text-muted">Planning doesn’t write anything yet: this is what Write starts with for this week, and you can change it then.{levels.length > 1 ? ' Each level is written separately and all of them are kept.' : ''}</p>
           </>
         )}
         {ask.kind === 'pick' && ask.picks && <PickList picks={ask.picks} picked={picked} onChange={setPicked} />}

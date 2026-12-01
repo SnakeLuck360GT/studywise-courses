@@ -1,4 +1,4 @@
-import { NOTE_LEVEL_INFO, WEEK_TEST_INFO, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
+import { NOTE_LEVELS, NOTE_LEVEL_INFO, WEEK_TEST_INFO, clampMinutes, isNoteLevel, stepDownFrom, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { api, errorText } from './api'
 import { askPlan, askWeekTest, askWrite, chooseDialog, confirmDialog } from './dialogs'
@@ -9,6 +9,29 @@ import { estimateText, guessNote, topicSections, usageRate } from './usageEstima
 import { IS_MOBILE } from './platform'
 
 const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`
+
+/**
+ * The level(s) of coverage picked when a week was planned (and quick
+ * revision's time), so writing its topics starts with them. Kept on this
+ * device, by week.
+ */
+const COVERAGE_KEY = 'studywise.weekCoverage'
+type Coverage = { levels: NoteLevel[]; minutes?: number }
+const allCoverage = (): Record<string, Coverage> => {
+  try {
+    return JSON.parse(localStorage.getItem(COVERAGE_KEY) ?? '{}') as Record<string, Coverage>
+  } catch {
+    return {}
+  }
+}
+function weekCoverage(weekId: string): Coverage | null {
+  const c = allCoverage()[weekId]
+  const levels = NOTE_LEVELS.filter((l) => c?.levels?.includes(l) && isNoteLevel(l))
+  return levels.length ? { levels, minutes: clampMinutes(c?.minutes) } : null
+}
+function saveWeekCoverage(weekId: string, c: Coverage): void {
+  localStorage.setItem(COVERAGE_KEY, JSON.stringify({ ...allCoverage(), [weekId]: c }))
+}
 
 /**
  * Ask whether to plan a week now (with optional instructions that take
@@ -35,12 +58,16 @@ export async function offerPlan(week: { id: string; label: string; topics?: { st
   ]
     .filter(Boolean)
     .join(' ')
+  const had = weekCoverage(week.id)
   const r = await askPlan(topics ? `Plan ${week.label} again?` : `Plan ${week.label} now?`, {
     message,
     confirmText: topics ? 'Plan again' : 'Plan topics',
-    danger: written > 0
+    danger: written > 0,
+    levels: had?.levels,
+    minutes: had?.minutes
   })
   if (r === null) return false
+  saveWeekCoverage(week.id, { levels: r.levels, minutes: r.minutes })
   try {
     await api.courses.plan({ weekId: week.id, instructions: r.instructions, test: r.test })
     useStore.getState().bump()
@@ -81,9 +108,22 @@ export async function writeTopics(topics: Topic[], opts: { title?: string; level
   const sections = topics.reduce((n, t) => n + topicSections(t), 0)
   const estimate = estimateText(sections, rate)
   const cost = estimate ? `Writing ${sections} section${sections === 1 ? '' : 's'} should use ${estimate} for each level of detail${guessNote(rate)}.` : ''
+  // A level with less coverage than one a topic already has is cut down from those notes, not written from the files again.
+  const notes: Partial<Record<NoteLevel, string>> = {}
+  for (const l of NOTE_LEVELS) {
+    const cut = topics.filter((t) => t.status === 'ready' && stepDownFrom(l, t.levels))
+    if (!cut.length) continue
+    const from = stepDownFrom(l, cut[0].levels)!
+    notes[l] = one ? `cut down from your ${NOTE_LEVEL_INFO[from].inline} notes, so it uses far less` : `${cut.length} of ${topics.length} cut down from fuller notes they have, so they use far less`
+  }
+  // All from one week that was planned at a level of coverage: start with that.
+  const weekIds = [...new Set(topics.map((t) => t.week_id))]
+  const planned = weekIds.length === 1 ? weekCoverage(weekIds[0]) : null
   const r = await askWrite(opts.title ?? `Write ${name}`, {
     message: [one?.levels.length ? `Already written as ${levelList(one.levels)}. Every level you write is kept, and you can switch between them.` : '', cost].filter(Boolean).join(' ') || undefined,
-    levels: opts.levels ?? (topics.length ? undefined : []),
+    levels: opts.levels ?? (topics.length ? planned?.levels : []),
+    minutes: planned?.minutes,
+    notes,
     written: one?.levels ?? [],
     coding: weeks.length
       ? {
@@ -98,7 +138,7 @@ export async function writeTopics(topics: Topic[], opts: { title?: string; level
   let started = false
   if (r.levels.length && topics.length) {
     try {
-      await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions })
+      await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions, minutes: r.minutes })
       started = true
     } catch (e) {
       toast(errorText(e), 'bad')
@@ -161,7 +201,7 @@ export async function writeQuickReview(topics: Topic[], name: string): Promise<b
   if (!topics.length) return false
   const redo = topics.filter((t) => t.levels.includes('quick')).length
   const r = await askWrite(`Quick review of ${name}`, {
-    message: `Just the main ideas, in a few short sections: a topic takes about a third of the time. Minor details, extra examples and side points are left out. It’s saved alongside the notes you have: they stay as they are, the recall cards are reused, and you can switch between them on the week page.${redo ? ` ${redo === topics.length ? 'Its quick review is' : `${redo} of them already have a quick review, which is`} written again.` : ''} Publishing or sharing the week includes both.`,
+    message: `Just the main ideas, in a few short sections: a topic takes about a third of the time, or the time you give below. Minor details, extra examples and side points are left out. It’s cut down from the standard or in-depth notes you have rather than written from the files again, so it uses far less of your limit. It’s saved alongside them: they stay as they are, the recall cards are reused, and you can switch between them on the week page.${redo ? ` ${redo === topics.length ? 'Its quick review is' : `${redo} of them already have a quick review, which is`} written again.` : ''} Publishing or sharing the week includes both.`,
     levels: ['quick'],
     multi: false,
     written: topics.length === 1 ? topics[0].levels : [],
@@ -169,7 +209,7 @@ export async function writeQuickReview(topics: Topic[], name: string): Promise<b
   })
   if (!r) return false
   try {
-    await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions, keepShown: true })
+    await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions, keepShown: true, minutes: r.minutes })
     useStore.getState().bump()
     return true
   } catch (e) {
