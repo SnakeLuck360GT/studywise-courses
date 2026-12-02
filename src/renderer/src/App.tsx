@@ -415,15 +415,16 @@ export function App() {
   // Notes stays mounted while you move between notes, so its folder tree keeps its place.
   const pageKey = route.name === 'notes' ? 'notes' : `${route.name}:${(route as { id?: string; deckId?: string }).id ?? (route as { deckId?: string }).deckId ?? ''}`
 
-  const studying = IS_MOBILE && STUDY_ROUTES.includes(route.name)
+  const testing = useStore((s) => s.testing)
+  const studying = IS_MOBILE && (testing || STUDY_ROUTES.includes(route.name))
   return (
     <div className="flex h-full flex-col">
       {IS_MOBILE ? !studying && <MobileTopBar /> : !focus && <GooNav />}
       {IS_MOBILE && studying && <div className="mobile-safe-top shrink-0" />}
       {!IS_MOBILE && focus && <div className="drag h-9 shrink-0" />}
       {!IS_MOBILE && <SetupBanner />}
-      {!IS_MOBILE && <UpdateBanner />}
-      {!IS_MOBILE && <AnnouncementBanner />}
+      {!studying && <UpdateBanner />}
+      {!studying && <AnnouncementBanner />}
       <main className="relative min-h-0 flex-1">
         <div key={pageKey} className={cx('page-in absolute inset-0 overflow-y-auto', !IS_MOBILE && '[scrollbar-gutter:stable_both-edges]')}>
           {!ready ? (
@@ -446,7 +447,7 @@ export function App() {
       <JobDock />
       {/* A week you asked for on the marketplace is done: add it. */}
       {/* Cards at the bottom of the window: a week you asked for is ready; a week of your course to make before your limit resets. */}
-      <div className="pointer-events-none fixed bottom-5 left-1/2 z-40 flex w-[min(820px,calc(100%-2rem))] -translate-x-1/2 flex-col gap-3">
+      <div className={cx('pointer-events-none fixed left-1/2 z-40 flex w-[min(820px,calc(100%-2rem))] -translate-x-1/2 flex-col gap-3', IS_MOBILE ? (studying ? 'hidden' : 'bottom-[calc(var(--tab-h)+12px)]') : 'bottom-5')}>
         <MakeNudgeCard />
         <ReadyCard />
       </div>
@@ -624,6 +625,7 @@ function UpdateBanner() {
   if (!status?.supported) return null
   if (status.kind === 'release') {
     const key = `${status.version}:${status.ready}:${status.state === 'error'}`
+    if (status.android) return dismissedRelease === status.version ? null : <AndroidUpdateBanner status={status} android={status.android} onLater={() => setDismissedRelease(status.version)} />
     return dismissedRelease === key ? null : <ReleaseBanner status={status} onLater={() => setDismissedRelease(key)} />
   }
   const busy = status.state === 'updating' || status.state === 'restarting'
@@ -665,6 +667,47 @@ function UpdateBanner() {
         <Button size="sm" variant="ghost" onClick={() => setDismissedAt(Math.max(status.behind, 0) || 1)} aria-label="Hide until there are more changes">
           Later
         </Button>
+      )}
+    </div>
+  )
+}
+
+/** Android: a new version to download and install, with what Android asks along the way. */
+function AndroidUpdateBanner({ status, android, onLater }: { status: UpdateStatus; android: NonNullable<UpdateStatus['android']>; onLater: () => void }) {
+  if (!status.version) return null
+  const downloading = status.state === 'updating'
+  const failed = status.state === 'error'
+  const [title, detail, button] = downloading
+    ? [status.stage ?? `Downloading version ${status.version}…`, 'Keep Studywise open.', null]
+    : android.differentKey
+      ? [
+          `Version ${status.version} has to be installed by hand`,
+          'It’s signed with a different key, so Android won’t put it over this one. Sync first and check it says everything is synced, then uninstall Studywise and install the new one. Anything not synced is lost.',
+          'Download page'
+        ]
+      : failed
+        ? ['The update didn’t download', status.error ?? 'Check your connection and try again.', 'Try again']
+        : android.needsPermission
+          ? ['One thing to allow first', 'Android asks before an app can install updates. Turn on “Allow from this source” for Studywise, then come back.', 'Open settings']
+          : status.ready
+            ? [`Version ${status.version} is ready`, 'Android asks you to confirm, then Studywise closes to update. Your courses, decks and notes stay.', 'Install']
+            : [`Version ${status.version} is out`, 'Your courses, decks and notes stay.', 'Update']
+  return (
+    <div className="pop-in mx-3 mt-2.5 flex flex-wrap items-center gap-3 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3">
+      {downloading ? <Spinner className="size-5 shrink-0 text-accent" /> : failed || android.differentKey ? <AlertTriangle className="size-5 shrink-0 text-warn" /> : <Download className="size-5 shrink-0 text-accent" />}
+      <div className="min-w-0 flex-1 text-[0.92rem]">
+        <div className="font-semibold">{title}</div>
+        <div className="text-muted">{detail}</div>
+      </div>
+      {button && (
+        <div className="flex w-full justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={onLater}>
+            Later
+          </Button>
+          <Button size="sm" variant="ink" onClick={() => void api.updates.apply().catch((e) => toast(errorText(e), 'bad'))}>
+            {button}
+          </Button>
+        </div>
       )}
     </div>
   )

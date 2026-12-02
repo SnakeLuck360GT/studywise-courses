@@ -5,7 +5,6 @@
 
 import { CHANNELS } from '@shared/channels'
 import type { AiStatus, ClaudeStatus } from '@shared/types'
-import type { UpdateStatus } from '@shared/update'
 import type { MobileApi } from '@shared/mobile'
 import { validateCards } from '@shared/ssText'
 import * as repo from '../main/db/repo'
@@ -14,10 +13,13 @@ import { wipeDb } from './db'
 import * as course from '../main/services/course'
 import * as walk from '../main/services/walkthrough'
 import * as learn from '../main/services/learn'
+import * as deadlines from '../main/services/deadlines'
 import * as phone from './phoneSync'
+import * as updater from './updater'
 import { idb } from './idb'
 import * as code from './codeRun'
 import type { CodeAddonId, RunRequest } from '@shared/codeAddons'
+import { choosePhoneFiles } from './pickFiles'
 import { isOffline, OfflineError } from '../main/offline'
 import type { LearnAnswer, LearnQuestion } from '@shared/questions'
 import type { WeekTrack } from '@shared/course'
@@ -28,6 +30,7 @@ type In = Record<string, never>
 const listeners = new Set<(ev: unknown) => void>()
 export const emit = (ev: unknown) => listeners.forEach((l) => l(ev))
 phone.setEventSink(emit)
+export const startUpdates = () => updater.startUpdateChecks((status) => emit({ type: 'update', status }))
 
 const APP_VERSION = __APP_VERSION__
 /** Which phone app this is: Android, iPhone/iPad, or the page in a browser. */
@@ -37,7 +40,6 @@ const PLATFORM: MobileApi['platform'] = (() => {
   return cap.getPlatform() === 'ios' ? 'ios' : 'android'
 })()
 
-const noUpdates: UpdateStatus = { supported: false, kind: 'git', version: null, ready: false, downloadUrl: null, behind: 0, ahead: 0, dirty: false, branch: null, changes: [], state: 'idle', stage: null, error: null, checkedAt: null }
 const claudeHere: ClaudeStatus = { path: 'computer', version: null, loggedIn: true, authMethod: null, error: null, overridePath: null, mock: true }
 const aiHere: AiStatus = { provider: 'claude', ollama: { baseUrl: '', cloud: false, hasKey: false, keyFromEnv: false, ready: true, defaultModel: '', saved: [] } }
 
@@ -52,10 +54,11 @@ const local: Record<string, Fn> = {
     return true
   },
   'app.saveAttachment': (i: { name: string; data: Uint8Array }) => phone.saveAttachment(i.name, i.data),
-  'app.pickFiles': () => [],
+  'app.pickFiles': (i: { kind: 'sources' | 'cards' | 'notes' | 'course' }) => phone.pickForComputer(i.kind),
   'app.showDataFolder': () => true,
-  'updates.status': () => noUpdates,
-  'updates.check': () => noUpdates,
+  'updates.status': () => updater.updateStatus(),
+  'updates.check': () => updater.checkForUpdate(),
+  'updates.apply': () => updater.applyUpdate(),
 
   'settings.all': () => Object.fromEntries(Object.entries(repo.allSettings()).filter(([k]) => !k.startsWith('secret.') && !k.startsWith('phone.'))),
   'settings.set': (i: { key: string; value: unknown }) => {
@@ -141,6 +144,18 @@ const local: Record<string, Fn> = {
   'code.install': (i: { addon: CodeAddonId }) => code.installAddon(i.addon, (fraction) => emit({ type: 'code:install', addon: i.addon, fraction })),
   'code.remove': (i: { addon: CodeAddonId }) => code.removeAddon(i.addon),
   'code.run': (i: RunRequest) => code.runCode(i),
+  // Deadlines and tasks sync (synced settings), so they work here with no computer.
+  'deadlines.list': () => deadlines.listDeadlines(),
+  'deadlines.import': async () => {
+    const [f] = await choosePhoneFiles(['.xlsx', '.csv'], false)
+    return f ? deadlines.importDeadlineBytes(f.name, f.data) : null
+  },
+  'deadlines.setDone': (i: { id: string; done: boolean }) => deadlines.setDeadlineDone(i.id, i.done),
+  'deadlines.clear': () => deadlines.clearDeadlines(),
+  'deadlines.addTask': (i: { text: string }) => deadlines.addTask(i.text),
+  'deadlines.setTaskDone': (i: { id: string; done: boolean }) => deadlines.setTaskDone(i.id, i.done),
+  'deadlines.removeTask': (i: { id: string }) => deadlines.removeTask(i.id),
+  'deadlines.clearDoneTasks': () => deadlines.clearDoneTasks(),
   'stats.home': () => repo.homeStats(),
   'stats.addTime': (i: { seconds: number }) => repo.addStudyTime(Math.max(0, Math.min(600, i.seconds))),
   'courses.figure': (i: { fileId: string; page: number }) => phone.figureUrl(i.fileId, i.page),
@@ -163,6 +178,24 @@ const local: Record<string, Fn> = {
 
   'explain.saveToCard': (i: { cardId: string; text: string }) => repo.updateCard(i.cardId, { explanation: i.text }),
 
+  // Pick the file here, then the computer brings it in.
+  'io.importCards': async (i: { deckId: string; files?: string[] }) => {
+    const files = i.files?.length ? i.files : await phone.pickForComputer('cards')
+    return files.length ? phone.remote('io.importCards', { ...i, files }) : 0
+  },
+  'io.importDeck': async (i?: { files?: string[] }) => {
+    const files = i?.files?.length ? i.files : await phone.pickForComputer('cards')
+    return files.length ? phone.remote('io.importDeck', { files }) : []
+  },
+  'io.importNotes': async (i?: { files?: string[]; folderId?: string | null }) => {
+    const files = i?.files?.length ? i.files : await phone.pickForComputer('notes')
+    return files.length ? phone.remote('io.importNotes', { ...i, files }) : []
+  },
+  'courses.previewWeek': async (i?: { file?: string }) => {
+    const file = i?.file ?? (await phone.pickForComputer('week', false))[0]
+    return file ? phone.remote('courses.previewWeek', { file }) : null
+  },
+
   // The phone isn't a sync server.
   'sync.status': () => {
     throw new Error('Phone sync is in Settings → Sync on the phone.')
@@ -171,7 +204,9 @@ const local: Record<string, Fn> = {
 
 /** Errors that say plainly what's going on when the computer is needed. */
 const NEEDS: Record<string, string> = {
-  'io.': 'Importing and exporting files is done in Studywise on your computer.',
+  'io.export': 'Exporting files is done in Studywise on your computer.',
+  'io.importLibrary': 'Bring in a whole library on your computer.',
+  'courses.exportWeek': 'Share a week from Studywise on your computer.',
   'app.backup': 'Back up from Studywise on your computer.',
   'app.restore': 'Restore from Studywise on your computer.'
 }

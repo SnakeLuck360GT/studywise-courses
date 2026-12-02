@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { GraduationCap, Plus, FileText, X, Upload, Copy, Merge, CalendarDays, ChevronRight, ListChecks } from 'lucide-react'
+import { GraduationCap, Plus, FileText, X, Upload, Copy, Merge, CalendarDays, ChevronRight, ListChecks, Store } from 'lucide-react'
 import { confirmDialog } from '../lib/dialogs'
 import { IS_MOBILE } from '../lib/platform'
 import { currentWeekNumber, currentWeekToReview, type CourseFocus, type CourseSummary } from '@shared/course'
@@ -86,7 +86,12 @@ export function Courses() {
             <Button onClick={() => go({ name: 'tracker' })} title="Every week of every course: learnt, revised and how confident you are (g t)">
               <ListChecks className="size-4" /> Tracker
             </Button>
-            <Button variant="primary" className="desktop-only" onClick={() => openNew([])}>
+            {IS_MOBILE && (
+              <Button onClick={() => go({ name: 'market' })}>
+                <Store className="size-4" /> Marketplace
+              </Button>
+            )}
+            <Button variant="primary" onClick={() => openNew([])}>
               <Plus className="size-4" /> New course
             </Button>
           </>
@@ -108,16 +113,10 @@ export function Courses() {
       )}
       {courses && courses.length === 0 && (
         <Empty icon={<GraduationCap className="size-8" />} title="No courses yet">
-          {IS_MOBILE ? (
-            <p className="mb-4">Make a course in Studywise on your computer, from your lecture slides and transcripts. It shows up here when your phone syncs.</p>
-          ) : (
-            <>
-              <p className="mb-4">Start with week 1, or with nothing at all, and add weeks as the module goes on.</p>
-              <Button variant="primary" onClick={() => openNew([])}>
-                <Plus className="size-4" /> New course
-              </Button>
-            </>
-          )}
+          <p className="mb-4">{IS_MOBILE ? 'Courses on your computer show up here when your phone syncs. You can make one here too, while your computer is connected.' : 'Start with week 1, or with nothing at all, and add weeks as the module goes on.'}</p>
+          <Button variant="primary" onClick={() => openNew([])}>
+            <Plus className="size-4" /> New course
+          </Button>
         </Empty>
       )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -126,7 +125,7 @@ export function Courses() {
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-[1.05rem] leading-snug font-semibold">{c.name}</h3>
               <div className="flex shrink-0 items-center gap-1.5">
-                {c.private && !IS_MOBILE && <PrivatePill title="Private: none of its weeks go on the marketplace." />}
+                {c.private && <PrivatePill title="Private: none of its weeks go on the marketplace." />}
                 {c.planning && <Pill tone="accent">Planning…</Pill>}
               </div>
             </div>
@@ -193,10 +192,10 @@ export function FileDrop({ list, setList }: { list: string[]; setList: (f: strin
         </div>
       ))}
       <div className="flex items-center gap-3">
-        <Button variant="soft" onClick={async () => add(await api.app.pickFiles({ kind: 'course' }))}>
+        <Button variant="soft" onClick={async () => add(await api.app.pickFiles({ kind: 'course' }).catch((e) => (toast(errorText(e), 'bad'), [])))}>
           <Upload className="size-4" /> Add files
         </Button>
-        {!list.length && <span className="text-[0.85rem] text-muted">or drop slides, transcripts and readings here</span>}
+        {!list.length && !IS_MOBILE && <span className="text-[0.85rem] text-muted">or drop slides, transcripts and readings here</span>}
       </div>
     </div>
   )

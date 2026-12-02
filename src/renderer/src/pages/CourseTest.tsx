@@ -191,14 +191,6 @@ export function CourseTestPage({ courseId }: { courseId: string }) {
   if (shown === 'test' && c.test)
     return <TestRunner key={c.test.written_at} c={c} test={c.test} onLeave={leave} onNew={() => setView('setup')} onDelete={() => void remove()} />
 
-  if (IS_MOBILE)
-    return (
-      <Shell>
-        {header('End-of-course test')}
-        <p className="rounded-xl border border-dashed border-line px-5 py-6 text-center text-[0.92rem] text-muted">Set up and write the end-of-course test in Studywise on your computer. Once it’s written, you can take it here.</p>
-      </Shell>
-    )
-
   if (shown === 'plan' && draft.plan)
     return (
       <Shell>
@@ -434,7 +426,7 @@ function ExamplesInput({ setup, onChange }: { setup: CourseTestSetup; onChange: 
         <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
           <Upload className="size-4" /> Upload .md files
         </Button>
-        <span className="text-[0.82rem] text-muted">or drop them here</span>
+        {!IS_MOBILE && <span className="text-[0.82rem] text-muted">or drop them here</span>}
         <input
           ref={fileRef}
           type="file"
@@ -650,6 +642,10 @@ function marksGot(q: CourseTestQuestion, m: Mark | null | undefined): number {
 const pctText = (score: number, total: number) => `${Math.round((score / Math.max(1, total)) * 100)}%`
 
 function TestRunner({ c, test, onLeave, onNew, onDelete }: { c: CourseFull; test: CourseTest; onLeave: () => void; onNew: () => void; onDelete: () => void }) {
+  useEffect(() => {
+    useStore.setState({ testing: true })
+    return () => useStore.setState({ testing: false })
+  }, [])
   const [run, setRun] = useState(0)
   const [at, setAt] = useState(-1) // -1: the intro; questions.length: the summary
   const [slots, setSlots] = useState<Record<number, Slot>>({})
@@ -828,7 +824,7 @@ function TestRunner({ c, test, onLeave, onNew, onDelete }: { c: CourseFull; test
           </div>
         )}
 
-        {at >= total && total > 0 && <Summary questions={questions} slots={slots} score={score} outOf={outOf} name={c.name} onAgain={again} onLeave={onLeave} onNew={IS_MOBILE ? null : onNew} />}
+        {at >= total && total > 0 && <Summary questions={questions} slots={slots} score={score} outOf={outOf} name={c.name} onAgain={again} onLeave={onLeave} onNew={onNew} />}
       </div>
     </div>
   )

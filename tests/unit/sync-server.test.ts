@@ -95,6 +95,18 @@ describe('desktop sync server', () => {
       { type: 'ai:delta', streamId: 's1', text: 'phone' }
     ])
     expect((await anon.rpc('app.backup', {})).ok).toBe(false)
+    // Code add-ons and running code are each device's own.
+    for (const ch of ['code.run', 'code.install', 'code.remove', 'code.addons', 'code.wanted']) expect(await anon.rpc(ch, { addon: 'sql', language: 'SQL', code: 'SELECT 1' })).toEqual({ ok: false, error: expect.stringMatching(/isn’t available/) })
+
+    // Only paired phones can ask about updates.
+    await expect(new SyncClient(anon.base, http).androidUpdate()).rejects.toThrow(/isn’t paired/)
+
+    // A file picked on the phone: sent over, then used by its path here. No other path works.
+    const sent = await anon.upload('Week 1.md', new TextEncoder().encode('# Hi'))
+    expect(readFileSync(sent, 'utf8')).toBe('# Hi')
+    expect((await anon.rpc('explain.run', { streamId: 's2', files: [sent] })).ok).toBe(true)
+    expect(await anon.rpc('explain.run', { streamId: 's2', files: [join(dir, 't.db')] })).toEqual({ ok: false, error: expect.stringMatching(/Pick it again/) })
+    await expect(new SyncClient(anon.base, http).upload('Week 1.md', new Uint8Array([1]))).rejects.toThrow(/isn’t paired/)
 
     // Attachments both ways, and nothing outside them.
     const { paths } = await import('../../src/main/paths')

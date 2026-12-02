@@ -12,11 +12,12 @@ set -euo pipefail
 REPO="SnakeLuck360GT/studywise-courses"
 VERSION="v$(node -p "require('./package.json').version")"
 NOTES="docs/release-notes-${VERSION}.md"
-# latest*.yml and the blockmaps are what installed copies read to update themselves.
+# latest*.yml, latest-android.json and the blockmaps are what installed copies read to update themselves.
 # latest*.yml go last: they point at the installers, so those must be up first.
 # A platform that wasn't built this time is left out (a Windows-only release
 # is fine), but each platform that was built needs all of its files.
 MAC=(release/Studywise-Courses.dmg release/Studywise-Courses-mac.zip release/Studywise-Courses-mac.zip.blockmap release/latest-mac.yml)
+ANDROID=(release/Studywise-android.apk release/latest-android.json)
 WIN=(release/Studywise-Courses-Setup.exe release/Studywise-Courses-win-x64.zip release/Studywise-Courses-Setup.exe.blockmap release/latest.yml)
 
 : "${GITHUB_TOKEN:?Set GITHUB_TOKEN first}"
@@ -31,7 +32,19 @@ add_platform() { # name, then its files: three installers/blockmaps and its late
 }
 add_platform Mac "${MAC[@]}"
 add_platform Windows "${WIN[@]}"
-[ ${#FEEDS[@]} -gt 0 ] || { echo "Nothing built for ${VERSION#v}. Run npm run dist and/or npm run dist:win."; exit 1; }
+# Android: the app and the file phones read. It has to be this version, be the
+# APK the file describes, and be signed with the key earlier releases used.
+android_field() { node -p "JSON.parse(require('fs').readFileSync('${ANDROID[1]}','utf8')).$1" 2>/dev/null; }
+if [ "$(android_field version)" != "${VERSION#v}" ]; then
+  echo "No ${VERSION#v} build for Android (${ANDROID[1]} missing or another version), leaving it out."
+else
+  [ -f "${ANDROID[0]}" ] || { echo "Missing ${ANDROID[0]}. Build it again (npm run android:apk)."; exit 1; }
+  sum=$(node -p "require('crypto').createHash('sha256').update(require('fs').readFileSync('${ANDROID[0]}')).digest('hex')")
+  [ "$(android_field sha256)" = "$sum" ] || { echo "${ANDROID[0]} isn't the one ${ANDROID[1]} describes. Build it again (npm run android:apk)."; exit 1; }
+  grep -qx "$(android_field signer)" android/release-signer.txt || { echo "The Android app is signed with a different key from earlier releases, so phones can't update to it. See android/release-signer.txt."; exit 1; }
+  INSTALLERS+=("${ANDROID[0]}") FEEDS+=("${ANDROID[1]}")
+fi
+[ ${#FEEDS[@]} -gt 0 ] || { echo "Nothing built for ${VERSION#v}. Run npm run dist, npm run dist:win and/or npm run android:apk."; exit 1; }
 ASSETS=("${INSTALLERS[@]}" "${FEEDS[@]}")
 
 api() { curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }

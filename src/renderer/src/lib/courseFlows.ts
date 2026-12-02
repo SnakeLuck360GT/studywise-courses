@@ -6,7 +6,6 @@ import { toast, useStore } from './store'
 import { askAboutMatches } from '../components/MarketMatches'
 import { useMarketWeekHere } from './market'
 import { estimateText, guessNote, topicSections, usageRate } from './usageEstimate'
-import { IS_MOBILE } from './platform'
 
 const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`
 
@@ -98,13 +97,12 @@ export const looksLikeCoding = (c: Pick<CourseFull, 'focus' | 'code_lang'> & { w
  * topic with `topicWalk` offers a walkthrough of just that topic.
  */
 export async function writeTopics(topics: Topic[], opts: { title?: string; levels?: NoteLevel[]; weeks?: WalkWeek[]; coding?: boolean; topicWalk?: boolean } = {}): Promise<boolean> {
-  // Walkthroughs are written on the computer.
-  const weeks = IS_MOBILE ? [] : (opts.weeks ?? [])
+  const weeks = opts.weeks ?? []
   if (!topics.length && !weeks.length) return false
   const one = topics.length === 1 ? topics[0] : null
   const name = one ? (one.content?.title ?? one.plan.title) : topics.length ? `${topics.length} topics` : weeks.length === 1 ? weeks[0].label : `${weeks.length} weeks`
   const have = weeks.filter((w) => w.walkthrough)
-  const walkTopic = !IS_MOBILE && opts.topicWalk && !weeks.length ? one : null
+  const walkTopic = opts.topicWalk && !weeks.length ? one : null
   // Roughly what it'll take of the 5-hour limit (per level written).
   const rate = await usageRate(useStore.getState().version)
   const sections = topics.reduce((n, t) => n + topicSections(t), 0)

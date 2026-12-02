@@ -291,7 +291,7 @@ function General() {
         <p className="text-[0.92rem] text-muted">
           Studywise {info?.version} {IS_MOBILE ? (mobile().platform === 'ios' ? '· iPhone' : mobile().platform === 'android' ? '· Android' : '· Web') : `· Electron ${info?.electron}`} {info?.mock && <Pill tone="warn">AI_MOCK on</Pill>}
         </p>
-        {!IS_MOBILE && <UpdateCheck />}
+        <UpdateCheck />
         <p className="text-[0.92rem] text-muted">
           {IS_MOBILE && 'On the phone, AI features run on your paired computer. '}AI features run through the Claude Code CLI on this computer with your own Claude subscription, or through Ollama if you switch to it under AI provider. Studywise never sees your Claude login. Use is subject to each provider’s terms.
         </p>
@@ -514,7 +514,7 @@ function UpdateCheck() {
         : status.state === 'error'
           ? (status.error ?? 'The update didn’t finish.')
           : status.ready
-            ? `Version ${status.version} is ready: restart to update.`
+            ? `Version ${status.version} is ready: ${status.android ? 'press Update to install it' : 'restart to update'}.`
             : status.version || status.behind
               ? status.kind === 'release'
                 ? `Version ${status.version} is out.`
@@ -528,6 +528,11 @@ function UpdateCheck() {
       <Button size="sm" onClick={check} loading={status.state === 'checking'} disabled={status.state === 'updating' || status.state === 'restarting'}>
         Check for updates
       </Button>
+      {status.android && status.version && status.state !== 'updating' && (
+        <Button size="sm" variant="ink" onClick={() => void api.updates.apply().catch((e) => toast(errorText(e), 'bad'))}>
+          {status.android.differentKey ? 'Download page' : status.android.needsPermission ? 'Allow installing' : 'Update'}
+        </Button>
+      )}
     </div>
   )
 }
