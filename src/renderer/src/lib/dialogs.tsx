@@ -295,7 +295,7 @@ function MinutesField({ value, onChange }: { value: string; onChange: (v: string
   )
 }
 
-/** The coding walkthrough, as one more thing to write alongside the levels of detail. */
+/** The coding walkthrough, as one more thing to write alongside the levels of detail (a week's, or one topic's). */
 function CodingOption({ on, onChange, note }: { on: boolean; onChange: (v: boolean) => void; note?: string }) {
   return (
     <button
@@ -314,7 +314,7 @@ function CodingOption({ on, onChange, note }: { on: boolean; onChange: (v: boole
         <span className="font-semibold">Coding walkthrough</span>
         {note && <span className="ml-1.5 text-[0.8rem] text-muted">· {note}</span>}
         <span className="block text-[0.86rem] text-muted">
-          For coding weeks: step by step through the week’s code, like a W3Schools tutorial, and after each bit you write, fill in, fix or predict code yourself, with drills where you write small pieces from scratch. The language is read from the slides. One AI call a week.
+          Step by step through the code, like a W3Schools tutorial, and after each bit you write, fill in, fix or predict code yourself, with drills where you write small pieces from scratch. The language is read from the slides. One AI call each.
         </span>
       </span>
     </button>

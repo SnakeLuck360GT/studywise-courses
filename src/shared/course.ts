@@ -547,6 +547,8 @@ export interface Topic {
   level: NoteLevel
   /** Every level written for this topic, in NOTE_LEVELS order. */
   levels: NoteLevel[]
+  /** Its own coding walkthrough (separate from its week's), when one has been written. */
+  walkthrough: Walkthrough | null
   updated_at: string
 }
 

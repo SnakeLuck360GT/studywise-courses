@@ -135,7 +135,11 @@ function weekRows(weekId: string) {
   const files = (d.prepare('SELECT * FROM course_files WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map((f): Row & { path: string } => ({ ...f, path: zipPath(relative(courseDir, String(f.path))) }))
   // Your progress and the link to your own copy of the notes stay with you.
   // Every level of detail a topic is written at goes, without your progress on it.
-  const topics = (d.prepare('SELECT * FROM topics WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map((t) => ({ ...t, progress: '{}', note_id: null, versions: noProgress(t.versions), content: jsonWithoutAdded(t.content), plan: jsonWithoutAdded(t.plan, 'plan') }))
+  const topics = (d.prepare('SELECT * FROM topics WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map(({ walkthrough, ...t }) => {
+    // Left out when there isn't one, so weeks without them look the same as before they existed (and don't count as changed).
+    const walk = walkthroughWithoutProgress(walkthrough)
+    return { ...t, progress: '{}', note_id: null, versions: noProgress(t.versions), content: jsonWithoutAdded(t.content), plan: jsonWithoutAdded(t.plan, 'plan'), ...(walk ? { walkthrough: walk } : {}) }
+  })
   const cards = week.deck_id ? (d.prepare('SELECT * FROM cards WHERE deck_id = ? ORDER BY id').all(week.deck_id) as Row[]) : []
   return { week, course, courseDir, files, topics, cards }
 }
@@ -415,6 +419,7 @@ export async function importWeek(
         ...(tp.status === 'writing' ? { status: 'error', error: 'Interrupted. Write it again.' } : {}),
         progress: '{}',
         ...(tp.versions !== undefined ? { versions: noProgress(tp.versions) } : {}),
+        walkthrough: walkthroughWithoutProgress(tp.walkthrough),
         note_id: null,
         updated_at: t
       }))

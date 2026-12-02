@@ -467,7 +467,7 @@ export function Notes({ noteId }: { noteId: string | null }) {
             <Button size="sm" onClick={() => runCommand('gen.notes')} title={keyLabel('Generate notes with AI (⇧⌘G)')}>
               <Sparkles className="size-4" /> AI
             </Button>
-            <Button size="icon" variant="ghost" className="desktop-only" onClick={() => runCommand('io.importNotes')} title={keyLabel('Import Markdown / Notion (⌥⌘I)')}>
+            <Button size="icon" variant="ghost" onClick={() => runCommand('io.importNotes')} title={keyLabel('Import Markdown / Notion (⌥⌘I)')}>
               <Upload className="size-4" />
             </Button>
           </div>

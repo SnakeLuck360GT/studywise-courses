@@ -11,7 +11,6 @@ import { api, errorText } from '../lib/api'
 import { askText, confirmDialog } from '../lib/dialogs'
 import { Shell, PageTitle } from '../components/Shell'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
-import { IS_MOBILE } from '../lib/platform'
 import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle } from '../components/ui'
 import { FileDrop } from './Courses'
 import { runningJob } from './Week'
@@ -159,7 +158,7 @@ export function CoursePage({ id }: { id: string }) {
                       Models &amp; instructions
                     </MenuItem>
                   </MenuSub>
-                  <MenuSub desktopOnly label="Marketplace" icon={<Store className="size-4" />}>
+                  <MenuSub label="Marketplace" icon={<Store className="size-4" />}>
                     {topics.some((t) => t.status === 'ready') && !c.private && (
                       <MenuItem icon={<Store className="size-4" />} onClick={() => (close(), void publishAllToMarket(id))}>
                         Publish course to marketplace…
@@ -186,7 +185,7 @@ export function CoursePage({ id }: { id: string }) {
           {topics.length > 0 && ` · ${topics.length} topics · about ${Math.round(minutes / 5) * 5 || minutes} minutes · ${done} done`}
         </span>
         <ExamBadge date={c.exam_date} onClick={() => setExamOpen(true)} />
-        {c.private && !IS_MOBILE && (
+        {c.private && (
           <span className="ml-2 align-middle">
             <PrivatePill title="Private: none of this course’s weeks go on the marketplace. Make it public from the ⋯ menu." />
           </span>
@@ -583,7 +582,7 @@ function WeekRow({ c, w, made }: { c: CourseFull; w: WeekFull; made: boolean }) 
                 </Pill>
               </span>
             )}
-            {w.private && !c.private && !IS_MOBILE && <PrivatePill title="Private: this week never goes on the marketplace. Make it public from the week’s ⋯ menu." />}
+            {w.private && !c.private && <PrivatePill title="Private: this week never goes on the marketplace. Make it public from the week’s ⋯ menu." />}
             {reading && (
               <span className="shrink-0" title="Reading week: no lectures. Add files if you have readings, or rename it from the week’s ⋯ menu.">
                 <Pill tone="good">
@@ -667,7 +666,7 @@ function AddWeekModal({ course, defaultLabel, onClose, onDone }: { course: Cours
         <Field label="Files" hint={markReading ? 'Optional: any readings for the week. Add them and you’re asked whether to plan topics from them.' : 'This week’s slides, lecture transcripts and readings. Once they’re added you’re asked whether to plan the week’s topics now.'}>
           <FileDrop list={files} setList={setFiles} />
         </Field>
-        {!IS_MOBILE && <VisibilityField what="week" value={visibility} onChange={setVisibility} lockedBy={course.private ? course.name : undefined} />}
+        <VisibilityField what="week" value={visibility} onChange={setVisibility} lockedBy={course.private ? course.name : undefined} />
       </div>
     </Modal>
   )

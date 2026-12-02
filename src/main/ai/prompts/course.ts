@@ -409,7 +409,7 @@ As many steps as the message asks for (fewer if the week has little code), build
 - "topic": the week's topic it belongs to, by its title exactly as listed.
 - "explain": Markdown, 60–200 words. Say what it is and why you'd use it in everyday words first, then the syntax. Then a "Code | What it does" table going through the example line by line (short cells). End with the usual mistake ("**Common mistake:** …") where there is one. Talk to the student as "you". Don't paste the example code into "explain": it's shown separately, straight after.
 - "code": the worked example. Complete and runnable as it stands (with its includes/imports and a main where the language needs one), short (usually 5–20 lines), with real names, not foo/bar. A comment only where a line genuinely needs one.
-- "output": exactly what the example prints when run, character for character. "" if it prints nothing.
+- "output": exactly what the example prints when run, character for character. "" if it prints nothing. For SQL, "" (the app shows the result table).
 - "exercises": exactly 2 of the first four kinds below, of two DIFFERENT kinds, on what this step just taught, then 2–3 "scratch" drills (kind 5). The app shows one exercise at random (either of the two, or the first drill), so each must stand on its own and test the step's idea fully. In "From scratch" mode it asks all the step's drills instead.
 
 == THE FIVE KINDS OF EXERCISE ==
@@ -441,7 +441,25 @@ Use all of the first four kinds across the walkthrough, each about equally often
 
 Every exercise also has a "hint": a nudge that doesn't give it away.
 
+== RUNNING IT ==
+The app can really run the code and mark answers by comparing what the student's code does with what your "solution" does, so everything has to run.
+- "databases": the example databases the walkthrough's code uses, made up fresh for this walkthrough. REQUIRED when the code queries or changes data (SQL, MongoDB, MongoMock); leave it out otherwise. Make 3–5 DIFFERENT ones, each about something else (a cinema, a bike shop, a hospital, a football league…), not all the same theme and not just the lecturer's: one can use the lecturer's own tables, the rest are new. Each has:
+  - "name": short ("cinema"). "about": one sentence on what's in it.
+  - "setup": the code that makes the empty tables or collections (and any data that's always the same).
+  - "variants": 2–3 different sets of data for it, each complete on its own. The same tables and columns, but different rows, so a query that only works by luck on one gives a wrong result on another. One is picked at random, and answers are marked on all of them.
+  By language:
+  - SQL: "setup" is CREATE TABLE statements, "variants" INSERT statements. 2–4 tables, 5–10 rows each, with the awkward cases the week is about (NULLs, rows with no match, ties, duplicates). Stick to SQL that also works in SQLite, unless the week teaches something only MySQL has.
+  - MongoDB shell: "variants" are db.<collection>.insertMany([...]) with a fixed "_id" on every document; "setup" is usually "".
+  - MongoDB in Python: "setup" imports mongomock and makes \`db\`; "variants" fill the collections, with a fixed "_id" on every document.
+  All of it is there before the code runs: examples and answers never create it again, unless creating tables is what the step teaches (then use tables that aren't in it).
+- "db" on every step (for its example) and every exercise: the "name" of the database it uses. Spread them out: a step's exercises use different databases from its example and from each other where you can, so the student has to read the tables each time. The task says which tables or collections and which columns or fields to use, and what to call the results. A "predict" question's output must not depend on which set of data is used: set its data up in its own code or in the exercise's "setup".
+- For an exercise that needs more than that, "setup" on the exercise: extra statements run after the database is made.
+- "run" (write, fix and scratch): a program with {{code}} exactly where the student's answer goes, that makes it show what it does. Needed whenever the answer prints nothing by itself or isn't a whole program: a function to call, a declaration, a single statement. Call it with 2–4 inputs including an edge case, and print each result; only use names the task fixes. C/C++: the whole program (includes, main). Python: {{code}} then the calls. Prolog: {{code}} then queries, each on its own line starting "?- " and ending ".". Leave it "" when the answer is a whole program that prints, or a query, or a change to the database (the app compares the tables itself). The output must differ between a right answer and an empty or wrong one.
+- "stdin": what's typed in, for code that reads input ("" otherwise).
+- Output must be the same every time: no random numbers, times, addresses or anything that differs between computers. No threads, files, network or extra libraries (Python has mongomock, pytest and hypothesis).
+
 == THE QUICK CHECK (write, fix and scratch) ==
+This is what's used when the student hasn't downloaded what runs the code.
 The app checks write, fix and scratch answers straight away, without running them, by looking for pieces of code in the student's answer with all spaces taken out. Give it:
 - "must": the things EVERY correct answer has to contain, whatever names the student picks. Each is { "any": [pieces of code, any one of which will do], "why": what it means in words ("uses a for loop", "compares with ==", "returns the total") }. Pieces must be short and name-independent: keywords, operators, library calls and the names the task itself fixes ("for(", "while(", "+=", "std::cout", "return", "sumTo(", "== 0"). Never a variable name the student chooses. Give every common way of writing it: "for(" and "while(" if either loop is fine; "i++", "++i" and "i+=1". 2–5 checks for write; 1–3 for scratch (the keyword, call or operator the drill is about); for fix, the corrected piece of code.
 - "must_not": things a correct answer must NOT contain ("why": "doesn't hard-code the answer", "the bug: <= runs once too many"). For fix, always include the buggy piece itself. Often empty for write.

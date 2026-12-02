@@ -29,6 +29,9 @@ import * as marketFill from './services/marketFill'
 import * as deadlines from './services/deadlines'
 import * as usageEstimate from './services/usageEstimate'
 import * as walk from './services/walkthrough'
+import * as codeAddons from './services/codeAddons'
+import { runCode } from './codeRun'
+import { CODE_ADDON_IDS, addonFor } from '@shared/codeAddons'
 import { CARD_CUTS, COURSE_FOCUSES, COURSE_TEST_KINDS, COURSE_TEST_LEVELS, COURSE_TEST_MAX, CourseQuestion, NOTE_LEVELS, QUICK_MINUTES, WEEK_TEST_LEVELS } from '@shared/course'
 import * as io from './importexport'
 import { backupLibrary, restoreLibrary } from './backup'
@@ -215,6 +218,14 @@ async function importCardsFromFile(file: string, deckId: string): Promise<number
 // ---------------------------------------------------------------------------
 
 export const handlers = {
+  /** Code add-ons: the downloads that run walkthrough code on this device. */
+  code: {
+    addons: h(none, () => codeAddons.addonStates()),
+    wanted: h(none, () => codeAddons.addonsWanted()),
+    install: h(z.object({ addon: z.enum(CODE_ADDON_IDS) }), (i) => codeAddons.installAddon(i.addon, (fraction) => broadcast({ type: 'code:install', addon: i.addon, fraction }))),
+    remove: h(z.object({ addon: z.enum(CODE_ADDON_IDS) }), (i) => codeAddons.removeAddon(i.addon)),
+    run: h(z.object({ language: z.string().max(100), code: z.string().max(100_000), setup: z.string().max(200_000).optional(), test: z.string().max(50_000).optional(), stdin: z.string().max(20_000).optional() }), (i) => runCode(i))
+  },
   updates: {
     status: h(none, () => updates.updateStatus()),
     check: h(none, () => updates.checkForUpdate()),
@@ -525,16 +536,17 @@ export const handlers = {
     courseTestScore: h(z.object({ courseId: id, score: z.number().min(0), total: z.number().int().min(1) }), (i) => course.saveCourseTestScore(i.courseId, i.score, i.total)),
     deleteCourseTest: h(z.object({ courseId: id }), (i) => course.deleteCourseTest(i.courseId)),
     /** Write (or write again) a week's coding walkthrough: explain, show, then you try. */
-    writeWalkthrough: h(z.object({ weekId: id, instructions: z.string().max(4000).default('') }), (i) => {
+    writeWalkthrough: h(z.object({ weekId: id, topicId: id.optional(), instructions: z.string().max(4000).default('') }), (i) => {
       const c = course.getCourse(course.getCourseIdForWeek(i.weekId))
       const w = c.weeks.find((x) => x.id === i.weekId)!
-      return startJob('course_walkthrough', `Walkthrough: ${c.name} · ${w.label}`, (ctx) => walk.writeWalkthrough(i.weekId, ctx, i.instructions))
+      const t = i.topicId ? course.getTopic(i.topicId) : null
+      return startJob('course_walkthrough', `Walkthrough: ${c.name} · ${t ? (t.content?.title ?? t.plan.title) : w.label}`, (ctx) => walk.writeWalkthrough(i.weekId, ctx, i.instructions, i.topicId))
     }),
     /** Where you've got to in a week's walkthrough. */
-    walkProgress: h(z.object({ weekId: id, progress: z.object({ step: z.number().int().min(0).max(1000), done: z.array(z.number().int().min(0).max(1000)).max(1000) }) }), (i) => walk.saveWalkProgress(i.weekId, i.progress)),
+    walkProgress: h(z.object({ weekId: id, topicId: id.optional(), progress: z.object({ step: z.number().int().min(0).max(1000), done: z.array(z.number().int().min(0).max(1000)).max(1000) }) }), (i) => walk.saveWalkProgress(i.weekId, i.progress, i.topicId)),
     /** Claude reviews code you wrote for a walkthrough exercise. */
-    reviewCode: h(z.object({ weekId: id, step: z.number().int().min(0), exercise: z.number().int().min(0).max(5), code: z.string().max(50_000) }), (i) => walk.reviewCode(i.weekId, i.step, i.exercise, i.code)),
-    deleteWalkthrough: h(z.object({ weekId: id }), (i) => walk.deleteWalkthrough(i.weekId)),
+    reviewCode: h(z.object({ weekId: id, topicId: id.optional(), step: z.number().int().min(0), exercise: z.number().int().min(0).max(5), code: z.string().max(50_000) }), (i) => walk.reviewCode(i.weekId, i.step, i.exercise, i.code, i.topicId)),
+    deleteWalkthrough: h(z.object({ weekId: id, topicId: id.optional() }), (i) => walk.deleteWalkthrough(i.weekId, i.topicId)),
     /**
      * Add new notes to a planned week: files, and/or text you paste (saved as a
      * file in the week). Claude works what's new into the week's topics.
@@ -1158,6 +1170,14 @@ export function refreshPlanUsage(): Promise<ReturnType<typeof getUsage>> {
     .finally(() => (pinging = null))
   return pinging
 }
+
+walk.setCodeRunner({
+  can: (language) => {
+    const id = addonFor(language)
+    return !!id && codeAddons.addonInstalled(id)
+  },
+  run: runCode
+})
 
 export function broadcast(payload: unknown): void {
   syncServer.recordEvent(payload)

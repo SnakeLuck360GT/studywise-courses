@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { FileUp, X, FileText, Check } from 'lucide-react'
-import { api } from '../lib/api'
+import { api, errorText } from '../lib/api'
+import { toast } from '../lib/store'
+import { IS_MOBILE } from '../lib/platform'
 import { Button, Input, Segmented, Textarea, cx } from './ui'
 
 export interface SourceValue {
@@ -59,7 +61,7 @@ export function SourcePicker({ value, onChange, tab, setTab }: { value: SourceVa
             addFiles([...e.dataTransfer.files].map((f) => window.studywise.pathForFile(f)))
           }}
           className={cx(
-            'desktop-only flex flex-col gap-3 rounded-xl border-2 border-dashed p-5 transition-colors duration-300',
+            'flex flex-col gap-3 rounded-xl border-2 border-dashed p-5 transition-colors duration-300',
             over ? 'border-accent bg-accent-soft' : 'border-line bg-surface'
           )}
         >
@@ -68,10 +70,10 @@ export function SourcePicker({ value, onChange, tab, setTab }: { value: SourceVa
               <FileUp className="size-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="font-semibold">Drop PDFs, Word, PowerPoint, text or Markdown</div>
+              <div className="font-semibold">{IS_MOBILE ? 'PDFs, Word, PowerPoint, text or Markdown' : 'Drop PDFs, Word, PowerPoint, text or Markdown'}</div>
               <div className="text-[0.85rem] text-muted">Claude reads PDFs directly, including tables, screenshots and diagrams.</div>
             </div>
-            <Button size="sm" variant="soft" onClick={async () => addFiles(await api.app.pickFiles({ kind: 'sources' }))}>
+            <Button size="sm" variant="soft" onClick={async () => addFiles(await api.app.pickFiles({ kind: 'sources' }).catch((e) => (toast(errorText(e), 'bad'), [])))}>
               Choose files…
             </Button>
           </div>

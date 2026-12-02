@@ -9,6 +9,8 @@
 //   GET  /events?since=n   long poll for app events (streamed AI text, job progress)
 //   GET  /file?u=…         an attachment or figure, by its studywise-file:// URL
 //   PUT  /file?u=…         an attachment pasted on the phone or the other computer
+//   GET  /android-update   the newest Android version → { release } (null: none)
+//   PUT  /upload?name=    a file picked on the phone → { path } to use it by (phoneFiles.ts)
 //   POST /have             { attachments, courseFiles } → the ones this computer is missing
 //   GET  /course-file?id=  a course file's bytes (for a linked computer)
 //   PUT  /course-file?id=  a course file added on a linked computer
@@ -26,6 +28,8 @@ import * as repo from '../db/repo'
 import { paths } from '../paths'
 import { applyChanges, changesSince, deviceId, ensureBackfill, getPeer, listPeers, removePeer, savePeer, type SqlDb } from './engine'
 import { attachmentPath, courseFileOnDisk, localizeCoursePaths } from './files'
+import { refuseFiles, saveUpload } from './phoneFiles'
+import { latestAndroid } from './androidFeed'
 import * as cloud from './cloud'
 import type { SyncDevice, SyncStatus } from '@shared/types'
 
@@ -52,17 +56,19 @@ const BLOCKED = new Set([
   'claude.choose',
   'claude.clearOverride',
   'courses.openFile',
+  // Code add-ons and running code are each device's own.
+  'code.addons',
+  'code.wanted',
+  'code.install',
+  'code.remove',
+  'code.run',
+  // Opens a file window on the computer; the phone reads the spreadsheet itself.
+  'deadlines.import',
   'courses.exportWeek',
-  'courses.previewWeek',
-  'courses.importWeek',
-  'courses.addFiles',
   'presets.exportFile',
   'presets.importFile',
   'ollama.setConfig',
-  'io.importCards',
-  'io.importDeck',
   'io.exportDeck',
-  'io.importNotes',
   'io.exportLibrary',
   'io.importLibrary',
   'io.exportNote',
@@ -295,6 +301,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       })
       return send(res, 200, { attachments, courseFiles })
     }
+    if (route === 'GET /android-update') return send(res, 200, { release: await latestAndroid() })
+    if (route === 'PUT /upload') {
+      const { data } = JSON.parse((await readBody(req)).toString('utf8')) as { data?: string }
+      return send(res, 200, { path: saveUpload(url.searchParams.get('name') ?? '', Buffer.from(String(data ?? ''), 'base64')) })
+    }
     if (url.pathname === '/course-file') {
       const file = courseFileOnDisk(db(), url.searchParams.get('id') ?? '')
       if (!file) return send(res, 404, { error: 'Not found' })
@@ -327,6 +338,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const b = await readJson<{ channel?: string; input?: unknown }>(req)
       const channel = String(b.channel ?? '')
       if (!runRpc || BLOCKED.has(channel)) return send(res, 200, { ok: false, error: 'That isn’t available from the phone.' })
+      const refused = refuseFiles(channel, b.input)
+      if (refused) return send(res, 200, { ok: false, error: refused })
       // A phone syncing through the cloud: get its latest changes first, and put what this makes up there after.
       const viaCloud = cloud.cloudStatus().on === true && !channel.startsWith('sync.')
       if (viaCloud) await cloud.syncNow()

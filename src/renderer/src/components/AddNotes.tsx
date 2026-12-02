@@ -21,7 +21,7 @@ export function AddNotesModal({ open, onClose, week, onStarted }: { open: boolea
     onClose()
   }
   const pick = async () => {
-    const picked = await api.app.pickFiles({ kind: 'course' })
+    const picked = await api.app.pickFiles({ kind: 'course' }).catch((e) => (toast(errorText(e), 'bad'), []))
     if (picked.length) setFiles((f) => [...f, ...picked.filter((p) => !f.includes(p))])
   }
   const start = async () => {

@@ -37,7 +37,7 @@ import {
   BookOpen, UploadCloud, Download, CodeXml } from 'lucide-react'
 import { NOTE_LEVEL_INFO, NOTE_LEVELS, READING_WEEK, showError, WEEK_TEST_INFO, asReadingWeek, isReadingWeek, notReadingWeek, unreviewedSections, weekNumber, type CourseFile, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
 import { estimateText, guessNote, topicSections, useUsageRate } from '../lib/usageEstimate'
-import { looksLikeCoding, mergeWeekWith, offerPlan, switchLevel, switchWeekLevel, writeQuickReview, writeTopics, writeWalkthrough, writeWeekTest } from '../lib/courseFlows'
+import { looksLikeCoding, mergeWeekWith, offerPlan, switchLevel, switchWeekLevel, writeQuickReview, topicWalk, writeTopics, writeWalkthrough, writeWeekTest, type WalkFor } from '../lib/courseFlows'
 import { planUsageText, type JobInfo } from '@shared/types'
 import { shareWeek, addSharedToWeek } from '../lib/weekShare'
 import { chooseMarketWeek, declinedMarketWeek, findMarketWeek, marketMatches, modelsText, publishToMarket, setWeekVisibility } from '../lib/market'
@@ -103,7 +103,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   // Adding new notes to the week (Claude works what's new into its topics).
   const notesJob = runningJob(jobs, 'course_update', 'weekId', w.id)
   const [addingNotes, setAddingNotes] = useState(false)
-  const canAddNotes = !IS_MOBILE && w.topics.length > 0 && !planning && !notesJob
+  const canAddNotes = w.topics.length > 0 && !planning && !notesJob
   // Sections added later that you haven't reviewed yet, across the week.
   const newSections = w.topics.reduce((n, t) => n + unreviewedSections(t).length, 0)
   const unwritten = w.topics.filter((t) => t.status === 'planned' || t.status === 'error')
@@ -121,11 +121,13 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   const testJob = runningJob(jobs, 'course_week_test', 'weekId', w.id)
   // Going up to the marketplace (published automatically once it's written, or by hand).
   const publishJob = jobs.find((j) => j.status === 'running' && j.meta?.publishing && j.meta?.weekId === w.id)
-  const canWriteTest = !IS_MOBILE && !planning && !testJob && (w.files.length > 0 || written.length > 0)
+  const canWriteTest = !planning && !testJob && (w.files.length > 0 || written.length > 0)
   // A coding walkthrough (explain, show, then you try): written alongside the notes, from the write options. The language comes from the slides.
   const coding = looksLikeCoding(c)
-  const walkJob = runningJob(jobs, 'course_walkthrough', 'weekId', w.id)
-  const canWriteWalk = !IS_MOBILE && !planning && !walkJob && (w.files.length > 0 || written.length > 0)
+  const walkJob = jobs.find((j) => j.kind === 'course_walkthrough' && j.status === 'running' && j.meta?.weekId === w.id && !j.meta?.topicId)
+  // One topic's own walkthrough, being asked for.
+  const [topicWalkAsk, setTopicWalkAsk] = useState<Topic | null>(null)
+  const canWriteWalk = !planning && !walkJob && (w.files.length > 0 || written.length > 0)
   const [walkAsk, setWalkAsk] = useState(false)
   // Reading week (usually week 6): no lectures, so nothing to plan or look for unless it gets files.
   const reading = isReadingWeek(w.label)
@@ -168,7 +170,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   }
   // One topic on its own: just its notes.
   const writeNotes = async (topics: Topic[]) => {
-    if (await writeTopics(topics)) reload()
+    if (await writeTopics(topics, { topicWalk: !planning })) reload()
   }
   const quickReview = async (topics: Topic[], name: string) => {
     if (await writeQuickReview(topics, name)) reload()
@@ -181,9 +183,14 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
     if (await offerPlan(w)) reload()
   }
   const addFiles = async () => {
-    const files = await api.app.pickFiles({ kind: 'course' })
-    if (!files.length) return
-    const n = (await api.courses.addFiles({ weekId: w.id, files })).length - w.files.length
+    let n: number
+    try {
+      const files = await api.app.pickFiles({ kind: 'course' })
+      if (!files.length) return
+      n = (await api.courses.addFiles({ weekId: w.id, files })).length - w.files.length
+    } catch (e) {
+      return toast(errorText(e), 'bad')
+    }
     reload()
     if (n <= 0) return toast('None of those files can be added to a week.', 'bad')
     // Adding files doesn't plan by itself: ask.
@@ -270,7 +277,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                       {w.topics.length ? 'Plan again' : 'Plan topics'}
                     </MenuItem>
                   )}
-                  <MenuSub desktopOnly label="Add to this week" icon={<Upload className="size-4" />}>
+                  <MenuSub label="Add to this week" icon={<Upload className="size-4" />}>
                     <MenuItem icon={<Upload className="size-4" />} onClick={() => (close(), void addFiles())}>
                       Add files
                     </MenuItem>
@@ -284,7 +291,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                     </MenuItem>
                   </MenuSub>
                   {(canWriteWalk || canWriteTest) && (
-                    <MenuSub desktopOnly label="Write for this week" icon={<Sparkles className="size-4" />}>
+                    <MenuSub label="Write for this week" icon={<Sparkles className="size-4" />}>
                       {canWriteWalk && (
                         <MenuItem icon={<CodeXml className="size-4" />} onClick={() => (close(), setWalkAsk(true))}>
                           {w.walkthrough ? 'Coding walkthrough again…' : 'Coding walkthrough…'}
@@ -313,7 +320,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                     </MenuItem>
                   </MenuSub>
                   <MenuSub label="Share & marketplace" icon={<Share2 className="size-4" />}>
-                    <MenuItem icon={<Share2 className="size-4" />} onClick={() => (close(), void shareWeek(w.id))}>
+                    <MenuItem desktopOnly icon={<Share2 className="size-4" />} onClick={() => (close(), void shareWeek(w.id))}>
                       Share this week…
                     </MenuItem>
                     {blank && (
@@ -322,12 +329,12 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                       </MenuItem>
                     )}
                     {w.topics.some((t) => t.status === 'ready') && !w.private && !c.private && (
-                      <MenuItem desktopOnly icon={<Store className="size-4" />} onClick={() => (close(), void publishToMarket(w))}>
+                      <MenuItem icon={<Store className="size-4" />} onClick={() => (close(), void publishToMarket(w))}>
                         Publish to marketplace…
                       </MenuItem>
                     )}
                     {!c.private && (
-                      <MenuItem desktopOnly icon={w.private ? <Globe className="size-4" /> : <Lock className="size-4" />} onClick={() => (close(), void setWeekVisibility(w, !w.private).then((ok) => ok && reload()))}>
+                      <MenuItem icon={w.private ? <Globe className="size-4" /> : <Lock className="size-4" />} onClick={() => (close(), void setWeekVisibility(w, !w.private).then((ok) => ok && reload()))}>
                         {w.private ? 'Make week public' : 'Make week private…'}
                       </MenuItem>
                     )}
@@ -379,7 +386,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
             </Pill>
           </button>
         )}
-        {(w.private || c.private) && !IS_MOBILE && (
+        {(w.private || c.private) && (
           <span className="ml-2 align-middle">
             <PrivatePill title={c.private ? `Private: ${c.name} is private, so this week never goes on the marketplace. Make the course public from its ⋯ menu.` : 'Private: this week never goes on the marketplace. Make it public from the ⋯ menu.'} />
           </span>
@@ -467,7 +474,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
           {!planning && w.topics.length > 0 && (
             <ol className="flex flex-col gap-2">
               {w.topics.map((t) => (
-                <TopicRow key={t.id} t={t} write={writeNotes}saveNote={saveNote} reload={reload} onTrim={() => setTrim({ topicId: t.id, title: t.content?.title ?? t.plan.title })} />
+                <TopicRow key={t.id} t={t} write={writeNotes} canWalk={!planning} onWalk={() => setTopicWalkAsk(t)} saveNote={saveNote} reload={reload} onTrim={() => setTrim({ topicId: t.id, title: t.content?.title ?? t.plan.title })} />
               ))}
             </ol>
           )}
@@ -596,23 +603,22 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 <div className="min-w-0 flex-1 text-[0.9rem] text-muted">
                   A walkthrough of this week’s code, in the language the slides use, like a W3Schools tutorial: each step explains and shows some code, then you write, fill in, fix or predict code yourself, or write small pieces from scratch, and it’s checked. One AI call.
                 </div>
-                {canWriteWalk ? (
+                {canWriteWalk && (
                   <Button size="sm" variant="soft" onClick={() => setWalkAsk(true)}>
                     Coding walkthrough…
                   </Button>
-                ) : (
-                  IS_MOBILE && <span className="text-[0.85rem] text-muted">Write it on the computer.</span>
                 )}
               </div>
             )}
           </section>
         )}
-        {walkAsk && <WalkthroughModal week={w} onClose={(started) => (setWalkAsk(false), started && reload())} />}
+        {walkAsk && <WalkthroughModal of={w} onClose={(started) => (setWalkAsk(false), started && reload())} />}
+        {topicWalkAsk && <WalkthroughModal of={topicWalk(topicWalkAsk)} onClose={(started) => (setTopicWalkAsk(null), started && reload())} />}
 
         <section>
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="text-[1.1rem] font-semibold tracking-tight">Files</h2>
-            {!planning && !IS_MOBILE && (
+            {!planning && (
               <span className="flex items-center gap-2">
                 <span className="hidden text-[0.82rem] text-muted sm:inline">or drop files (or a shared week) on this page</span>
                 <Button size="sm" variant="ghost" onClick={addFiles}>
@@ -627,13 +633,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 <FileRow key={f.id} f={f} canRemove={!planning} reload={reload} />
               ))}
             </ul>
-          ) : IS_MOBILE ? (
-            <p className="rounded-xl border border-dashed border-line px-5 py-6 text-center text-[0.92rem] text-muted">Add this week’s slides and transcripts in Studywise on your computer.</p>
           ) : (
             <button onClick={addFiles} className="flex w-full flex-col items-center gap-1 rounded-xl border-2 border-dashed border-line px-5 py-6 text-center transition-colors hover:border-accent">
               <Upload className="size-5 text-muted" />
               <span className="font-semibold">{reading ? 'Add readings (optional)' : `Add ${w.label}’s files`}</span>
-              <span className="text-[0.88rem] text-muted">Slides, lecture transcripts, readings or pictures, or a week a friend shared. Click, or drop them anywhere on this page.</span>
+              <span className="text-[0.88rem] text-muted">Slides, lecture transcripts, readings or pictures{IS_MOBILE ? '. They go to your computer.' : ', or a week a friend shared. Click, or drop them anywhere on this page.'}</span>
             </button>
           )}
         </section>
@@ -711,6 +715,10 @@ const fileIcon = (name: string) => {
 function FileRow({ f, canRemove, reload }: { f: CourseFile; canRemove: boolean; reload: () => void }) {
   const Icon = fileIcon(f.name)
   const open = (reveal: boolean) => api.courses.openFile({ fileId: f.id, reveal }).catch((e) => toast(errorText(e), 'bad'))
+  const remove = async () => {
+    if (!(await confirmDialog(`Remove ${f.name}?`, 'Topics already written from it stay as they are.', { confirmText: 'Remove' }))) return
+    await api.courses.removeFile({ fileId: f.id }).then(reload, (e) => toast(errorText(e), 'bad'))
+  }
   // The files themselves stay on the computer.
   if (IS_MOBILE)
     return (
@@ -718,6 +726,11 @@ function FileRow({ f, canRemove, reload }: { f: CourseFile; canRemove: boolean; 
         <Icon className="size-4 shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">{f.name}</span>
         {f.pages ? <span className="shrink-0 text-[0.85rem] text-muted">{f.pages} pages</span> : null}
+        {canRemove && (
+          <Button size="icon" variant="ghost" aria-label={`Remove ${f.name}`} onClick={() => void remove()}>
+            <X className="size-4" />
+          </Button>
+        )}
       </li>
     )
   return (
@@ -736,9 +749,7 @@ function FileRow({ f, canRemove, reload }: { f: CourseFile; canRemove: boolean; 
           variant="ghost"
           aria-label={`Remove ${f.name}`}
           title="Remove from the course"
-          onClick={async () => {
-            if (await confirmDialog(`Remove ${f.name}?`, 'Topics already written from it stay as they are.', { confirmText: 'Remove' })) await api.courses.removeFile({ fileId: f.id }).then(reload)
-          }}
+          onClick={() => void remove()}
         >
           <X className="size-4" />
         </Button>
@@ -747,10 +758,25 @@ function FileRow({ f, canRemove, reload }: { f: CourseFile; canRemove: boolean; 
   )
 }
 
-function TopicRow({ t, write, saveNote, reload, onTrim }: { t: Topic; write: (topics: Topic[]) => void; saveNote: (t: Topic) => void; reload: () => void; onTrim: () => void }) {
+function TopicRow({ t, write, canWalk, onWalk, saveNote, reload, onTrim }: { t: Topic; write: (topics: Topic[]) => void; canWalk: boolean; onWalk: () => void; saveNote: (t: Topic) => void; reload: () => void; onTrim: () => void }) {
   const go = useStore((s) => s.go)
   const jobs = useStore((s) => s.jobs)
   const job = runningJob(jobs, 'course_topic', 'topicId', t.id)
+  const walkJob = runningJob(jobs, 'course_walkthrough', 'topicId', t.id)
+  const walk = t.walkthrough
+  const walkItem = (close: () => void) =>
+    canWalk &&
+    !walkJob && (
+      <MenuItem icon={<CodeXml className="size-4" />} onClick={() => (close(), onWalk())}>
+        {walk ? 'Coding walkthrough again…' : 'Coding walkthrough…'}
+      </MenuItem>
+    )
+  // Removing one is asked first: its exercises and how far you got go.
+  const removeWalk = async () => {
+    if (!(await confirmDialog('Remove this topic’s coding walkthrough?', 'Its notes, questions and recall cards stay.', { confirmText: 'Remove', danger: true }))) return
+    await api.courses.deleteWalkthrough({ weekId: t.week_id, topicId: t.id }).catch((e) => toast(errorText(e), 'bad'))
+    reload()
+  }
   // The last write of this topic since the app started, for its share of the 5-hour limit.
   const lastWrite = jobs.find((j) => j.kind === 'course_topic' && j.status === 'done' && j.meta?.topicId === t.id)
   const used = planUsageText(lastWrite?.planUsage, true)
@@ -854,6 +880,12 @@ function TopicRow({ t, write, saveNote, reload, onTrim }: { t: Topic; write: (to
                     <MenuItem icon={<Layers className="size-4" />} onClick={() => (close(), write([t]))}>
                       Write at another level…
                     </MenuItem>
+                    {walkItem(close)}
+                    {walk && (
+                      <MenuItem icon={<X className="size-4" />} onClick={() => (close(), void removeWalk())}>
+                        Remove coding walkthrough
+                      </MenuItem>
+                    )}
                     <MenuItem
                       icon={<RefreshCw className="size-4" />}
                       onClick={async () => {
@@ -878,9 +910,31 @@ function TopicRow({ t, write, saveNote, reload, onTrim }: { t: Topic; write: (to
             </>
           ) : (
             !writing && (
-              <Button size="sm" variant="soft" onClick={() => write([t])}>
-                <Sparkles className="size-4" /> {t.status === 'error' ? 'Try again' : 'Write'}
-              </Button>
+              <>
+                <Button size="sm" variant="soft" onClick={() => write([t])}>
+                  <Sparkles className="size-4" /> {t.status === 'error' ? 'Try again' : 'Write'}
+                </Button>
+                {canWalk && !walkJob && (
+                  <Menu
+                    trigger={(openMenu) => (
+                      <Button size="icon" variant="ghost" onClick={openMenu} aria-label="Topic options">
+                        <MoreHorizontal className="size-4" />
+                      </Button>
+                    )}
+                  >
+                    {(close) => (
+                      <>
+                        {walkItem(close)}
+                        {walk && (
+                          <MenuItem icon={<X className="size-4" />} onClick={() => (close(), void removeWalk())}>
+                            Remove coding walkthrough
+                          </MenuItem>
+                        )}
+                      </>
+                    )}
+                  </Menu>
+                )}
+              </>
             )
           )}
           {job && (
@@ -906,6 +960,25 @@ function TopicRow({ t, write, saveNote, reload, onTrim }: { t: Topic; write: (to
                 <Zap className="size-3.5" /> Add a quick review
               </Button>
             )}
+          </div>
+        )}
+        {walk && !walkJob && (
+          <div className="flex basis-full flex-wrap items-center gap-2 sm:pl-13" data-topic-walkthrough>
+            <CodeXml className="size-4 text-muted" />
+            <span className="text-[0.86rem] text-muted">
+              Coding walkthrough{walk.language ? ` · ${walk.language}` : ''} · {walk.progress.done.length >= walk.steps.length ? 'all done' : `${walk.progress.done.length} of ${walk.steps.length} steps done`}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => go({ name: 'walkthrough', courseId: t.course_id, weekId: t.week_id, topicId: t.id })}>
+              <Play className="size-3.5" /> {walk.progress.done.length >= walk.steps.length ? 'Go through it again' : walk.progress.done.length ? 'Carry on coding' : 'Start coding'}
+            </Button>
+          </div>
+        )}
+        {walkJob && (
+          <div className="basis-full sm:pl-13">
+            <div className="mb-2 flex items-center gap-1.5 text-[0.85rem] text-accent">
+              <CodeXml className="size-3.5" /> Writing its coding walkthrough <Dots />
+            </div>
+            <JobLive job={walkJob} />
           </div>
         )}
         {job && (
@@ -955,13 +1028,13 @@ function NewPill({ children, title }: { children: React.ReactNode; title?: strin
   )
 }
 
-/** Write (or write again) a week's coding walkthrough, with anything to focus on. */
-function WalkthroughModal({ week, onClose }: { week: WeekFull; onClose: (started: boolean) => void }) {
+/** Write (or write again) a week's or a topic's coding walkthrough, with anything to focus on. */
+function WalkthroughModal({ of, onClose }: { of: WalkFor; onClose: (started: boolean) => void }) {
   const [instructions, setInstructions] = useState('')
   const [busy, setBusy] = useState(false)
   const start = async () => {
     setBusy(true)
-    const ok = await writeWalkthrough(week, instructions)
+    const ok = await writeWalkthrough(of, instructions)
     setBusy(false)
     if (ok) onClose(true)
   }
@@ -969,21 +1042,21 @@ function WalkthroughModal({ week, onClose }: { week: WeekFull; onClose: (started
     <Modal
       open
       onClose={() => onClose(false)}
-      title={week.walkthrough ? `Write ${week.label}’s walkthrough again` : `Coding walkthrough for ${week.label}`}
+      title={of.walkthrough ? `Write ${of.label}’s walkthrough again` : `Coding walkthrough for ${of.label}`}
       footer={
         <>
           <Button variant="ghost" onClick={() => onClose(false)}>
             Cancel
           </Button>
           <Button variant="primary" onClick={() => void start()} disabled={busy}>
-            {week.walkthrough ? 'Write it again' : 'Write walkthrough'}
+            {of.walkthrough ? 'Write it again' : 'Write walkthrough'}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
         <p className="text-[0.92rem] text-muted">
-          Claude goes through the week’s code step by step, in the language the slides use, like a W3Schools chapter. Each step explains one thing and shows a small example with what it prints, then gives you an exercise: write it yourself, fill in the blanks, fix the bug, predict the output or write a small piece from scratch, picked at random. Or switch to From scratch to do every step’s drills: small pieces of code from memory, like a print statement. Fill-in and predict are marked straight away; for code you write, the app checks the key parts and Claude can review it properly when you ask.
+          Claude goes through the {of.topicId ? 'topic' : 'week'}’s code step by step, in the language the slides use, like a W3Schools chapter. Each step explains one thing and shows a small example with what it prints, then gives you an exercise: write it yourself, fill in the blanks, fix the bug, predict the output or write a small piece from scratch, picked at random. Or switch to From scratch to do every step’s drills: small pieces of code from memory, like a print statement. Fill-in and predict are marked straight away; for code you write, the app checks the key parts and Claude can review it properly when you ask.
         </p>
         <Field label="Anything to focus on? (optional)" hint="It comes before the usual rules, e.g. “more on pointers”, “use the lab sheet’s examples”, “harder exercises”.">
           <Textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Leave empty for the usual walkthrough" />
