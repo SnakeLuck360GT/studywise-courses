@@ -15,8 +15,8 @@ Deadlines and tasks now work on the phone with no computer. Update Studywise on 
 
 ## Download
 
-On Android, get this version by hand: download `Studywise-android.apk` and open it. Later ones install from the app. If Android won't install it, your copy is signed with an older key (1.16.0 or earlier). Sync first, uninstall Studywise, then install this one.
+On Android, get this version by hand: download `Studywise-android.apk` and open it. Later ones install from the app. Android won't install it over Studywise 1.19.0 or earlier: this release changes Studywise's signing key, so an old copy has to make way. Sync first, uninstall Studywise, then install this one. Your courses, decks and progress are safe in the cloud.
 
-If you have 1.8.3 or later on Windows, Studywise offers this update by itself: it downloads in the background and installs when you restart. Otherwise, download `Studywise-Courses-Setup.exe` and run it. On a Mac, download `Studywise-Courses.dmg`, open it and drag Studywise Courses to Applications. Your courses, decks and progress stay.
+If you have 1.8.3 or later on Windows, Studywise offers this update by itself: it downloads in the background and installs when you restart. Otherwise, download `Studywise-Courses-Setup.exe` and run it. There's no Mac download in this release; the Mac app returns in a later one. Your courses, decks and progress stay.
 
 The app isn't signed. On Windows, click More info, then Run anyway.

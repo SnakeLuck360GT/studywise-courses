@@ -1,5 +1,10 @@
 The key Android releases are signed with: the SHA-256 of its certificate.
 scripts/release.sh won't upload an Android app signed with any other key, as
-phones couldn't update to it. v1.17.0, v1.18.0 and v1.19.0 used this one
-(v1.16.0 and earlier used another). Change it only to move to a new key on purpose.
-8f3e9d5fa95269ac00f5d90626c6d222670430e068d8301adef1775a71440789
+phones couldn't update to it. v1.17.0, v1.18.0 and v1.19.0 used
+8f3e9d5fa95269ac00f5d90626c6d222670430e068d8301adef1775a71440789; from
+v1.20.0 the key below is used instead - a one-time switch on purpose, so
+phones on 1.17-1.19 reinstall once and the old key is retired. The keystore
+itself is android/release.keystore (PKCS12, not checked in), and
+android/keystore.properties points gradle at it. Change the line below only
+to move to a new key on purpose.
+528750f211f1f2d1b332200b755939000f0c22ef56c7fe319945612e91536937
