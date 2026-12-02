@@ -52,6 +52,8 @@ const BLOCKED = new Set([
   'claude.choose',
   'claude.clearOverride',
   'courses.openFile',
+  // Opens a file window on the computer; the phone reads the spreadsheet itself.
+  'deadlines.import',
   'courses.exportWeek',
   'courses.previewWeek',
   'courses.importWeek',

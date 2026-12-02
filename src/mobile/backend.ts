@@ -14,8 +14,10 @@ import { wipeDb } from './db'
 import * as course from '../main/services/course'
 import * as walk from '../main/services/walkthrough'
 import * as learn from '../main/services/learn'
+import * as deadlines from '../main/services/deadlines'
 import * as phone from './phoneSync'
 import { idb } from './idb'
+import { choosePhoneFiles } from './pickFiles'
 import { isOffline, OfflineError } from '../main/offline'
 import type { LearnAnswer, LearnQuestion } from '@shared/questions'
 import type { WeekTrack } from '@shared/course'
@@ -133,6 +135,18 @@ const local: Record<string, Fn> = {
   'courses.deleteCourseTest': (i: { courseId: string }) => course.deleteCourseTest(i.courseId),
   'courses.walkProgress': (i: { weekId: string; progress: { step: number; done: number[] } }) => walk.saveWalkProgress(i.weekId, i.progress),
   'courses.deleteWalkthrough': (i: { weekId: string }) => walk.deleteWalkthrough(i.weekId),
+  // Deadlines and tasks sync (synced settings), so they work here with no computer.
+  'deadlines.list': () => deadlines.listDeadlines(),
+  'deadlines.import': async () => {
+    const [f] = await choosePhoneFiles(['.xlsx', '.csv'], false)
+    return f ? deadlines.importDeadlineBytes(f.name, f.data) : null
+  },
+  'deadlines.setDone': (i: { id: string; done: boolean }) => deadlines.setDeadlineDone(i.id, i.done),
+  'deadlines.clear': () => deadlines.clearDeadlines(),
+  'deadlines.addTask': (i: { text: string }) => deadlines.addTask(i.text),
+  'deadlines.setTaskDone': (i: { id: string; done: boolean }) => deadlines.setTaskDone(i.id, i.done),
+  'deadlines.removeTask': (i: { id: string }) => deadlines.removeTask(i.id),
+  'deadlines.clearDoneTasks': () => deadlines.clearDoneTasks(),
   'stats.home': () => repo.homeStats(),
   'stats.addTime': (i: { seconds: number }) => repo.addStudyTime(Math.max(0, Math.min(600, i.seconds))),
   'courses.figure': (i: { fileId: string; page: number }) => phone.figureUrl(i.fileId, i.page),

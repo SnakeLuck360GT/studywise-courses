@@ -7,6 +7,7 @@ import { Check, Plus, Upload, X } from 'lucide-react'
 import { daysUntil, whenText, type Deadline, type StudyTask } from '@shared/deadlines'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
+import { IS_MOBILE } from '../lib/platform'
 import { Button, cx } from './ui'
 
 const todayIso = () => {
@@ -35,10 +36,10 @@ function DeadlineRow({ d, today, onDone }: { d: Deadline; today: string; onDone:
         <span className="min-w-0 truncate text-[0.88rem] font-medium">{d.title}</span>
         {d.module && <span className="shrink-0 text-[0.72rem] text-muted tabular">{d.module}</span>}
       </span>
-      <span className="shrink-0 text-[0.75rem] text-muted tabular group-hover:hidden">{dayText(d.due)}</span>
+      <span className={cx('shrink-0 text-[0.75rem] text-muted tabular', !IS_MOBILE && 'group-hover:hidden')}>{dayText(d.due)}</span>
       <button
         onClick={onDone}
-        className="hidden size-5 shrink-0 place-items-center rounded-full border border-line text-muted group-hover:grid hover:border-good hover:text-good focus:grid"
+        className={cx('shrink-0 place-items-center rounded-full border border-line text-muted hover:border-good hover:text-good', IS_MOBILE ? 'grid size-8' : 'hidden size-5 group-hover:grid focus:grid')}
         title="Done: tick it off"
         aria-label={`Tick off ${d.title}`}
       >
@@ -139,7 +140,7 @@ export function DeadlinesPanel() {
             <span className={cx('min-w-0 flex-1 truncate text-[0.88rem]', t.done && 'text-muted line-through')} title={t.text}>
               {t.text}
             </span>
-            <button onClick={() => run(() => api.deadlines.removeTask({ id: t.id }))} className="invisible grid size-5 place-items-center rounded text-muted group-hover:visible hover:text-ink" aria-label={`Remove ${t.text}`} title="Remove">
+            <button onClick={() => run(() => api.deadlines.removeTask({ id: t.id }))} className={cx('grid place-items-center rounded text-muted hover:text-ink', IS_MOBILE ? 'size-8' : 'invisible size-5 group-hover:visible')} aria-label={`Remove ${t.text}`} title="Remove">
               <X className="size-3.5" />
             </button>
           </li>
