@@ -16,6 +16,8 @@ import * as walk from '../main/services/walkthrough'
 import * as learn from '../main/services/learn'
 import * as phone from './phoneSync'
 import { idb } from './idb'
+import * as code from './codeRun'
+import type { CodeAddonId, RunRequest } from '@shared/codeAddons'
 import { isOffline, OfflineError } from '../main/offline'
 import type { LearnAnswer, LearnQuestion } from '@shared/questions'
 import type { WeekTrack } from '@shared/course'
@@ -131,8 +133,14 @@ const local: Record<string, Fn> = {
   'courses.saveCourseTestDraft': (i: { courseId: string; draft: Parameters<typeof course.saveCourseTestDraft>[1] }) => course.saveCourseTestDraft(i.courseId, i.draft),
   'courses.courseTestScore': (i: { courseId: string; score: number; total: number }) => course.saveCourseTestScore(i.courseId, i.score, i.total),
   'courses.deleteCourseTest': (i: { courseId: string }) => course.deleteCourseTest(i.courseId),
-  'courses.walkProgress': (i: { weekId: string; progress: { step: number; done: number[] } }) => walk.saveWalkProgress(i.weekId, i.progress),
-  'courses.deleteWalkthrough': (i: { weekId: string }) => walk.deleteWalkthrough(i.weekId),
+  'courses.walkProgress': (i: { weekId: string; topicId?: string; progress: { step: number; done: number[] } }) => walk.saveWalkProgress(i.weekId, i.progress, i.topicId),
+  'courses.deleteWalkthrough': (i: { weekId: string; topicId?: string }) => walk.deleteWalkthrough(i.weekId, i.topicId),
+  // Code add-ons are the phone's own.
+  'code.addons': () => code.addonStates(),
+  'code.wanted': () => code.addonsWanted(),
+  'code.install': (i: { addon: CodeAddonId }) => code.installAddon(i.addon, (fraction) => emit({ type: 'code:install', addon: i.addon, fraction })),
+  'code.remove': (i: { addon: CodeAddonId }) => code.removeAddon(i.addon),
+  'code.run': (i: RunRequest) => code.runCode(i),
   'stats.home': () => repo.homeStats(),
   'stats.addTime': (i: { seconds: number }) => repo.addStudyTime(Math.max(0, Math.min(600, i.seconds))),
   'courses.figure': (i: { fileId: string; page: number }) => phone.figureUrl(i.fileId, i.page),

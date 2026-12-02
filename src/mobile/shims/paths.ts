@@ -5,6 +5,7 @@ export const paths = {
   attachments: '/studywise/attachments',
   courses: '/studywise/courses',
   cache: '/studywise/cache',
+  codeAddons: '/studywise/code-addons',
   logs: '/studywise/logs',
   backups: '/studywise/backups',
   lastVersion: '/studywise/last-version',

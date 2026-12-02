@@ -3,6 +3,7 @@ import { api, errorText } from './api'
 import { chooseDialog, confirmDialog, confirmOrElse } from './dialogs'
 import { offerPlan } from './courseFlows'
 import { toast, useStore } from './store'
+import { offerForLibrary } from '../components/CodeAddons'
 
 /**
  * Add a week someone shared (a .studyweek file): say what's in it, ask where it
@@ -57,6 +58,7 @@ export async function importSharedWeek(
     toast(`Added ${p.week}: ${r.topics} topic${r.topics === 1 ? '' : 's'} and ${r.cards} card${r.cards === 1 ? '' : 's'}.${opts.afterAdd?.(r.fellBack) ?? ''}`, 'good')
     useStore.getState().bump()
     useStore.getState().go({ name: 'course', id: r.courseId })
+    void offerForLibrary()
     return true
   } catch (e) {
     toast(errorText(e), 'bad')

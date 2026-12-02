@@ -444,6 +444,37 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       return { text: JSON.stringify(out), structured: out }
     }
     case 'course_walkthrough': {
+      // Asked for SQL: one step, with an example database.
+      if (/\bSQL\b/.test(v('instructions'))) {
+        const out = {
+          language: 'SQL',
+          title: 'Basic queries',
+          intro: 'By the end you can pick rows out of a table.',
+          databases: [
+            {
+              name: 'shop',
+              about: 'A shop’s staff and what they’re paid.',
+              setup: 'CREATE TABLE staff (id INT PRIMARY KEY, name VARCHAR(30), pay INT);',
+              variants: ["INSERT INTO staff VALUES (1, 'Ana', 30), (2, 'Bo', 20), (3, 'Cy', NULL);", "INSERT INTO staff VALUES (1, 'Dee', 19), (2, 'Eli', 20), (3, 'Flo', 21);"]
+            },
+            { name: 'cinema', about: 'Films and how long they are.', setup: 'CREATE TABLE films (title VARCHAR(30), mins INT);', variants: ["INSERT INTO films VALUES ('Up', 96);", "INSERT INTO films VALUES ('Jaws', 124);"] }
+          ],
+          steps: [
+            {
+              title: 'WHERE',
+              topic: '',
+              explain: '**WHERE** keeps only the rows you want.',
+              db: 'cinema',
+              code: 'SELECT title FROM films WHERE mins > 60;',
+              output: '',
+              exercises: [
+                { kind: 'write', db: 'shop', task: 'Get the names of staff paid 20 or more.', starter: '', solution: 'SELECT name FROM staff WHERE pay >= 20;', must: [{ any: ['WHERE'], why: 'uses WHERE' }, { any: ['>=20'], why: 'compares pay' }], must_not: [], hint: 'Include 20.' }
+              ]
+            }
+          ]
+        }
+        return { text: JSON.stringify(out), structured: out }
+      }
       // Two steps in C++, with all four kinds of exercise between them, and from-scratch drills on each.
       const lang = /^Work it out/.test(v('language')) || !v('language') ? 'C++' : v('language')
       const topic = v('topics').match(/^-\s*([^:\n]+)/m)?.[1]?.trim() ?? ''

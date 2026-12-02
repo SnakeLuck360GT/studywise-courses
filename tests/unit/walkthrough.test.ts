@@ -190,6 +190,48 @@ describe('coding walkthroughs (mock AI)', () => {
     expect(svc.getCourse(course.id).weeks[0].walkthrough).toBeNull()
   })
 
+  it('writes one topic’s own walkthrough, separate from the week’s', async () => {
+    const course = svc.createCourse({ name: 'Programming topics', level: 'first-year' })
+    const w = svc.addWeek(course.id)
+    await svc.addFiles(w.id, [resolve('tests/fixtures/photoelectric-lecture.pdf')])
+    await svc.planWeek(w.id, ctx())
+    const week = () => svc.getCourse(course.id).weeks[0]
+    const [a, b] = week().topics
+    const hash = share.weekContentHash(w.id)
+    const meta: Record<string, unknown>[] = []
+    // A topic that isn't written yet can have one too, from its slides.
+    expect((await walk.writeWalkthrough(w.id, { ...ctx(), meta: (m: Record<string, unknown>) => void meta.push(m) }, '', a.id)).steps).toBe(2)
+    expect(meta[0]).toMatchObject({ weekId: w.id, topicId: a.id })
+    expect(week().topics[0].walkthrough!.steps).toHaveLength(2)
+    expect(week().walkthrough).toBeNull()
+    expect(week().topics[1].walkthrough).toBeNull()
+    // Only a new walkthrough counts as a change to publish, not your progress in it.
+    const after = share.weekContentHash(w.id)
+    expect(after).not.toBe(hash)
+    walk.saveWalkProgress(w.id, { step: 1, done: [0, 9] }, a.id)
+    expect(week().topics[0].walkthrough!.progress).toEqual({ step: 1, done: [0] })
+    expect(share.weekContentHash(w.id)).toBe(after)
+    expect(() => walk.saveWalkProgress(w.id, { step: 0, done: [] }, b.id)).toThrow(/This topic has no/)
+    expect(() => walk.saveWalkProgress(w.id, { step: 0, done: [] })).toThrow(/This week has no/)
+    expect((await walk.reviewCode(w.id, 1, 2, 'total += 5;', a.id)).feedback).toBeTruthy()
+    // Both at once, each with its own progress; writing the topic's notes leaves it alone.
+    await walk.writeWalkthrough(w.id, ctx())
+    expect(week().walkthrough!.progress).toEqual({ step: 0, done: [] })
+    expect(week().topics[0].walkthrough!.progress).toEqual({ step: 1, done: [0] })
+    await svc.writeTopic(a.id, ctx())
+    expect(week().topics[0]).toMatchObject({ status: 'ready', walkthrough: { progress: { step: 1 } } })
+    // Shared without your progress.
+    const file = join(dir, 'topic-walk.studyweek')
+    await share.exportWeek(w.id, file)
+    const r = await share.importWeek(file, { courseId: course.id })
+    const copy = svc.getCourse(course.id).weeks.find((x) => x.id === r.weekId)!
+    expect(copy.topics[0].walkthrough!.progress).toEqual({ step: 0, done: [] })
+    expect(copy.topics[1].walkthrough).toBeNull()
+    walk.deleteWalkthrough(w.id, a.id)
+    expect(week().topics[0].walkthrough).toBeNull()
+    expect(week().walkthrough).not.toBeNull()
+  })
+
   it('sends the language, the step count and the week’s material', () => {
     const p = ai.renderPrompt({ task: 'course_walkthrough', vars: { module: 'Programming', week: 'Week 3', language: 'Java', steps: 'about 6', topics: '- Loops', files: 'w3.pdf', source_text: 'SLIDES' } })
     expect(p.prompt).toContain('Language: Java')

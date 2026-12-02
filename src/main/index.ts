@@ -24,6 +24,7 @@ import { activeProvider } from './ai/models'
 import { isMock } from './ai'
 import { startUpdateChecks, buildId } from './updater'
 import * as repo from './db/repo'
+import { RUN_SCHEME, closeCodeBox } from './codeRun'
 import { SUPPORTED_SOURCE_EXT } from './files'
 
 // Files the app accepts from Open With / the command line: sources plus Anki packages.
@@ -46,7 +47,11 @@ function setupLogging(): void {
   }
 }
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'studywise-file', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'studywise-file', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  // Only served inside the locked box code runs in (see codeRun.ts).
+  { scheme: RUN_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }
+])
 
 let mainWindow: BrowserWindow | null = null
 const IS_MAC = process.platform === 'darwin'
@@ -148,6 +153,8 @@ function createWindow(): void {
   mainWindow.on('closed', () => {
     mainWindow = null
     rendererReady = false
+    // The hidden box code runs in mustn't keep the app open.
+    closeCodeBox()
   })
 
   // No navigation away from the app and no popups; https links open in the browser.

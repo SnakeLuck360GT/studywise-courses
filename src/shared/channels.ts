@@ -1,5 +1,10 @@
 // Generated from src/main/ipc.ts handler names (a unit test checks they match).
 export const CHANNELS = [
+  'code.addons',
+  'code.wanted',
+  'code.install',
+  'code.remove',
+  'code.run',
   'updates.status',
   'updates.check',
   'updates.apply',
