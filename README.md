@@ -74,7 +74,7 @@ The marketplace runs on [studywise-server](https://github.com/SnakeLuck360GT/stu
 
 The phone app has your courses, decks, flashcards and notes, and works offline. It syncs with the computer over Wi‑Fi, and anything that needs AI runs on the computer.
 
-1. Build it with `npm run android:apk` (needs Android Studio, or the Android SDK and JDK 21) and install `release/Studywise-android.apk`.
+1. Download `Studywise-android.apk` from [Releases](https://github.com/SnakeLuck360GT/studywise-courses/releases/latest) and open it on the phone. After that, it tells you when there’s a new version and installs it for you. (To build it yourself: `npm run android:apk`, which needs the Android SDK and JDK 21.)
 2. On the computer: Settings → Devices → turn on syncing → **Pair a device**.
 3. On the phone: Settings → Sync, and type the address and code the computer shows.
 
