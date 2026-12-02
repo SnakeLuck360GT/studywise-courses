@@ -643,3 +643,16 @@ describe('downloading a course from a marketplace (fake server)', () => {
     }
   })
 })
+
+describe('weeks nobody has published', () => {
+  it('leaves out reading week and weeks with no content, and copies of the same week count once', async () => {
+    const { weeksNotPublished, weekRanges } = await import('../../src/shared/market')
+    const w = (...ls: string[]) => ls.map((label) => ({ label }))
+    expect(weeksNotPublished(w('Week 1', 'W2: Trees', 'Week 2', 'Revision'), [12])).toEqual([3, 4, 5, 7, 8, 9, 10, 11])
+    expect(weeksNotPublished([])).toHaveLength(11)
+    expect(weeksNotPublished(w(...Array.from({ length: 12 }, (_, i) => `Week ${i + 1}`)))).toEqual([])
+    expect(weekRanges([3, 4, 5, 7, 9, 10])).toBe('3–5, 7, 9, 10')
+    expect(weekRanges([12])).toBe('12')
+    expect(weekRanges([])).toBe('')
+  })
+})
