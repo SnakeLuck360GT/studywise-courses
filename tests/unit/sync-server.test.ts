@@ -96,6 +96,9 @@ describe('desktop sync server', () => {
     ])
     expect((await anon.rpc('app.backup', {})).ok).toBe(false)
 
+    // Only paired phones can ask about updates.
+    await expect(new SyncClient(anon.base, http).androidUpdate()).rejects.toThrow(/isn’t paired/)
+
     // A file picked on the phone: sent over, then used by its path here. No other path works.
     const sent = await anon.upload('Week 1.md', new TextEncoder().encode('# Hi'))
     expect(readFileSync(sent, 'utf8')).toBe('# Hi')
