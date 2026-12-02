@@ -130,6 +130,21 @@ export class SyncClient {
     })
     return res.status === 200
   }
+
+  /** Send a file picked on the phone; returns the path to use it by on the computer. */
+  async upload(name: string, data: Uint8Array): Promise<string> {
+    const res = await this.http({
+      method: 'PUT',
+      url: `${this.base}/upload?name=${encodeURIComponent(name)}`,
+      headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
+      body: JSON.stringify({ data: toBase64(data) }),
+      timeoutMs: 10 * 60_000
+    })
+    if (res.status === 404) throw new SyncError('Update Studywise on your computer to send it files from the phone.', 404)
+    const r = (await res.json().catch(() => ({}))) as { path?: string; error?: string }
+    if (!r.path) throw new SyncError(r.error ?? `The computer answered ${res.status}`, res.status)
+    return r.path
+  }
 }
 
 function toBase64(b: Uint8Array): string {

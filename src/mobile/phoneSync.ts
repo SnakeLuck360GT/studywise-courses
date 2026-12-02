@@ -2,7 +2,7 @@
 // the computer's events (streamed AI text, job progress), forwarding requests
 // that need the computer, and keeping a copy of images for offline use.
 
-import type { PhoneSyncStatus } from '@shared/mobile'
+import { PHONE_FILE_EXT, PHONE_FILE_MAX, type PhoneFileKind, type PhoneSyncStatus } from '@shared/mobile'
 import * as repo from '../main/db/repo'
 import { getDb } from '../main/db'
 import { onWrite, saveNow } from './db'
@@ -10,6 +10,7 @@ import { SyncClient, SyncError, baseUrl } from '../main/sync/client'
 import { CLOUD_PEER, deviceId, ensureBackfill, getPeer, removePeer, syncWith, syncWithCloud, type SqlDb } from '../main/sync/engine'
 import { http } from './http'
 import { idb } from './idb'
+import { choosePhoneFiles } from './pickFiles'
 
 interface Desktop {
   address: string
@@ -229,6 +230,18 @@ export async function remote<T>(channel: string, input: unknown): Promise<T> {
   // …and bring back whatever it changed.
   await syncNow()
   return r.data as T
+}
+
+/** Files picked on the phone, sent to the computer: their paths there, to use like ones picked on it. */
+export async function pickForComputer(kind: PhoneFileKind, multiple = true): Promise<string[]> {
+  const c = makeClient()
+  if (!c) throw new Error('Adding files needs your computer. Pair with it in Settings → Sync.')
+  const files = await choosePhoneFiles([...PHONE_FILE_EXT[kind]], multiple)
+  const big = files.find((f) => f.data.length > PHONE_FILE_MAX)
+  if (big) throw new Error(`${big.name} is too big to send from the phone (45 MB at most). Add it on your computer.`)
+  const out: string[] = []
+  for (const f of files) out.push(await c.upload(f.name, f.data))
+  return out
 }
 
 export const isOnline = () => online && !!makeClient()

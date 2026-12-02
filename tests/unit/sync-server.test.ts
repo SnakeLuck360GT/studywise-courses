@@ -96,6 +96,13 @@ describe('desktop sync server', () => {
     ])
     expect((await anon.rpc('app.backup', {})).ok).toBe(false)
 
+    // A file picked on the phone: sent over, then used by its path here. No other path works.
+    const sent = await anon.upload('Week 1.md', new TextEncoder().encode('# Hi'))
+    expect(readFileSync(sent, 'utf8')).toBe('# Hi')
+    expect((await anon.rpc('explain.run', { streamId: 's2', files: [sent] })).ok).toBe(true)
+    expect(await anon.rpc('explain.run', { streamId: 's2', files: [join(dir, 't.db')] })).toEqual({ ok: false, error: expect.stringMatching(/Pick it again/) })
+    await expect(new SyncClient(anon.base, http).upload('Week 1.md', new Uint8Array([1]))).rejects.toThrow(/isn’t paired/)
+
     // Attachments both ways, and nothing outside them.
     const { paths } = await import('../../src/main/paths')
     writeFileSync(join(paths.attachments, 'a.png'), 'PNGDATA')

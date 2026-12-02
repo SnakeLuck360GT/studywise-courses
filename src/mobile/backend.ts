@@ -52,7 +52,7 @@ const local: Record<string, Fn> = {
     return true
   },
   'app.saveAttachment': (i: { name: string; data: Uint8Array }) => phone.saveAttachment(i.name, i.data),
-  'app.pickFiles': () => [],
+  'app.pickFiles': (i: { kind: 'sources' | 'cards' | 'notes' | 'course' }) => phone.pickForComputer(i.kind),
   'app.showDataFolder': () => true,
   'updates.status': () => noUpdates,
   'updates.check': () => noUpdates,
@@ -169,6 +169,24 @@ const local: Record<string, Fn> = {
 
   'explain.saveToCard': (i: { cardId: string; text: string }) => repo.updateCard(i.cardId, { explanation: i.text }),
 
+  // Pick the file here, then the computer brings it in.
+  'io.importCards': async (i: { deckId: string; files?: string[] }) => {
+    const files = i.files?.length ? i.files : await phone.pickForComputer('cards')
+    return files.length ? phone.remote('io.importCards', { ...i, files }) : 0
+  },
+  'io.importDeck': async (i?: { files?: string[] }) => {
+    const files = i?.files?.length ? i.files : await phone.pickForComputer('cards')
+    return files.length ? phone.remote('io.importDeck', { files }) : []
+  },
+  'io.importNotes': async (i?: { files?: string[]; folderId?: string | null }) => {
+    const files = i?.files?.length ? i.files : await phone.pickForComputer('notes')
+    return files.length ? phone.remote('io.importNotes', { ...i, files }) : []
+  },
+  'courses.previewWeek': async (i?: { file?: string }) => {
+    const file = i?.file ?? (await phone.pickForComputer('week', false))[0]
+    return file ? phone.remote('courses.previewWeek', { file }) : null
+  },
+
   // The phone isn't a sync server.
   'sync.status': () => {
     throw new Error('Phone sync is in Settings → Sync on the phone.')
@@ -177,7 +195,9 @@ const local: Record<string, Fn> = {
 
 /** Errors that say plainly what's going on when the computer is needed. */
 const NEEDS: Record<string, string> = {
-  'io.': 'Importing and exporting files is done in Studywise on your computer.',
+  'io.export': 'Exporting files is done in Studywise on your computer.',
+  'io.importLibrary': 'Bring in a whole library on your computer.',
+  'courses.exportWeek': 'Share a week from Studywise on your computer.',
   'app.backup': 'Back up from Studywise on your computer.',
   'app.restore': 'Restore from Studywise on your computer.'
 }
