@@ -16,6 +16,6 @@ Mac: download `Studywise-Courses.dmg`, open it and drag Studywise Courses into A
 
 Windows: if you have 1.8.3 or later, Studywise offers this update by itself. Otherwise, download `Studywise-Courses-Setup.exe` and run it. If Windows warns you, click More info, then Run anyway.
 
-Android: `Studywise-android.apk` here is still 1.20.0, so the new features aren't on Android yet. If you have 1.19.0 or earlier, sync first, uninstall Studywise, then install it.
+Android: if you have 1.20.0, Studywise offers this update by itself. It uses the same signing key, so you don't need to reinstall. Otherwise, download `Studywise-android.apk` and open it. If you have 1.19.0 or earlier, sync first, uninstall Studywise, then install this one.
 
 Your courses, decks and progress stay. The app isn't signed.
