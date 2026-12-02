@@ -103,7 +103,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   // Adding new notes to the week (Claude works what's new into its topics).
   const notesJob = runningJob(jobs, 'course_update', 'weekId', w.id)
   const [addingNotes, setAddingNotes] = useState(false)
-  const canAddNotes = !IS_MOBILE && w.topics.length > 0 && !planning && !notesJob
+  const canAddNotes = w.topics.length > 0 && !planning && !notesJob
   // Sections added later that you haven't reviewed yet, across the week.
   const newSections = w.topics.reduce((n, t) => n + unreviewedSections(t).length, 0)
   const unwritten = w.topics.filter((t) => t.status === 'planned' || t.status === 'error')
@@ -121,11 +121,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   const testJob = runningJob(jobs, 'course_week_test', 'weekId', w.id)
   // Going up to the marketplace (published automatically once it's written, or by hand).
   const publishJob = jobs.find((j) => j.status === 'running' && j.meta?.publishing && j.meta?.weekId === w.id)
-  const canWriteTest = !IS_MOBILE && !planning && !testJob && (w.files.length > 0 || written.length > 0)
+  const canWriteTest = !planning && !testJob && (w.files.length > 0 || written.length > 0)
   // A coding walkthrough (explain, show, then you try): written alongside the notes, from the write options. The language comes from the slides.
   const coding = looksLikeCoding(c)
   const walkJob = runningJob(jobs, 'course_walkthrough', 'weekId', w.id)
-  const canWriteWalk = !IS_MOBILE && !planning && !walkJob && (w.files.length > 0 || written.length > 0)
+  const canWriteWalk = !planning && !walkJob && (w.files.length > 0 || written.length > 0)
   const [walkAsk, setWalkAsk] = useState(false)
   // Reading week (usually week 6): no lectures, so nothing to plan or look for unless it gets files.
   const reading = isReadingWeek(w.label)
@@ -181,9 +181,14 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
     if (await offerPlan(w)) reload()
   }
   const addFiles = async () => {
-    const files = await api.app.pickFiles({ kind: 'course' })
-    if (!files.length) return
-    const n = (await api.courses.addFiles({ weekId: w.id, files })).length - w.files.length
+    let n: number
+    try {
+      const files = await api.app.pickFiles({ kind: 'course' })
+      if (!files.length) return
+      n = (await api.courses.addFiles({ weekId: w.id, files })).length - w.files.length
+    } catch (e) {
+      return toast(errorText(e), 'bad')
+    }
     reload()
     if (n <= 0) return toast('None of those files can be added to a week.', 'bad')
     // Adding files doesn't plan by itself: ask.
@@ -270,7 +275,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                       {w.topics.length ? 'Plan again' : 'Plan topics'}
                     </MenuItem>
                   )}
-                  <MenuSub desktopOnly label="Add to this week" icon={<Upload className="size-4" />}>
+                  <MenuSub label="Add to this week" icon={<Upload className="size-4" />}>
                     <MenuItem icon={<Upload className="size-4" />} onClick={() => (close(), void addFiles())}>
                       Add files
                     </MenuItem>
@@ -284,7 +289,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                     </MenuItem>
                   </MenuSub>
                   {(canWriteWalk || canWriteTest) && (
-                    <MenuSub desktopOnly label="Write for this week" icon={<Sparkles className="size-4" />}>
+                    <MenuSub label="Write for this week" icon={<Sparkles className="size-4" />}>
                       {canWriteWalk && (
                         <MenuItem icon={<CodeXml className="size-4" />} onClick={() => (close(), setWalkAsk(true))}>
                           {w.walkthrough ? 'Coding walkthrough again…' : 'Coding walkthrough…'}
@@ -313,7 +318,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                     </MenuItem>
                   </MenuSub>
                   <MenuSub label="Share & marketplace" icon={<Share2 className="size-4" />}>
-                    <MenuItem icon={<Share2 className="size-4" />} onClick={() => (close(), void shareWeek(w.id))}>
+                    <MenuItem desktopOnly icon={<Share2 className="size-4" />} onClick={() => (close(), void shareWeek(w.id))}>
                       Share this week…
                     </MenuItem>
                     {blank && (
@@ -322,12 +327,12 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                       </MenuItem>
                     )}
                     {w.topics.some((t) => t.status === 'ready') && !w.private && !c.private && (
-                      <MenuItem desktopOnly icon={<Store className="size-4" />} onClick={() => (close(), void publishToMarket(w))}>
+                      <MenuItem icon={<Store className="size-4" />} onClick={() => (close(), void publishToMarket(w))}>
                         Publish to marketplace…
                       </MenuItem>
                     )}
                     {!c.private && (
-                      <MenuItem desktopOnly icon={w.private ? <Globe className="size-4" /> : <Lock className="size-4" />} onClick={() => (close(), void setWeekVisibility(w, !w.private).then((ok) => ok && reload()))}>
+                      <MenuItem icon={w.private ? <Globe className="size-4" /> : <Lock className="size-4" />} onClick={() => (close(), void setWeekVisibility(w, !w.private).then((ok) => ok && reload()))}>
                         {w.private ? 'Make week public' : 'Make week private…'}
                       </MenuItem>
                     )}
@@ -379,7 +384,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
             </Pill>
           </button>
         )}
-        {(w.private || c.private) && !IS_MOBILE && (
+        {(w.private || c.private) && (
           <span className="ml-2 align-middle">
             <PrivatePill title={c.private ? `Private: ${c.name} is private, so this week never goes on the marketplace. Make the course public from its ⋯ menu.` : 'Private: this week never goes on the marketplace. Make it public from the ⋯ menu.'} />
           </span>
@@ -596,12 +601,10 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 <div className="min-w-0 flex-1 text-[0.9rem] text-muted">
                   A walkthrough of this week’s code, in the language the slides use, like a W3Schools tutorial: each step explains and shows some code, then you write, fill in, fix or predict code yourself, or write small pieces from scratch, and it’s checked. One AI call.
                 </div>
-                {canWriteWalk ? (
+                {canWriteWalk && (
                   <Button size="sm" variant="soft" onClick={() => setWalkAsk(true)}>
                     Coding walkthrough…
                   </Button>
-                ) : (
-                  IS_MOBILE && <span className="text-[0.85rem] text-muted">Write it on the computer.</span>
                 )}
               </div>
             )}
@@ -612,7 +615,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
         <section>
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="text-[1.1rem] font-semibold tracking-tight">Files</h2>
-            {!planning && !IS_MOBILE && (
+            {!planning && (
               <span className="flex items-center gap-2">
                 <span className="hidden text-[0.82rem] text-muted sm:inline">or drop files (or a shared week) on this page</span>
                 <Button size="sm" variant="ghost" onClick={addFiles}>
@@ -627,13 +630,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 <FileRow key={f.id} f={f} canRemove={!planning} reload={reload} />
               ))}
             </ul>
-          ) : IS_MOBILE ? (
-            <p className="rounded-xl border border-dashed border-line px-5 py-6 text-center text-[0.92rem] text-muted">Add this week’s slides and transcripts in Studywise on your computer.</p>
           ) : (
             <button onClick={addFiles} className="flex w-full flex-col items-center gap-1 rounded-xl border-2 border-dashed border-line px-5 py-6 text-center transition-colors hover:border-accent">
               <Upload className="size-5 text-muted" />
               <span className="font-semibold">{reading ? 'Add readings (optional)' : `Add ${w.label}’s files`}</span>
-              <span className="text-[0.88rem] text-muted">Slides, lecture transcripts, readings or pictures, or a week a friend shared. Click, or drop them anywhere on this page.</span>
+              <span className="text-[0.88rem] text-muted">Slides, lecture transcripts, readings or pictures{IS_MOBILE ? '. They go to your computer.' : ', or a week a friend shared. Click, or drop them anywhere on this page.'}</span>
             </button>
           )}
         </section>
@@ -711,6 +712,10 @@ const fileIcon = (name: string) => {
 function FileRow({ f, canRemove, reload }: { f: CourseFile; canRemove: boolean; reload: () => void }) {
   const Icon = fileIcon(f.name)
   const open = (reveal: boolean) => api.courses.openFile({ fileId: f.id, reveal }).catch((e) => toast(errorText(e), 'bad'))
+  const remove = async () => {
+    if (!(await confirmDialog(`Remove ${f.name}?`, 'Topics already written from it stay as they are.', { confirmText: 'Remove' }))) return
+    await api.courses.removeFile({ fileId: f.id }).then(reload, (e) => toast(errorText(e), 'bad'))
+  }
   // The files themselves stay on the computer.
   if (IS_MOBILE)
     return (
@@ -718,6 +723,11 @@ function FileRow({ f, canRemove, reload }: { f: CourseFile; canRemove: boolean; 
         <Icon className="size-4 shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">{f.name}</span>
         {f.pages ? <span className="shrink-0 text-[0.85rem] text-muted">{f.pages} pages</span> : null}
+        {canRemove && (
+          <Button size="icon" variant="ghost" aria-label={`Remove ${f.name}`} onClick={() => void remove()}>
+            <X className="size-4" />
+          </Button>
+        )}
       </li>
     )
   return (
@@ -736,9 +746,7 @@ function FileRow({ f, canRemove, reload }: { f: CourseFile; canRemove: boolean; 
           variant="ghost"
           aria-label={`Remove ${f.name}`}
           title="Remove from the course"
-          onClick={async () => {
-            if (await confirmDialog(`Remove ${f.name}?`, 'Topics already written from it stay as they are.', { confirmText: 'Remove' })) await api.courses.removeFile({ fileId: f.id }).then(reload)
-          }}
+          onClick={() => void remove()}
         >
           <X className="size-4" />
         </Button>

@@ -8,6 +8,7 @@ import { askText, chooseDialog, confirmDialog } from '../lib/dialogs'
 import { canMergeNow } from '../lib/courseFlows'
 import { toast, useStore } from '../lib/store'
 import { Shell, PageTitle } from '../components/Shell'
+import { IS_MOBILE } from '../lib/platform'
 import { MarketSetup } from '../components/MarketSetup'
 import { DonateBanner, FinishButton, MissingWeeksTab, RequestsView, WeekStrip } from '../components/MarketRequests'
 import { Button, Card, Empty, Input, Menu, MenuItem, Pill, Segmented, Spinner, cx } from '../components/ui'
@@ -40,7 +41,14 @@ export function Market({ courseId }: { courseId?: string }) {
       <Shell>
         <PageTitle eyebrow={<BackToCourses />} title="Marketplace">Courses other people have made in Studywise. Add a week to your own course without generating anything.</PageTitle>
         <div className="max-w-2xl">
-          <MarketSetup onConnected={check} />
+          {IS_MOBILE ? (
+            <div className="flex flex-col items-start gap-3">
+              <p className="text-muted">The phone reaches the marketplace through your computer. Open Studywise there, connect it in Settings → Devices &amp; marketplace, and check your phone is paired.</p>
+              <Button onClick={check}>Try again</Button>
+            </div>
+          ) : (
+            <MarketSetup onConnected={check} />
+          )}
         </div>
       </Shell>
     )
@@ -106,7 +114,7 @@ function MarketList() {
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="relative min-w-[16rem] flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
-              <Input autoFocus className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search courses, modules, topics or people" />
+              <Input autoFocus={!IS_MOBILE} className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search courses, modules, topics or people" />
             </div>
             <Segmented
               value={sort}

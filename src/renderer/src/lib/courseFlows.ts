@@ -6,7 +6,6 @@ import { toast, useStore } from './store'
 import { askAboutMatches } from '../components/MarketMatches'
 import { useMarketWeekHere } from './market'
 import { estimateText, guessNote, topicSections, usageRate } from './usageEstimate'
-import { IS_MOBILE } from './platform'
 
 const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`
 
@@ -97,8 +96,7 @@ export const looksLikeCoding = (c: Pick<CourseFull, 'focus' | 'code_lang'> & { w
  * one more option alongside the levels; `coding` ticks it to start with.
  */
 export async function writeTopics(topics: Topic[], opts: { title?: string; levels?: NoteLevel[]; weeks?: WalkWeek[]; coding?: boolean } = {}): Promise<boolean> {
-  // Walkthroughs are written on the computer.
-  const weeks = IS_MOBILE ? [] : (opts.weeks ?? [])
+  const weeks = opts.weeks ?? []
   if (!topics.length && !weeks.length) return false
   const one = topics.length === 1 ? topics[0] : null
   const name = one ? (one.content?.title ?? one.plan.title) : topics.length ? `${topics.length} topics` : weeks.length === 1 ? weeks[0].label : `${weeks.length} weeks`
