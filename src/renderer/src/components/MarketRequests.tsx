@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarCheck, Check, FileText, HandHeart, Paperclip, Plus, Sparkles, ThumbsUp, Trash2, X } from 'lucide-react'
-import { MAKE_NUDGE_SETTING, READING_WEEK, TEACHING_WEEKS, WEEKS_PER_MODULE, requestTitle, usageText, weekNumber, type MarketTask, type MarketWeek, type MissingInfo, type MissingWeek, type SlidesWanted, type UsageRate, type WeekRequest } from '@shared/market'
+import { MAKE_NUDGE_SETTING, READING_WEEK, WEEKS_PER_MODULE, requestTitle, usageText, weekNumber, weeksNotPublished, type MarketTask, type MarketWeek, type MissingInfo, type MissingWeek, type SlidesWanted, type UsageRate, type WeekRequest } from '@shared/market'
 import { api, errorText } from '../lib/api'
 import { addMarketWeek, downloadMarketCourse } from '../lib/market'
 import { chooseDialog, confirmDialog } from '../lib/dialogs'
@@ -588,7 +588,7 @@ export function WeekStrip({ course, weeks, onChange }: { course: { id: string; n
   useEffect(load, [course.id, version])
   const have = new Set(weeks.map((w) => weekNumber(w.label)).filter((n): n is number => n !== null))
   const asked = new Map(requests.filter((r) => r.kind === 'week' && r.status === 'open' && r.number !== null).map((r) => [r.number!, r]))
-  const missing = TEACHING_WEEKS.filter((n) => !have.has(n) && !none.includes(n))
+  const missing = weeksNotPublished(weeks, none)
   const toggle = async (r: WeekRequest) => {
     try {
       await api.market.vote({ id: r.id, on: !r.voted })
