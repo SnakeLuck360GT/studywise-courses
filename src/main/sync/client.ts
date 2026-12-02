@@ -131,6 +131,11 @@ export class SyncClient {
     return res.status === 200
   }
 
+  /** The newest Android version, as the computer knows it (an older Studywise there doesn't: an error). */
+  async androidUpdate(): Promise<unknown> {
+    return (await this.call<{ release: unknown }>('GET', '/android-update', undefined, 12_000)).release
+  }
+
   /** Send a file picked on the phone; returns the path to use it by on the computer. */
   async upload(name: string, data: Uint8Array): Promise<string> {
     const res = await this.http({

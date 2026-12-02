@@ -3,6 +3,7 @@
 // that need the computer, and keeping a copy of images for offline use.
 
 import { PHONE_FILE_EXT, PHONE_FILE_MAX, type PhoneFileKind, type PhoneSyncStatus } from '@shared/mobile'
+import { parseAndroidRelease, type AndroidRelease } from '@shared/androidUpdate'
 import * as repo from '../main/db/repo'
 import { getDb } from '../main/db'
 import { onWrite, saveNow } from './db'
@@ -230,6 +231,12 @@ export async function remote<T>(channel: string, input: unknown): Promise<T> {
   // …and bring back whatever it changed.
   await syncNow()
   return r.data as T
+}
+
+/** The newest Android version, from the paired computer; null when it can't say. */
+export async function androidUpdate(): Promise<AndroidRelease | null> {
+  const c = online ? makeClient() : null
+  return c ? parseAndroidRelease(await c.androidUpdate()) : null
 }
 
 /** Files picked on the phone, sent to the computer: their paths there, to use like ones picked on it. */

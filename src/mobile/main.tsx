@@ -3,7 +3,7 @@
 
 import './mobile.css'
 import { initMobileDb } from './db'
-import { installBackend } from './backend'
+import { installBackend, startUpdates } from './backend'
 import { startAutoSync } from './phoneSync'
 import { persistStorage } from './idb'
 import { setupNative } from './native'
@@ -15,6 +15,7 @@ async function boot() {
   installBackend()
   setupNative()
   startAutoSync()
+  startUpdates()
   // The app reads window.studywise when its modules load, so import it now.
   const [{ StrictMode, createElement }, { createRoot }, { App }] = await Promise.all([import('react'), import('react-dom/client'), import('../renderer/src/App')])
   createRoot(document.getElementById('root')!).render(createElement(StrictMode, null, createElement(App)))

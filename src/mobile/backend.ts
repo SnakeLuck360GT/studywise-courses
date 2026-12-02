@@ -5,7 +5,6 @@
 
 import { CHANNELS } from '@shared/channels'
 import type { AiStatus, ClaudeStatus } from '@shared/types'
-import type { UpdateStatus } from '@shared/update'
 import type { MobileApi } from '@shared/mobile'
 import { validateCards } from '@shared/ssText'
 import * as repo from '../main/db/repo'
@@ -16,6 +15,7 @@ import * as walk from '../main/services/walkthrough'
 import * as learn from '../main/services/learn'
 import * as deadlines from '../main/services/deadlines'
 import * as phone from './phoneSync'
+import * as updater from './updater'
 import { idb } from './idb'
 import { choosePhoneFiles } from './pickFiles'
 import { isOffline, OfflineError } from '../main/offline'
@@ -28,6 +28,7 @@ type In = Record<string, never>
 const listeners = new Set<(ev: unknown) => void>()
 export const emit = (ev: unknown) => listeners.forEach((l) => l(ev))
 phone.setEventSink(emit)
+export const startUpdates = () => updater.startUpdateChecks((status) => emit({ type: 'update', status }))
 
 const APP_VERSION = __APP_VERSION__
 /** Which phone app this is: Android, iPhone/iPad, or the page in a browser. */
@@ -37,7 +38,6 @@ const PLATFORM: MobileApi['platform'] = (() => {
   return cap.getPlatform() === 'ios' ? 'ios' : 'android'
 })()
 
-const noUpdates: UpdateStatus = { supported: false, kind: 'git', version: null, ready: false, downloadUrl: null, behind: 0, ahead: 0, dirty: false, branch: null, changes: [], state: 'idle', stage: null, error: null, checkedAt: null }
 const claudeHere: ClaudeStatus = { path: 'computer', version: null, loggedIn: true, authMethod: null, error: null, overridePath: null, mock: true }
 const aiHere: AiStatus = { provider: 'claude', ollama: { baseUrl: '', cloud: false, hasKey: false, keyFromEnv: false, ready: true, defaultModel: '', saved: [] } }
 
@@ -54,8 +54,9 @@ const local: Record<string, Fn> = {
   'app.saveAttachment': (i: { name: string; data: Uint8Array }) => phone.saveAttachment(i.name, i.data),
   'app.pickFiles': (i: { kind: 'sources' | 'cards' | 'notes' | 'course' }) => phone.pickForComputer(i.kind),
   'app.showDataFolder': () => true,
-  'updates.status': () => noUpdates,
-  'updates.check': () => noUpdates,
+  'updates.status': () => updater.updateStatus(),
+  'updates.check': () => updater.checkForUpdate(),
+  'updates.apply': () => updater.applyUpdate(),
 
   'settings.all': () => Object.fromEntries(Object.entries(repo.allSettings()).filter(([k]) => !k.startsWith('secret.') && !k.startsWith('phone.'))),
   'settings.set': (i: { key: string; value: unknown }) => {

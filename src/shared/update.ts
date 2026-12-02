@@ -3,6 +3,7 @@
  * pulls new commits ("git"). An installed build updates from GitHub releases
  * ("release"): on Windows it downloads and installs them; on a Mac (unsigned
  * builds can't replace themselves) it says there's a new version to download.
+ * The Android app ("release" too) downloads one when you ask and opens Android's installer.
  */
 export interface UpdateStatus {
   /** False for a folder that isn't a git checkout, or a build on another platform: no banner then. */
@@ -28,4 +29,11 @@ export interface UpdateStatus {
   stage: string | null
   error: string | null
   checkedAt: string | null
+  /** Only on Android. */
+  android?: {
+    /** Downloaded, but Android hasn't been told Studywise may install apps. */
+    needsPermission: boolean
+    /** The new version is signed with another key, so Android won't install it over this one. */
+    differentKey: boolean
+  }
 }

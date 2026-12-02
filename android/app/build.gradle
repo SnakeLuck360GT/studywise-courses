@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+// The version comes from package.json, so the phone app always has the same one
+// as the computer app. Android compares versionCode: 1.20.3 is 12003 (two digits
+// each for the middle and last numbers).
+def appVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../package.json')).version as String
+def appVersionParts = appVersion.tokenize('-')[0].tokenize('.')*.toInteger()
+assert appVersionParts.size() == 3 && appVersionParts[1] < 100 && appVersionParts[2] < 100 : "Can't make a versionCode from ${appVersion}"
+
+// The signing key everyone who builds releases shares (see docs/how-it-works.md).
+// Android only installs an update signed with the same key as the copy it replaces.
+def keyFile = rootProject.file('keystore.properties')
+def keyProps = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { keyProps.load(it) }
+
 android {
     namespace = "com.studywise.courses"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +20,8 @@ android {
         applicationId "com.studywise.courses"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionParts[0] * 10000 + appVersionParts[1] * 100 + appVersionParts[2]
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,9 +29,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (keyFile.exists()) {
+            shared {
+                storeFile rootProject.file(keyProps['storeFile'])
+                storePassword keyProps['storePassword']
+                keyAlias keyProps['keyAlias']
+                keyPassword keyProps['keyPassword']
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (keyFile.exists()) signingConfig signingConfigs.shared
+        }
         release {
             minifyEnabled false
+            if (keyFile.exists()) signingConfig signingConfigs.shared
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }

@@ -9,6 +9,7 @@
 //   GET  /events?since=n   long poll for app events (streamed AI text, job progress)
 //   GET  /file?u=…         an attachment or figure, by its studywise-file:// URL
 //   PUT  /file?u=…         an attachment pasted on the phone or the other computer
+//   GET  /android-update   the newest Android version → { release } (null: none)
 //   PUT  /upload?name=    a file picked on the phone → { path } to use it by (phoneFiles.ts)
 //   POST /have             { attachments, courseFiles } → the ones this computer is missing
 //   GET  /course-file?id=  a course file's bytes (for a linked computer)
@@ -28,6 +29,7 @@ import { paths } from '../paths'
 import { applyChanges, changesSince, deviceId, ensureBackfill, getPeer, listPeers, removePeer, savePeer, type SqlDb } from './engine'
 import { attachmentPath, courseFileOnDisk, localizeCoursePaths } from './files'
 import { refuseFiles, saveUpload } from './phoneFiles'
+import { latestAndroid } from './androidFeed'
 import * as cloud from './cloud'
 import type { SyncDevice, SyncStatus } from '@shared/types'
 
@@ -293,6 +295,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       })
       return send(res, 200, { attachments, courseFiles })
     }
+    if (route === 'GET /android-update') return send(res, 200, { release: await latestAndroid() })
     if (route === 'PUT /upload') {
       const { data } = JSON.parse((await readBody(req)).toString('utf8')) as { data?: string }
       return send(res, 200, { path: saveUpload(url.searchParams.get('name') ?? '', Buffer.from(String(data ?? ''), 'base64')) })
