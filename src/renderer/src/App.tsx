@@ -23,6 +23,7 @@ import { ExplainPanel } from './components/ExplainPanel'
 import { GenerateCardsModal, CardPreviewModal, jobDeck, jobToast } from './components/GenerateCards'
 import { GenerateNotesModal, followNoteJobs } from './components/GenerateNotes'
 import { Button, Spinner, cx, useModalCount } from './components/ui'
+import { CodeAddonDialog, offerForLibrary } from './components/CodeAddons'
 import { Home } from './pages/Home'
 import { useStudyTimer } from './lib/studyTime'
 import { Onboarding } from './components/Onboarding'
@@ -176,7 +177,8 @@ export function App() {
             const n = (j.result as { steps?: number } | null)?.steps
             const courseId = String(j.meta?.courseId ?? '')
             const weekId = String(j.meta?.weekId ?? '')
-            if (first) toast(`${j.title.replace(/^Walkthrough: /, '')}: coding walkthrough ready${n ? ` (${n} steps)` : ''}`, 'good', st.route.name === 'walkthrough' || !weekId ? undefined : { label: 'Open', run: () => st.go({ name: 'walkthrough', courseId, weekId }) })
+            const topicId = j.meta?.topicId ? String(j.meta.topicId) : undefined
+            if (first) toast(`${j.title.replace(/^Walkthrough: /, '')}: coding walkthrough ready${n ? ` (${n} steps)` : ''}`, 'good', st.route.name === 'walkthrough' || !weekId ? undefined : { label: 'Open', run: () => st.go({ name: 'walkthrough', courseId, weekId, ...(topicId ? { topicId } : {}) }) })
           }
           if (j.kind === 'course_week_test') {
             if (j.status !== 'done' || first) st.bump()
@@ -190,6 +192,7 @@ export function App() {
             if (first) {
               const r = j.result as { added: number; failed: string[] } | null
               if (r) toast(`Added ${r.added} week${r.added === 1 ? '' : 's'} from the marketplace${r.failed.length ? `; ${r.failed.length} didn’t download` : ''}`, r.failed.length ? 'info' : 'good')
+              if (r?.added) void offerForLibrary()
             }
           }
           // Merging marketplace copies: the course page shows the merged week once it's up.
@@ -452,6 +455,7 @@ export function App() {
       <CommandPalette />
       <ShortcutSheet />
       <DialogHost />
+      <CodeAddonDialog />
       <MarketMatchesHost />
       <DropChooser />
       <Toasts />
@@ -511,7 +515,7 @@ function Page({ route }: { route: Route }) {
     case 'coursetest':
       return <CourseTestPage key={route.courseId} courseId={route.courseId} />
     case 'walkthrough':
-      return <WalkthroughPage key={route.weekId} courseId={route.courseId} weekId={route.weekId} />
+      return <WalkthroughPage key={route.topicId ?? route.weekId} courseId={route.courseId} weekId={route.weekId} topicId={route.topicId} />
     case 'topic':
       return (
         <TopicPage

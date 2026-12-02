@@ -95,6 +95,8 @@ describe('desktop sync server', () => {
       { type: 'ai:delta', streamId: 's1', text: 'phone' }
     ])
     expect((await anon.rpc('app.backup', {})).ok).toBe(false)
+    // Code add-ons and running code are each device's own.
+    for (const ch of ['code.run', 'code.install', 'code.remove', 'code.addons', 'code.wanted']) expect(await anon.rpc(ch, { addon: 'sql', language: 'SQL', code: 'SELECT 1' })).toEqual({ ok: false, error: expect.stringMatching(/isn’t available/) })
 
     // Only paired phones can ask about updates.
     await expect(new SyncClient(anon.base, http).androidUpdate()).rejects.toThrow(/isn’t paired/)

@@ -1,3 +1,4 @@
+import { CodeAddonsCard } from '../components/CodeAddons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { keyLabel } from '@shared/keymap'
 import CodeMirror, { EditorView, type ReactCodeMirrorRef } from '@uiw/react-codemirror'
@@ -261,6 +262,7 @@ function General() {
           <input type="range" min={0} max={9} value={th.partial} onChange={(e) => set('thresholds', { ...th, partial: Math.min(Number(e.target.value), th.correct - 1) })} className="accent-[var(--accent)]" />
         </Field>
       </Card>
+      <CodeAddonsCard />
       {IS_MOBILE && <PhoneLibrary />}
       <Card className="desktop-only flex flex-col gap-3">
         <h3 className="flex items-center gap-2 text-lg font-semibold">

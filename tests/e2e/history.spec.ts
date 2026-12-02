@@ -57,18 +57,23 @@ test('mouse side buttons, nav buttons and Alt+arrows move through history', asyn
   await side(4)
   await expect(heading()).toHaveText('Settings')
 
-  // The nav's back and forward buttons.
-  await win.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(heading()).toHaveText('Decks')
-  await win.getByRole('button', { name: 'Forward', exact: true }).click()
-  await expect(heading()).toHaveText('Settings')
-  await expect(win.getByRole('button', { name: 'Forward', exact: true })).toBeDisabled()
+  // The nav's back and forward buttons (a Mac has its window buttons there instead).
+  const buttons = process.platform !== 'darwin'
+  if (buttons) {
+    await win.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(heading()).toHaveText('Decks')
+    await win.getByRole('button', { name: 'Forward', exact: true }).click()
+    await expect(heading()).toHaveText('Settings')
+    await expect(win.getByRole('button', { name: 'Forward', exact: true })).toBeDisabled()
+  }
 
-  // Alt+← / Alt+→.
-  await win.keyboard.press('Alt+ArrowLeft')
-  await expect(heading()).toHaveText('Decks')
-  await win.keyboard.press('Alt+ArrowRight')
-  await expect(heading()).toHaveText('Settings')
+  // Alt+← / Alt+→ (on a Mac it's ⌘[ and ⌘] from the menu, which a test can't press).
+  if (buttons) {
+    await win.keyboard.press('Alt+ArrowLeft')
+    await expect(heading()).toHaveText('Decks')
+    await win.keyboard.press('Alt+ArrowRight')
+    await expect(heading()).toHaveText('Settings')
+  }
 
   // One press seen both as a mouse event and as the system's command moves once.
   await side(3)
@@ -76,7 +81,7 @@ test('mouse side buttons, nav buttons and Alt+arrows move through history', asyn
   await expect(heading()).toHaveText('Decks')
   await win.waitForTimeout(200)
   await expect(heading()).toHaveText('Decks')
-  expect(await win.getByRole('button', { name: 'Back', exact: true }).isEnabled()).toBe(true)
+  if (buttons) expect(await win.getByRole('button', { name: 'Back', exact: true }).isEnabled()).toBe(true)
 
   // The system's command on its own still works (a mouse that only sends that).
   await system('forward')

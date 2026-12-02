@@ -93,14 +93,16 @@ export const looksLikeCoding = (c: Pick<CourseFull, 'focus' | 'code_lang'> & { w
  * Pick the level(s) of detail and write topics. For one written topic, the
  * levels it already has are marked (writing one again replaces just that one).
  * Writing whole weeks (`weeks`) also offers a coding walkthrough of each, as
- * one more option alongside the levels; `coding` ticks it to start with.
+ * one more option alongside the levels; `coding` ticks it to start with. One
+ * topic with `topicWalk` offers a walkthrough of just that topic.
  */
-export async function writeTopics(topics: Topic[], opts: { title?: string; levels?: NoteLevel[]; weeks?: WalkWeek[]; coding?: boolean } = {}): Promise<boolean> {
+export async function writeTopics(topics: Topic[], opts: { title?: string; levels?: NoteLevel[]; weeks?: WalkWeek[]; coding?: boolean; topicWalk?: boolean } = {}): Promise<boolean> {
   const weeks = opts.weeks ?? []
   if (!topics.length && !weeks.length) return false
   const one = topics.length === 1 ? topics[0] : null
   const name = one ? (one.content?.title ?? one.plan.title) : topics.length ? `${topics.length} topics` : weeks.length === 1 ? weeks[0].label : `${weeks.length} weeks`
   const have = weeks.filter((w) => w.walkthrough)
+  const walkTopic = opts.topicWalk && !weeks.length ? one : null
   // Roughly what it'll take of the 5-hour limit (per level written).
   const rate = await usageRate(useStore.getState().version)
   const sections = topics.reduce((n, t) => n + topicSections(t), 0)
@@ -129,7 +131,9 @@ export async function writeTopics(topics: Topic[], opts: { title?: string; level
           on: !!opts.coding && have.length < weeks.length,
           note: have.length ? (weeks.length === 1 ? 'already written, this replaces it' : `${have.length} of ${weeks.length} weeks have one, this replaces them`) : undefined
         }
-      : undefined,
+      : walkTopic
+        ? { on: false, note: walkTopic.walkthrough ? 'just this topic · already written, this replaces it' : 'just this topic' }
+        : undefined,
     confirmText: 'Write'
   })
   if (!r) return false
@@ -143,6 +147,7 @@ export async function writeTopics(topics: Topic[], opts: { title?: string; level
     }
   }
   if (r.coding) for (const w of weeks) if (await writeWalkthrough(w, r.instructions)) started = true
+  if (r.coding && walkTopic && (await writeWalkthrough(topicWalk(walkTopic), r.instructions))) started = true
   if (started) useStore.getState().bump()
   return started
 }
@@ -171,16 +176,20 @@ export async function writeWeekTest(week: Pick<WeekFull, 'id' | 'label' | 'test'
   }
 }
 
+/** What a coding walkthrough is of: a whole week, or one topic in it. */
+export type WalkFor = Pick<WeekFull, 'id' | 'label' | 'walkthrough'> & { topicId?: string }
+export const topicWalk = (t: Topic): WalkFor => ({ id: t.week_id, topicId: t.id, label: t.content?.title ?? t.plan.title, walkthrough: t.walkthrough })
+
 /**
- * Write (or write again) a week's coding walkthrough, with optional
+ * Write (or write again) a week's or a topic's coding walkthrough, with optional
  * instructions ("focus on pointers"). Writing it again loses where you'd got
  * to, so that's asked first. Returns true when writing started.
  */
-export async function writeWalkthrough(week: Pick<WeekFull, 'id' | 'label' | 'walkthrough'>, instructions = ''): Promise<boolean> {
-  const w = week.walkthrough
-  if (w && w.progress.done.length && !(await confirmDialog(`Write ${week.label}’s walkthrough again?`, `You get new steps and exercises in place of these, and where you’d got to (${w.progress.done.length} of ${w.steps.length} steps done) goes.`, { confirmText: 'Write it again' }))) return false
+export async function writeWalkthrough(of: WalkFor, instructions = ''): Promise<boolean> {
+  const w = of.walkthrough
+  if (w && w.progress.done.length && !(await confirmDialog(`Write ${of.label}’s walkthrough again?`, `You get new steps and exercises in place of these, and where you’d got to (${w.progress.done.length} of ${w.steps.length} steps done) goes.`, { confirmText: 'Write it again' }))) return false
   try {
-    await api.courses.writeWalkthrough({ weekId: week.id, instructions })
+    await api.courses.writeWalkthrough({ weekId: of.id, ...(of.topicId ? { topicId: of.topicId } : {}), instructions })
     useStore.getState().bump()
     return true
   } catch (e) {

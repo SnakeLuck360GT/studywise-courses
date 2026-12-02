@@ -10,6 +10,7 @@ function build(root: string) {
     attachments: join(root, 'attachments'),
     courses: join(root, 'courses'),
     cache: join(root, 'cache'),
+    codeAddons: join(root, 'code-addons'),
     logs: join(root, 'logs'),
     backups: join(root, 'backups'),
     lastVersion: join(root, 'last-version'),

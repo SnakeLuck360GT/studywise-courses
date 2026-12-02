@@ -34,7 +34,9 @@ export const starterOf = (e: Exercise): string => (e.kind === 'write' || e.kind 
 export const CodeCheck = z.object({ any: z.array(z.string()).default([]), why: z.string().default('') })
 export type CodeCheck = z.infer<typeof CodeCheck>
 
-const exerciseBase = { task: z.string(), hint: z.string().default('') }
+// For running it (see ./codeMark): example data added to the walkthrough's, what's typed in while it runs, and for code you write, a
+// program with {{code}} where your answer goes, which shows what it does ('' when the code already does by itself).
+const exerciseBase = { task: z.string(), hint: z.string().default(''), setup: z.string().default('').optional(), stdin: z.string().default('').optional(), run: z.string().default('').optional(), db: z.string().default('').optional() }
 // Kept loose on purpose: one bad exercise shouldn't throw away a whole walkthrough. cleanWalkthrough() drops the ones that can't be used.
 export const AiExercise = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('write'), ...exerciseBase, starter: z.string().default(''), solution: z.string(), must: z.array(CodeCheck).default([]), must_not: z.array(CodeCheck).default([]) }),
@@ -53,16 +55,27 @@ export const AiWalkStep = z.object({
   explain: z.string(),
   /** The worked example. */
   code: z.string().default(''),
+  /** The example database its example runs on, by name. */
+  db: z.string().default('').optional(),
   /** What the example prints (empty when it prints nothing). */
   output: z.string().default(''),
   exercises: z.array(AiExercise).default([])
 })
 export type WalkStep = z.infer<typeof AiWalkStep>
 
+/**
+ * An example database: the code that makes it, then different sets of data for
+ * it. You get one set at random, and an answer has to work on them all.
+ */
+export const ExampleDb = z.object({ name: z.string(), about: z.string().default(''), setup: z.string().default(''), variants: z.array(z.string()).default([]) })
+export type ExampleDb = z.infer<typeof ExampleDb>
+
 export const AiWalkthrough = z.object({
   language: z.string().default(''),
   title: z.string().default(''),
   intro: z.string().default(''),
+  /** The example databases its code runs on (SQL, MongoDB and the like). Claude makes new ones for each walkthrough. */
+  databases: z.array(ExampleDb).optional(),
   steps: z.array(AiWalkStep).min(1)
 })
 export type AiWalkthrough = z.infer<typeof AiWalkthrough>
@@ -130,6 +143,10 @@ export function cleanExercise(e: Exercise): Exercise | null {
   }
 }
 
+/** How many example databases a walkthrough keeps, and sets of data for each. */
+const DATABASES_MAX = 8
+const DB_VARIANTS_MAX = 3
+
 /** How many from-scratch drills a step keeps. */
 export const SCRATCH_MAX = 3
 
@@ -159,7 +176,11 @@ export function cleanWalkthrough(w: AiWalkthrough): AiWalkthrough {
     })
     .filter((s) => s.title && s.explain && s.exercises.length)
     .slice(0, WALK_STEPS.keep)
-  return { language: w.language.trim(), title: w.title.trim(), intro: w.intro.trim(), steps }
+  const databases = (w.databases ?? [])
+    .map((d) => ({ name: d.name.trim(), about: d.about.trim(), setup: trimLines(d.setup), variants: d.variants.map(trimLines).filter(has).slice(0, DB_VARIANTS_MAX) }))
+    .filter((d, i, all) => d.name && (d.setup || d.variants.length) && all.findIndex((x) => x.name === d.name) === i)
+    .slice(0, DATABASES_MAX)
+  return { language: w.language.trim(), title: w.title.trim(), intro: w.intro.trim(), ...(databases.length ? { databases } : {}), steps }
 }
 
 // ---------------------------------------------------------------------------
@@ -167,6 +188,9 @@ export function cleanWalkthrough(w: AiWalkthrough): AiWalkthrough {
 
 /** Code with every bit of whitespace taken out, for comparing pieces of code however they're spaced. */
 export const squash = (s: string): string => s.replace(/\s+/g, '')
+/** The same, ignoring capitals outside quotes where the language does (SQL: select and SELECT are the same). */
+const squashFor = (language: string) =>
+  /\bsql\b|mysql|sqlite|postgres|mariadb/i.test(language) ? (s: string) => squash(s.split(/('(?:[^']|'')*'|"[^"]*")/).map((x, i) => (i % 2 ? x : x.toLowerCase())).join('')) : squash
 
 export interface QuickCheck {
   /** Right (or, for code you wrote, every key piece is there). */
@@ -194,8 +218,9 @@ export function checkOutput(expected: string, got: string): QuickCheck {
 }
 
 /** Your answers to the blanks, each compared with its answer (and the alternatives) however it's spaced. */
-export function checkBlanks(blanks: { answer: string; accept: string[] }[], answers: string[]): QuickCheck {
-  const right = blanks.map((b, i) => [b.answer, ...b.accept].some((x) => squash(x) === squash(answers[i] ?? '')))
+export function checkBlanks(blanks: { answer: string; accept: string[] }[], answers: string[], language = ''): QuickCheck {
+  const sq = squashFor(language)
+  const right = blanks.map((b, i) => [b.answer, ...b.accept].some((x) => sq(x) === sq(answers[i] ?? '')))
   const n = right.filter(Boolean).length
   if (n === blanks.length) return { ok: true, message: blanks.length === 1 ? 'Right.' : `All ${blanks.length} right.`, blanks: right }
   return { ok: false, message: `${n} of ${blanks.length} right.`, blanks: right }
@@ -208,16 +233,17 @@ const label = (c: CodeCheck) => c.why || c.any.map((x) => `\`${x}\``).join(' or 
  * shouldn't), however it's spaced. Rough on purpose: it can't run your code,
  * so it only says the key parts are there. Ask Claude for a proper review.
  */
-export function checkCode(e: CodeExercise, code: string): QuickCheck {
-  const c = squash(code)
+export function checkCode(e: CodeExercise, code: string, language = ''): QuickCheck {
+  const sq = squashFor(language)
+  const c = sq(code)
   if (!c) return { ok: false, message: 'Write some code first.', found: [], missing: [] }
-  if (e.kind === 'fix' && c === squash(e.starter)) return { ok: false, message: 'That’s the code as it was: find the bug and change it.', found: [], missing: [] }
-  const hit = (k: CodeCheck) => k.any.some((x) => c.includes(squash(x)))
+  if (e.kind === 'fix' && c === sq(e.starter)) return { ok: false, message: 'That’s the code as it was: find the bug and change it.', found: [], missing: [] }
+  const hit = (k: CodeCheck) => k.any.some((x) => c.includes(sq(x)))
   const found = e.must.filter(hit).map(label)
   const missing = [...e.must.filter((k) => !hit(k)).map(label), ...e.must_not.filter(hit).map((k) => `Shouldn’t have: ${label(k)}`)]
   // Nothing to check against (Claude gave no key pieces): the same as the answer counts.
   if (!e.must.length && !e.must_not.length) {
-    const same = c === squash(e.solution)
+    const same = c === sq(e.solution)
     return { ok: same, message: same ? 'Matches the answer.' : 'Can’t check this one quickly. Ask Claude to review it.', found, missing }
   }
   if (!missing.length) return { ok: true, message: 'Looks right: the key parts are all there. Ask Claude for a full review if you want to be sure.', found, missing }

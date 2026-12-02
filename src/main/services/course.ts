@@ -148,6 +148,7 @@ type TopicRow = {
   progress: string
   updated_at: string
   note_id: string | null
+  walkthrough?: string | null
   level: string | null
   versions: string | null
   /** {level: ModelChoice}: the model each level was written with. */
@@ -194,6 +195,7 @@ const toTopic = (r: TopicRow, counts: Map<string, number>): Topic => ({
   note_id: r.note_id ?? null,
   level: rowLevel(r),
   levels: writtenLevels(r),
+  walkthrough: json<Walkthrough | null>(r.walkthrough ?? null, null),
   updated_at: r.updated_at
 })
 
@@ -883,6 +885,8 @@ export async function mergeWeeks(
         now(),
         into.row.id
       )
+      // Its coding walkthrough comes too, unless the topic has its own.
+      if (t.row.walkthrough && !into.row.walkthrough) d.prepare('UPDATE topics SET walkthrough = ? WHERE id = ?').run(t.row.walkthrough, into.row.id)
       // Its recall cards are the merged topic's now; its saved notes are replaced by the merged topic's.
       d.prepare("UPDATE cards SET source = json_set(source, '$.ref', ?) WHERE json_extract(source, '$.type') = 'topic' AND json_extract(source, '$.ref') = ?").run(into.row.id, t.row.id)
       d.prepare('DELETE FROM topics WHERE id = ?').run(t.row.id)
@@ -1165,6 +1169,8 @@ export async function updateWeekFrom(
       now(),
       target.id
     )
+    // Its coding walkthrough comes too, unless yours has one (with where you've got to in it).
+    if (t.walkthrough && !target.walkthrough) d.prepare('UPDATE topics SET walkthrough = ? WHERE id = ?').run(t.walkthrough, target.id)
     retag.run(target.id, t.id)
     d.prepare('DELETE FROM topics WHERE id = ?').run(t.id)
     if (t.note_id) repo.deleteNote(t.note_id)
@@ -1961,7 +1967,7 @@ async function pdfExcerpt(f: CourseFile, pages: number[], dir: string): Promise<
 }
 
 /** What to send for one topic: only its own week's sources, cut to the pages it uses. */
-async function topicSources(files: CourseFile[], plan: OutlineTopic, work: string): Promise<{ attach: string[]; attached: Attached[]; text: string; notes: string[] }> {
+export async function topicSources(files: CourseFile[], plan: OutlineTopic, work: string): Promise<{ attach: string[]; attached: Attached[]; text: string; notes: string[] }> {
   const byFile = new Map<string, { file: CourseFile; where: string[] }>()
   for (const s of plan.sources ?? []) {
     const f = findFile(files, s.file)

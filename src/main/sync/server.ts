@@ -56,6 +56,12 @@ const BLOCKED = new Set([
   'claude.choose',
   'claude.clearOverride',
   'courses.openFile',
+  // Code add-ons and running code are each device's own.
+  'code.addons',
+  'code.wanted',
+  'code.install',
+  'code.remove',
+  'code.run',
   // Opens a file window on the computer; the phone reads the spreadsheet itself.
   'deadlines.import',
   'courses.exportWeek',

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, CheckCircle2, CodeXml, Eye, Lightbulb, Loader2, RotateCcw, Shuffle, Sparkles, Trophy, X, XCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CheckCircle2, CodeXml, Database, Download, Eye, Lightbulb, Loader2, Play, RotateCcw, Shuffle, Sparkles, Trophy, X, XCircle } from 'lucide-react'
 import type { WeekFull } from '@shared/course'
 import {
   BLANK_RE,
@@ -17,6 +17,9 @@ import {
   type QuickCheck,
   type Walkthrough
 } from '@shared/walkthrough'
+import { CODE_ADDONS, addonFor, type RunResult, type RunTable } from '@shared/codeAddons'
+import { databaseFor, databaseSetup, expectedRuns, lacksData, markBlanks, markCode, markPredict, programFor, variantCount, type RunMark } from '@shared/codeMark'
+import { loadCodeAddons, offerAddons, useAddonInstalled } from '../components/CodeAddons'
 import { useStore, toast } from '../lib/store'
 import { useCommands } from '../lib/commands'
 import { api, errorText } from '../lib/api'
@@ -36,6 +39,10 @@ interface Attempt {
   reviewing: boolean
   hint: boolean
   answer: boolean
+  /** Running now, or what it did when it last ran (and what the saved answer does). */
+  running: boolean
+  ran: RunResult | null
+  want: RunResult | null
 }
 
 const fresh = (e: Exercise): Attempt => ({
@@ -46,7 +53,10 @@ const fresh = (e: Exercise): Attempt => ({
   review: null,
   reviewing: false,
   hint: false,
-  answer: false
+  answer: false,
+  running: false,
+  ran: null,
+  want: null
 })
 
 /**
@@ -65,7 +75,7 @@ const savedMode = (): WalkMode => (localStorage.getItem(MODE_KEY) === 'scratch' 
  * of its drills). A step is done once your answers are right; where you've got
  * to is saved as you go.
  */
-export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId: string }) {
+export function WalkthroughPage({ courseId, weekId, topicId }: { courseId: string; weekId: string; topicId?: string }) {
   const go = useStore((s) => s.go)
   const [week, setWeek] = useState<WeekFull | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -89,24 +99,45 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
       .then((c) => {
         const w = c.weeks.find((x) => x.id === weekId)
         if (!w) throw new Error('This week isn’t in the course any more.')
-        if (!w.walkthrough?.steps.length) throw new Error(`${w.label} has no coding walkthrough yet. Write one from the week page.`)
+        const t = topicId ? w.topics.find((x) => x.id === topicId) : null
+        if (topicId && !t) throw new Error('This topic isn’t in the week any more.')
+        const wk = t ? t.walkthrough : w.walkthrough
+        if (!wk?.steps.length) throw new Error(`${t ? (t.content?.title ?? t.plan.title) : w.label} has no coding walkthrough yet. Write one from the week page.`)
         setWeek(w)
-        const p = w.walkthrough.progress
+        const p = wk.progress
         setDone(p.done)
         // Carry on where you were; the intro the first time.
-        setAt(p.done.length || p.step > 0 ? Math.min(p.step, w.walkthrough.steps.length) : -1)
+        setAt(p.done.length || p.step > 0 ? Math.min(p.step, wk.steps.length) : -1)
       })
       .catch((e) => setError(errorText(e)))
-  }, [courseId, weekId])
+  }, [courseId, weekId, topicId])
 
-  const walk: Walkthrough | null = week?.walkthrough ?? null
+  // One topic's, or the whole week's.
+  const topic = topicId ? (week?.topics.find((x) => x.id === topicId) ?? null) : null
+  const name = topic ? (topic.content?.title ?? topic.plan.title) : (week?.label ?? '')
+  const walk: Walkthrough | null = (topicId ? topic?.walkthrough : week?.walkthrough) ?? null
+  // What runs its code: offered each time you start one without it on this device.
+  const addon = walk ? addonFor(walk.language) : null
+  const canRun = useAddonInstalled(addon)
+  const askedFor = useRef('')
+  // Which set of each example database's data you get, picked at random each visit and each go through.
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1000))
+  // Without the add-on it's always the first set, which the saved outputs are for.
+  const variantOf = (n: number) => (canRun ? seed + n : 0)
+  useEffect(() => {
+    if (!walk) return
+    if (addon && askedFor.current !== (topicId ?? weekId)) {
+      askedFor.current = topicId ?? weekId
+      void offerAddons([addon], `This walkthrough’s code is ${walk.language}.`)
+    } else void loadCodeAddons()
+  }, [addon, weekId, topicId, !walk])
   const steps = walk?.steps ?? []
   const total = steps.length
   const leave = () => go({ name: 'week', courseId, weekId })
 
   const save = (step: number, d: number[]) =>
     void api.courses
-      .walkProgress({ weekId, progress: { step: Math.max(0, step), done: d } })
+      .walkProgress({ weekId, ...(topicId ? { topicId } : {}), progress: { step: Math.max(0, step), done: d } })
       .then(() => useStore.getState().bump())
       .catch(() => {})
 
@@ -139,6 +170,7 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
     setRight(new Set())
     setAttempts({})
     setPicks({})
+    setSeed(Math.floor(Math.random() * 1000))
     save(0, [])
     setAt(0)
   }
@@ -213,7 +245,11 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
           </div>
         )}
         <ExerciseView
+          walk={walk!}
+          variant={variantOf(at * 10 + index)}
+          canRun={canRun}
           weekId={weekId}
+          topicId={topicId}
           step={at}
           index={index}
           exercise={exercise}
@@ -237,7 +273,7 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
         <div className="min-w-0 flex-1">
           <div className="mb-1.5 flex items-center justify-between gap-2 text-[0.85rem] text-muted">
             <span className="truncate font-semibold">
-              {week.label} · coding walkthrough{walk.language ? ` · ${walk.language}` : ''}
+              {name} · coding walkthrough{walk.language ? ` · ${walk.language}` : ''}
             </span>
             <span className="shrink-0 tabular">{at >= total ? 'Done' : at < 0 ? `${total} steps` : `Step ${at + 1}${IS_MOBILE ? '/' : ' of '}${total}`}</span>
           </div>
@@ -263,6 +299,7 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
             <p className="text-[0.92rem] text-muted">
               {total} steps. Each one explains a bit of code and shows an example, then it’s your turn: write it yourself, fill in the blanks, fix the bug, predict the output or write a small piece from scratch. Which one you get is random, so going through again is different.
             </p>
+            <RunState walk={walk} canRun={canRun} />
             <ModeSwitch mode={useMode} onChange={setMode} hasDrills={hasDrills} />
             <ol className="flex w-full flex-col gap-1 text-[0.92rem]">
               {steps.map((s, i) => (
@@ -298,11 +335,13 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
               <Markdown>{step.explain}</Markdown>
             </div>
 
+            {step.db && step.code && <ExampleData key={at} walk={walk} uses={step} variant={variantOf(at)} canRun={canRun} />}
+
             {step.code && (
               <div className="flex flex-col gap-2">
                 <h3 className="text-[0.78rem] font-semibold tracking-wide text-muted uppercase">Example</h3>
                 <CodeEditor value={step.code} language={walk.language} readOnly label="Example code" />
-                {step.output && <OutputBox label="Output" text={step.output} />}
+                <ExampleRun key={at} walk={walk} uses={step} variant={variantOf(at)} code={step.code} output={step.output} canRun={canRun} />
               </div>
             )}
 
@@ -331,7 +370,7 @@ export function WalkthroughPage({ courseId, weekId }: { courseId: string; weekId
             <Trophy className="size-8 text-accent" strokeWidth={1.6} />
             <div>
               <h2 className="text-[2rem] leading-tight font-semibold tracking-tight">{done.length === total ? 'Walkthrough done. Nice.' : 'End of the walkthrough.'}</h2>
-              <p className="text-muted">{week.label} · coding walkthrough</p>
+              <p className="text-muted">{name} · coding walkthrough</p>
             </div>
             <div className="w-full rounded-xl bg-surface-2 p-4">
               <div className="text-3xl font-semibold">
@@ -431,9 +470,168 @@ function OutputBox({ label, text, tone }: { label: string; text: string; tone?: 
   )
 }
 
+function ResultTable({ table }: { table: RunTable }) {
+  return (
+    <div className="max-h-80 overflow-auto rounded-lg border border-line" data-result-table>
+      <table className="w-full border-collapse text-[0.86rem]">
+        <thead>
+          <tr>
+            {table.columns.map((c, i) => (
+              <th key={i} className="sticky top-0 bg-surface-2 px-3 py-1.5 text-left font-semibold">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.slice(0, 100).map((r, i) => (
+            <tr key={i} className="border-t border-line">
+              {r.map((v, j) => (
+                <td key={j} className={cx('px-3 py-1 font-mono whitespace-nowrap', v === null && 'text-muted italic')}>
+                  {v === null ? 'NULL' : String(v)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="border-t border-line px-3 py-1 text-[0.78rem] text-muted">
+        {table.rows.length} row{table.rows.length === 1 ? '' : 's'}
+        {table.rows.length > 100 && ' (showing the first 100)'}
+      </div>
+    </div>
+  )
+}
+
+/** What some code did when it ran: its tables or output, or why it didn't work. */
+function RanBox({ result: r, label }: { result: RunResult; label: string }) {
+  return (
+    <div className="flex flex-col gap-2" data-ran={r.ok ? 'ok' : 'error'}>
+      {r.tables?.length ? (
+        <>
+          <div className="text-[0.72rem] font-semibold tracking-wide text-muted uppercase">{label}</div>
+          {r.tables.map((t, i) => (
+            <ResultTable key={i} table={t} />
+          ))}
+        </>
+      ) : (
+        (r.ok || r.output) && <OutputBox label={label} text={r.output} />
+      )}
+      {r.error && <OutputBox label="Error" text={r.error} tone="bad" />}
+      {r.warnings && <OutputBox label="Warnings" text={r.warnings} />}
+    </div>
+  )
+}
+
+/** A step's example: what it prints, and running it yourself. */
+function ExampleRun({ walk, uses, variant, code, output, canRun }: { walk: Walkthrough; uses: { db?: string }; variant: number; code: string; output: string; canRun: boolean }) {
+  const [ran, setRan] = useState<RunResult | null>(null)
+  const [running, setRunning] = useState(false)
+  const several = variantCount(walk, uses) > 1
+  const run = async () => {
+    setRunning(true)
+    try {
+      setRan(await api.code.run(programFor(walk, uses, code, variant)))
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    } finally {
+      setRunning(false)
+    }
+  }
+  // The saved output is for one set of data: with another on screen, show what it really gives.
+  useEffect(() => {
+    if (canRun && several) void run()
+  }, [canRun, several, variant])
+  return (
+    <>
+      {canRun && (
+        <div>
+          <Button size="sm" variant="soft" onClick={() => void run()} disabled={running}>
+            {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />} {running ? 'Running…' : 'Run the example'}
+          </Button>
+        </div>
+      )}
+      {ran ? <RanBox result={ran} label="Output" /> : output && !(canRun && several) && <OutputBox label="Output" text={output} />}
+    </>
+  )
+}
+
+/** The example database: what's in each table or collection, or the code that makes it. */
+function ExampleData({ walk, uses, variant, canRun }: { walk: Walkthrough; uses: { db?: string }; variant: number; canRun: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [tables, setTables] = useState<{ name: string; table: RunTable }[] | null>(null)
+  const data = databaseFor(walk, uses)
+  const setup = databaseSetup(walk.language, data, variant)
+  const kind = addonFor(walk.language)
+  useEffect(() => {
+    if (!open || !canRun || (kind !== 'sql' && kind !== 'mongo')) return
+    let live = true
+    api.code
+      .run({ language: walk.language, code: kind === 'sql' ? 'SELECT 1' : 'print("")', setup })
+      .then((r) => live && r.state && setTables(tablesOf(r.state)))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [open, canRun, kind, setup])
+  if (!data) return null
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface px-5 py-3" data-example-data>
+      <button type="button" className="flex items-center gap-2 text-left text-[0.92rem] font-semibold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Database className="size-4 text-accent" /> Example database: {data.name} <span className="min-w-0 flex-1 truncate font-normal text-muted">{data.about}</span>
+        <span className="font-normal text-accent">{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open && (
+        <>
+          <p className="text-[0.86rem] text-muted">It’s made fresh for every run, so you can’t break it. {variantCount(walk, uses) > 1 && 'Your answer is also tried on different data.'}</p>
+          {tables ? (
+            tables.map((t) => (
+              <div key={t.name} className="flex flex-col gap-1">
+                <div className="font-mono text-[0.85rem] font-semibold">{t.name}</div>
+                <ResultTable table={t.table} />
+              </div>
+            ))
+          ) : (
+            <CodeEditor value={setup} language={walk.language} readOnly maxHeight="360px" label="Example database" />
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+function tablesOf(state: string): { name: string; table: RunTable }[] {
+  const text = (v: unknown) => (v === null || v === undefined ? null : typeof v === 'number' ? v : typeof v === 'object' ? JSON.stringify(v) : String(v))
+  const list = JSON.parse(state) as ({ name: string; columns: string[]; rows: unknown[][] } | [string, Record<string, unknown>[]])[]
+  return list.map((t) => {
+    if (!Array.isArray(t)) return { name: t.name, table: { columns: t.columns, rows: t.rows.map((r) => r.map(text)) } }
+    const columns = [...new Set(t[1].flatMap((d) => Object.keys(d)))]
+    return { name: t[0], table: { columns, rows: t[1].map((d) => columns.map((c) => text(d[c]))) } }
+  })
+}
+
+/** Whether its code runs on this device, and getting what does. */
+function RunState({ walk, canRun }: { walk: Walkthrough; canRun: boolean }) {
+  const addon = addonFor(walk.language)
+  if (!addon) return null
+  if (lacksData(walk)) return <p className="text-[0.88rem] text-muted">This was written before walkthroughs came with an example database, so its code can’t run. Write it again from the week page to get one.</p>
+  return canRun ? (
+    <p className="flex items-center gap-2 text-[0.88rem] text-good">
+      <Play className="size-4" /> Your code runs on this device.
+    </p>
+  ) : (
+    <Button size="sm" variant="soft" onClick={() => void offerAddons([addon], `This walkthrough’s code is ${walk.language}.`)}>
+      <Download className="size-4" /> Get the {CODE_ADDONS[addon].label} add-on to run your code
+    </Button>
+  )
+}
+
 /** The exercise itself: an editor, the blanks or an output box, with checking. */
 function ExerciseView({
+  walk,
+  variant,
+  canRun,
   weekId,
+  topicId,
   step,
   index,
   exercise: e,
@@ -443,7 +641,13 @@ function ExerciseView({
   onRight,
   scoped = false
 }: {
+  walk: Walkthrough
+  /** Which set of its database's data is shown this time. */
+  variant: number
+  /** The add-on for its language is on this device, so answers are run. */
+  canRun: boolean
   weekId: string
+  topicId?: string
   step: number
   index: number
   exercise: Exercise
@@ -455,16 +659,58 @@ function ExerciseView({
   scoped?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const check = () => {
-    const c = e.kind === 'predict' ? checkOutput(e.output, a.output) : e.kind === 'fill' ? checkBlanks(e.blanks, a.blanks) : checkCode(e, a.code)
-    setAttempt({ check: c })
+  const run = (r: Parameters<typeof api.code.run>[0]) => api.code.run(r)
+  // What the saved answer does, worked out once (null: running can't mark this one).
+  const expected = useRef<Promise<RunResult[] | null> | null>(null)
+  const want = () => (expected.current ??= isCodeExercise(e) ? expectedRuns(walk, e, run).catch(() => null) : Promise.resolve(null))
+  // Got ready while you write, so checking is quick.
+  useEffect(() => {
+    expected.current = null
+    if (canRun) void want()
+  }, [canRun, e])
+  const done = (c: QuickCheck, m?: Partial<Pick<RunMark, 'got' | 'want'>>) => {
+    setAttempt({ check: c, running: false, ran: m?.got ?? null, want: c.ok ? null : (m?.want ?? null) })
     if (c.ok) onRight()
+  }
+  const check = async () => {
+    if (a.running) return
+    const quick = e.kind === 'predict' ? checkOutput(e.output, a.output) : e.kind === 'fill' ? checkBlanks(e.blanks, a.blanks, language) : checkCode(e, a.code, language)
+    const empty = isCodeExercise(e) ? !a.code.trim() || a.code === starterOf(e) : e.kind === 'predict' ? !a.output.trim() : false
+    if (!canRun || empty || (quick.ok && !isCodeExercise(e))) return done(quick)
+    setAttempt({ running: true, check: null, ran: null, want: null })
+    try {
+      if (isCodeExercise(e)) {
+        const w = await want()
+        if (!w) return done(quick)
+        const m = await markCode(walk, e, a.code, w, run, variant)
+        return done(m.check, m)
+      }
+      if (e.kind === 'predict') {
+        const m = await markPredict(walk, e, a.output, run)
+        return done(m?.check.ok ? { ...m.check, message: 'Right: that’s what it prints when it runs.' } : quick)
+      }
+      const m = await markBlanks(walk, e, a.blanks, run, variant)
+      return done(m?.check.ok ? m.check : quick)
+    } catch {
+      done(quick)
+    }
+  }
+  /** Run it without marking it. */
+  const tryIt = async () => {
+    if (a.running) return
+    setAttempt({ running: true, check: null, ran: null, want: null })
+    try {
+      setAttempt({ running: false, ran: await run(programFor(walk, e, a.code, variant)) })
+    } catch (err) {
+      setAttempt({ running: false })
+      toast(errorText(err), 'bad')
+    }
   }
   const review = async () => {
     if (!isCodeExercise(e)) return
     setAttempt({ reviewing: true, review: null })
     try {
-      const r = await api.courses.reviewCode({ weekId, step, exercise: index, code: a.code })
+      const r = await api.courses.reviewCode({ weekId, ...(topicId ? { topicId } : {}), step, exercise: index, code: a.code })
       setAttempt({ reviewing: false, review: r })
       if (r.pass) onRight()
     } catch (err) {
@@ -478,7 +724,7 @@ function ExerciseView({
       if (scoped && !box.current?.contains(ev.target as Node)) return
       if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !document.querySelector('[data-modal]')) {
         ev.preventDefault()
-        check()
+        void check()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -488,8 +734,9 @@ function ExerciseView({
   const c = a.check
   return (
     <div ref={box} className="flex flex-col gap-4">
+      {walk.databases && e.kind !== 'predict' && <ExampleData walk={walk} uses={e} variant={variant} canRun={canRun} />}
       {isCodeExercise(e) && (
-        <CodeEditor value={a.code} onChange={(code) => setAttempt({ code, check: null })} language={language} minHeight={e.kind === 'scratch' ? '96px' : '160px'} maxHeight="520px" label="Your code" />
+        <CodeEditor value={a.code} onChange={(code) => setAttempt({ code, check: null, ran: null, want: null })} language={language} minHeight={e.kind === 'scratch' ? '96px' : '160px'} maxHeight="520px" label="Your code" />
       )}
 
       {e.kind === 'fill' && <FillBlanks code={e.code} blanks={e.blanks} values={a.blanks} right={c?.blanks} reveal={a.answer} onChange={(blanks) => setAttempt({ blanks, check: null })} />}
@@ -505,9 +752,14 @@ function ExerciseView({
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" onClick={check}>
-          Check {!IS_MOBILE && <Kbd className="ml-1 border-current/30">{keyLabel('⌘↩')}</Kbd>}
+        <Button variant="primary" onClick={() => void check()} disabled={a.running}>
+          {a.running && <Loader2 className="size-4 animate-spin" />} {a.running ? 'Running…' : 'Check'} {!IS_MOBILE && <Kbd className="ml-1 border-current/30">{keyLabel('⌘↩')}</Kbd>}
         </Button>
+        {isCodeExercise(e) && canRun && (
+          <Button variant="soft" onClick={() => void tryIt()} disabled={a.running || !a.code.trim()} title="Run your code without marking it">
+            <Play className="size-4" /> Run
+          </Button>
+        )}
         {isCodeExercise(e) && (
           <Button variant="soft" onClick={() => void review()} disabled={a.reviewing || !a.code.trim()} title="Claude reads your code properly: whether it works, what it prints and what to fix">
             {a.reviewing ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />} {a.reviewing ? 'Claude is reading it…' : 'Ask Claude to review'}
@@ -515,7 +767,7 @@ function ExerciseView({
         )}
         <span className="flex-1" />
         {isCodeExercise(e) && a.code !== starterOf(e) && (
-          <Button size="sm" variant="ghost" onClick={() => setAttempt({ code: starterOf(e), check: null, review: null })}>
+          <Button size="sm" variant="ghost" onClick={() => setAttempt({ code: starterOf(e), check: null, review: null, ran: null, want: null })}>
             <RotateCcw className="size-4" /> Start again
           </Button>
         )}
@@ -548,9 +800,12 @@ function ExerciseView({
             </ul>
           )}
           {e.kind === 'predict' && !c.ok && a.answer && <div className="mt-2 text-[0.9rem] text-muted">The answer is below.</div>}
-          {isCodeExercise(e) && !a.review && !a.reviewing && <div className="mt-2 text-[0.85rem] text-muted">This only looks for the key parts; it doesn’t run your code. Ask Claude to review it for a proper check.</div>}
+          {isCodeExercise(e) && !a.ran && !a.review && !a.reviewing && <div className="mt-2 text-[0.85rem] text-muted">This only looks for the key parts; it doesn’t run your code. Ask Claude to review it for a proper check.</div>}
         </div>
       )}
+
+      {a.ran && <RanBox result={a.ran} label={isCodeExercise(e) ? 'What your code does' : 'What it does'} />}
+      {a.want && a.ran?.ok && <RanBox result={a.want} label="What it should do" />}
 
       {a.review && <Review review={a.review} code={a.code} />}
 
