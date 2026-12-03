@@ -908,7 +908,8 @@ h1, h2, h3 {
 .pet-body.is-asleep { animation: pet-sleep 3.4s ease-in-out infinite; filter: saturate(0.55) brightness(0.92); }
 .pet-epic { filter: drop-shadow(0 0 4px rgba(160, 100, 255, 0.55)); }
 .pet-legendary { filter: drop-shadow(0 0 5px rgba(255, 196, 40, 0.75)); }
-.pet-body.is-asleep.pet-epic, .pet-body.is-asleep.pet-legendary { filter: saturate(0.55) brightness(0.92); }
+.pet-mythical { filter: drop-shadow(0 0 4px rgba(255, 214, 90, 0.85)) drop-shadow(0 0 9px rgba(190, 140, 255, 0.5)); }
+.pet-body.is-asleep.pet-epic, .pet-body.is-asleep.pet-legendary, .pet-body.is-asleep.pet-mythical { filter: saturate(0.55) brightness(0.92); }
 @keyframes pet-idle {
   0%, 100% { transform: translateY(0) scale(1, 1); }
   50% { transform: translateY(0) scale(1.04, 0.96); }
@@ -962,7 +963,7 @@ h1, h2, h3 {
 
 /* Drawn pets (components/PetArt.tsx): their parts move on their own. */
 /* Animated parts turn around their own box. Only these: on anything else it would move shapes drawn with a rotate(). */
-.sprite-eye, .sprite-wing, .sprite-tail, .sprite-leg, .sprite-head, .sprite-sparkles path, .sprite-flipper, .sprite-fan, .sprite-tentacle, .sprite-arm { transform-box: fill-box; }
+.sprite-eye, .sprite-wing, .sprite-tail, .sprite-leg, .sprite-head, .sprite-sparkles path, .sprite-flipper, .sprite-fan, .sprite-tentacle, .sprite-arm, .sprite-halo, .sprite-cloud { transform-box: fill-box; }
 .sprite-eye { transform-origin: center; animation: sprite-blink 4.6s infinite; }
 .sprite-wing { transform-origin: 0% 100%; animation: sprite-flap 2.8s ease-in-out infinite; }
 .sprite-tail { transform-origin: 0% 50%; animation: sprite-tail 3.2s ease-in-out infinite; }
@@ -1082,3 +1083,22 @@ h1, h2, h3 {
 /* A pet you haven't found yet, in the collection: just its outline. */
 .pet-unknown { filter: brightness(0) opacity(0.16); }
 :root.dark .pet-unknown { filter: brightness(0) invert(1) opacity(0.14); }
+
+/* A halo that floats over its owner's head, and the cloud it stands on. */
+.sprite-halo { transform-origin: center; animation: sprite-halo 2.6s ease-in-out infinite; }
+.sprite-cloud { transform-origin: center; animation: sprite-cloud 4s ease-in-out infinite; }
+.sprite-sleep .sprite-halo { animation: none; opacity: 0.55; }
+@keyframes sprite-halo {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.6px); }
+}
+@keyframes sprite-cloud {
+  0%, 100% { transform: translateX(0) scaleX(1); }
+  50% { transform: translateX(0.6px) scaleX(1.02); }
+}
+.hatch-rays.hatch-rays-rainbow {
+  background: repeating-conic-gradient(from 0deg, rgba(255, 213, 74, 0.55) 0deg 8deg, transparent 8deg 15deg, rgba(255, 122, 182, 0.5) 15deg 23deg, transparent 23deg 30deg, rgba(122, 211, 255, 0.5) 30deg 38deg, transparent 38deg 45deg, rgba(185, 140, 255, 0.5) 45deg 53deg, transparent 53deg 60deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sprite-halo, .sprite-cloud { animation: none !important; }
+}

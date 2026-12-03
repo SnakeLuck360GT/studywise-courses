@@ -55,6 +55,17 @@ function Leg({ k, x, y, w = 5.5, h = 10.5, fill, foot }: { k: 'a' | 'b' | 'c' | 
 }
 
 function Sparkles({ rarity }: { rarity?: Rarity }) {
+  if (rarity === 'mythical') {
+    const star = (x: number, y: number, k: number) => `M${x} ${y - 2.4 * k} l${0.9 * k} ${1.5 * k} l${1.5 * k} ${0.9 * k} l${-1.5 * k} ${0.9 * k} l${-0.9 * k} ${1.5 * k} l${-0.9 * k} ${-1.5 * k} l${-1.5 * k} ${-0.9 * k} l${1.5 * k} ${-0.9 * k} Z`
+    return (
+      <g className="sprite-sparkles">
+        <path d={star(5, 12, 1.2)} fill="#ffd54a" />
+        <path d={star(59, 9, 1)} fill="#ff7ab6" />
+        <path d={star(48, 4, 0.8)} fill="#7ad3ff" />
+        <path d={star(6, 40, 0.8)} fill="#b98cff" />
+      </g>
+    )
+  }
   if (rarity !== 'epic' && rarity !== 'legendary') return null
   const star = (x: number, y: number, s: number) => `M${x} ${y - 2.4 * s} l${0.9 * s} ${1.5 * s} l${1.5 * s} ${0.9 * s} l${-1.5 * s} ${0.9 * s} l${-0.9 * s} ${1.5 * s} l${-0.9 * s} ${-1.5 * s} l${-1.5 * s} ${-0.9 * s} l${1.5 * s} ${-0.9 * s} Z`
   return (
@@ -75,7 +86,8 @@ interface SpriteDef {
   /** Top-to-bottom gradients: name → [top, bottom]. */
   grads: Record<string, [string, string]>
   draw: (d: Draw) => ReactNode
-  shadow?: { cx: number; rx: number }
+  /** The ground shadow's place, or false for none (something that stands on a cloud). */
+  shadow?: { cx: number; rx: number } | false
 }
 
 // ---------------------------------------------------------------------------
@@ -563,7 +575,57 @@ const trex: SpriteDef = {
   )
 }
 
-const SPRITES: Record<string, SpriteDef> = { chick, cat, dog, rabbit, hamster, turtle, fox, panda, koala, otter, penguin, owl, octopus, peacock, sloth, dragon, unicorn, trex }
+// ---------------------------------------------------------------------------
+// Unlisted
+
+const holycow: SpriteDef = {
+  grads: { body: ['#ffffff', '#e8e5f4'], horn: ['#fff3b0', '#e6a817'], wing: ['#ffffff', '#dbe4ff'] },
+  shadow: false,
+  draw: ({ asleep, g }) => (
+    <>
+      <g className="sprite-cloud">
+        <ellipse cx={34} cy={56.4} rx={18.5} ry={4.2} fill="#dfe7ff" />
+        <circle cx={21.5} cy={54.4} r={4.8} fill="#fff" />
+        <circle cx={29.5} cy={52.6} r={6} fill="#fff" />
+        <circle cx={39.5} cy={53} r={5.6} fill="#fff" />
+        <circle cx={47.4} cy={54.6} r={4.4} fill="#fff" />
+      </g>
+      <Leg k="a" x={25} y={43} h={10} fill="#d6d2e6" foot="#e6b422" />
+      <Leg k="b" x={40} y={43} h={10} fill="#d6d2e6" foot="#e6b422" />
+      <g className="sprite-tail">
+        <path d="M49.4 38.6 C 54 39.6, 55.4 43.4, 54.4 46.6" stroke="#d6d2e6" strokeWidth={2} fill="none" strokeLinecap="round" />
+        <circle cx={54.4} cy={47.6} r={2} fill="#2b2b38" />
+      </g>
+      <ellipse cx={37} cy={39.6} rx={13} ry={9.2} fill={g('body')} />
+      <path d="M40 32.6 c3 -1.2 6.2 0.8 5.2 4 c-1 3 -5 2.2 -6.2 0.2 c-1 -1.6 -0.4 -3.6 1 -4.2 Z M30 42.4 c2.2 -0.6 4 0.8 3.4 2.6 c-0.6 1.8 -3.4 1.6 -4 0.2 c-0.4 -1 -0.2 -2.4 0.6 -2.8 Z M46.4 41.6 c1.8 -0.2 3 1 2.4 2.4 c-0.6 1.2 -2.6 1 -3 0 c-0.4 -0.9 -0.2 -2.2 0.6 -2.4 Z" fill="#2b2b38" />
+      <Leg k="c" x={43} y={44} h={9.5} fill="#f1effa" foot="#f2c232" />
+      <Leg k="d" x={28} y={44} h={9.5} fill="#f1effa" foot="#f2c232" />
+      <g className="sprite-wing">
+        <path d="M38.4 31 C 40.4 22, 48 17, 55.4 18.6 C 52.4 20.6, 51.2 22.8, 51.2 25 C 49 24, 46.8 25.8, 46.4 28.2 C 43.8 27.6, 41 29, 38.4 31 Z" fill={g('wing')} />
+        <path d="M41 29 C 44 24, 48 21, 53 20 M43.6 28.4 C 46 25.6, 48.4 24.2, 50.6 23.8" stroke="#c8d3f5" strokeWidth={0.9} fill="none" strokeLinecap="round" />
+      </g>
+      <g className="sprite-head">
+        <path d="M15 22 C 12 19, 12 15, 14.6 13.4 C 14.6 16.4, 16.2 19, 18.2 20.6 Z M24.6 20.6 C 27.2 18, 28.6 14.6, 27.2 12.4 C 25.8 15.4, 24 17.6, 22 19 Z" fill={g('horn')} />
+        <ellipse cx={28.6} cy={25.4} rx={4.4} ry={2.2} transform="rotate(25 28.6 25.4)" fill="#ece9f6" />
+        <ellipse cx={28.8} cy={25.6} rx={2.6} ry={1.1} transform="rotate(25 28.6 25.4)" fill="#ffc2d1" />
+        <circle cx={20} cy={29} r={9.6} fill={g('body')} />
+        <path d="M23 21.6 c3 0 5.2 2 4.6 5.2 c-2 0.6 -4.6 -1 -4.6 -5.2 Z" fill="#2b2b38" />
+        <ellipse cx={13} cy={34.6} rx={6.6} ry={4.8} fill="#ffc2d1" />
+        <ellipse cx={11} cy={34} rx={0.9} ry={1.1} fill="#e07d98" />
+        <ellipse cx={15.4} cy={34.2} rx={0.9} ry={1.1} fill="#e07d98" />
+        <path d="M19.2 22.6 l1.4 2 l-1.4 2 l-1.4 -2 Z" fill={g('horn')} />
+        <BigEye x={18} y={28.4} r={3.3} asleep={asleep} />
+        <Blush x={23.4} y={33} />
+      </g>
+      <g className="sprite-halo" fill="none">
+        <ellipse cx={20} cy={10.4} rx={8} ry={2.4} stroke="#fff3b0" strokeWidth={4} opacity={0.7} />
+        <ellipse cx={20} cy={10.4} rx={8} ry={2.4} stroke="#f5c22b" strokeWidth={1.8} />
+      </g>
+    </>
+  )
+}
+
+const SPRITES: Record<string, SpriteDef> = { chick, cat, dog, rabbit, hamster, turtle, fox, panda, koala, otter, penguin, owl, octopus, peacock, sloth, dragon, unicorn, trex, holycow }
 
 export const hasSprite = (species: string) => species in SPRITES
 
@@ -572,7 +634,7 @@ function Sprite({ def, size, mode, rarity }: { def: SpriteDef; size: number; mod
   const u = useId().replace(/:/g, '')
   const id = (name: string) => `pet-${u}-${name}`
   const asleep = mode === 'sleep'
-  const shadow = def.shadow ?? { cx: 33, rx: 16 }
+  const shadow = def.shadow === false ? null : (def.shadow ?? { cx: 33, rx: 16 })
   return (
     <svg viewBox="0 0 64 64" width={size} height={size} className={cx('sprite', `sprite-${mode}`)} aria-hidden="true">
       <defs>
@@ -583,7 +645,7 @@ function Sprite({ def, size, mode, rarity }: { def: SpriteDef; size: number; mod
           </linearGradient>
         ))}
       </defs>
-      <ellipse cx={shadow.cx} cy={58} rx={shadow.rx} ry={2.6} fill="#000" opacity={0.12} />
+      {shadow && <ellipse cx={shadow.cx} cy={58} rx={shadow.rx} ry={2.6} fill="#000" opacity={0.12} />}
       {def.draw({ asleep, g: (name) => `url(#${id(name)})` })}
       {!asleep && <Sparkles rarity={rarity} />}
     </svg>

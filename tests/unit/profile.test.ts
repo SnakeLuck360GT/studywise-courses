@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HATCH_REVIEWS, RARITY_INFO, XP, COINS, hatch, levelCoins, levelOf, weekKey, weekStart, xpForLevel } from '@shared/profile'
+import { HATCH_REVIEWS, RARITIES, RARITY_INFO, XP, COINS, hatch, levelCoins, levelOf, weekKey, weekStart, xpForLevel } from '@shared/profile'
 
 let dir: string
 let profile: typeof import('../../src/main/services/profile')
@@ -56,14 +56,30 @@ describe('levels and weeks', () => {
   })
   it('hatches an egg into the same pet every time, roughly at its odds', () => {
     expect(hatch('egg-1', 'basic')).toEqual(hatch('egg-1', 'basic'))
-    const tally = { common: 0, rare: 0, epic: 0, legendary: 0 }
+    const tally = { common: 0, rare: 0, epic: 0, legendary: 0, mythical: 0 }
     for (let i = 0; i < 4000; i++) tally[hatch(`e${i}`, 'basic').rarity]++
     expect(tally.common / 4000).toBeGreaterThan(0.55)
     expect(tally.common / 4000).toBeLessThan(0.69)
     expect(tally.legendary).toBeGreaterThan(40)
-    const golden = { common: 0, rare: 0, epic: 0, legendary: 0 }
+    const golden = { common: 0, rare: 0, epic: 0, legendary: 0, mythical: 0 }
     for (let i = 0; i < 4000; i++) golden[hatch(`e${i}`, 'golden').rarity]++
     expect(golden.legendary).toBeGreaterThan(tally.legendary)
+  })
+  it('very rarely hatches the unlisted one, from either egg', () => {
+    let found = 0
+    let first = ''
+    for (let i = 0; i < 40_000; i++) {
+      const h = hatch(`m${i}`, i % 2 ? 'golden' : 'basic')
+      if (h.rarity === 'mythical') {
+        found++
+        first ||= h.species
+      }
+    }
+    // About 1 in 1000.
+    expect(found).toBeGreaterThan(15)
+    expect(found).toBeLessThan(80)
+    expect(first).toBe('holycow')
+    expect(RARITIES).not.toContain('mythical')
   })
 })
 

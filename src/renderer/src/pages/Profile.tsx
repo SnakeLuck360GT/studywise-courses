@@ -17,6 +17,7 @@ import {
   RARITY_INFO,
   XP,
   isUnlocked,
+  rarityRank,
   speciesOf,
   type Cosmetic,
   type EggKind,
@@ -333,7 +334,7 @@ function Inventory({ st, name, onPick }: { st: ProfileState; name: string | null
         {st.pets.length ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
             {[...st.pets]
-              .sort((a, b) => RARITIES.indexOf(b.rarity) - RARITIES.indexOf(a.rarity))
+              .sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity))
               .map((p) => (
                 <PetCard key={p.id} pet={p} st={st} />
               ))}

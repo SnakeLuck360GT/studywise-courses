@@ -15,9 +15,10 @@ export const RARITY_TONE: Record<Rarity, string> = {
   common: 'text-muted bg-surface-2',
   rare: 'text-[#2f6fe0] bg-[#e4eeff] dark:text-[#8db4ff] dark:bg-[#17243f]',
   epic: 'text-[#8a3ffc] bg-[#f1e8ff] dark:text-[#c4a1ff] dark:bg-[#271a3f]',
-  legendary: 'text-[#b7791f] bg-[#fff4d6] dark:text-[#f5c451] dark:bg-[#33280f]'
+  legendary: 'text-[#b7791f] bg-[#fff4d6] dark:text-[#f5c451] dark:bg-[#33280f]',
+  mythical: 'text-white bg-[linear-gradient(90deg,#f7b733,#fc4a7a,#7f5cff)]'
 }
-const RARITY_BG: Record<Rarity, string> = { common: '#eef0f3', rare: '#dfeaff', epic: '#eee2ff', legendary: '#fff0c2' }
+const RARITY_BG: Record<Rarity, string> = { common: '#eef0f3', rare: '#dfeaff', epic: '#eee2ff', legendary: '#fff0c2', mythical: '#fff6e0' }
 
 export function RarityPill({ rarity, className }: { rarity: Rarity; className?: string }) {
   return <span className={cx('inline-flex items-center rounded-md px-1.5 py-px text-[0.72rem] font-semibold', RARITY_TONE[rarity], className)}>{RARITY_INFO[rarity].name}</span>
@@ -345,7 +346,7 @@ function LevelUp({ gain, onClose }: { gain: ProfileGain; onClose: () => void }) 
 
 /** Hatching, step by step: shaking, three cracks, then it opens and the pet jumps out. */
 const HATCH_STEPS = [0, 800, 1300, 1800, 2400, 2950] as const
-const BURST: Record<Rarity, string> = { common: '#c9ced8', rare: '#5b9bff', epic: '#a970ff', legendary: '#ffc83d' }
+const BURST: Record<Rarity, string> = { common: '#c9ced8', rare: '#5b9bff', epic: '#a970ff', legendary: '#ffc83d', mythical: '#ffe9a8' }
 const CONFETTI = ['#ffd54a', '#ff7ab6', '#7ad3ff', '#9b7bff', '#5fe0a6', '#ff9f5a']
 
 function Hatched({ pet, egg, onClose }: { pet: Pet; egg: EggKind; onClose: () => void }) {
@@ -378,7 +379,8 @@ function Hatched({ pet, egg, onClose }: { pet: Pet; egg: EggKind; onClose: () =>
     onClose()
   }
   const opened = step >= 4
-  const legendary = pet.rarity === 'legendary'
+  const mythical = pet.rarity === 'mythical'
+  const legendary = pet.rarity === 'legendary' || mythical
   return (
     <Modal open onClose={() => void done(false)}>
       <div className="flex flex-col items-center gap-3 pt-6 text-center">
@@ -386,11 +388,11 @@ function Hatched({ pet, egg, onClose }: { pet: Pet; egg: EggKind; onClose: () =>
           {opened && (
             <>
               <span className="hatch-burst pointer-events-none absolute inset-0 rounded-full" style={{ background: `radial-gradient(circle, ${BURST[pet.rarity]} 0%, transparent 65%)` }} />
-              {legendary && <span className="hatch-rays pointer-events-none absolute -inset-10 rounded-full" />}
+              {legendary && <span className={cx('hatch-rays pointer-events-none absolute -inset-10 rounded-full', mythical && 'hatch-rays-rainbow -inset-16')} />}
               {(legendary || pet.rarity === 'epic') && (
                 <span className="pointer-events-none absolute inset-0">
-                  {Array.from({ length: legendary ? 18 : 10 }, (_, i) => {
-                    const a = (i / (legendary ? 18 : 10)) * Math.PI * 2 + (i % 2) * 0.3
+                  {Array.from({ length: mythical ? 28 : legendary ? 18 : 10 }, (_, i) => {
+                    const a = (i / (mythical ? 28 : legendary ? 18 : 10)) * Math.PI * 2 + (i % 2) * 0.3
                     const d = 70 + (i % 3) * 18
                     return (
                       <span

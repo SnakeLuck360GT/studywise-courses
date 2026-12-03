@@ -325,6 +325,28 @@ function Collection({ st }: { st: ProfileState }) {
             </div>
           </div>
         ))}
+        {/* Never listed: it only appears once you've hatched one. */}
+        {SPECIES.mythical.some((sp) => owned.has(sp.id)) && (
+          <div>
+            <div className="mb-2 flex items-center gap-2">
+              <RarityPill rarity="mythical" />
+              <span className="text-[0.78rem] text-muted">×{RARITY_INFO.mythical.multiplier}</span>
+            </div>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-2">
+              {SPECIES.mythical
+                .filter((sp) => owned.has(sp.id))
+                .map((sp) => (
+                  <div key={sp.id} className="flex flex-col items-center gap-1 rounded-lg bg-surface-2 p-2 text-center" title={sp.name}>
+                    <PetArt species={sp.id} size={44} rarity="mythical" className="pet-mythical" />
+                    <span className="text-[0.74rem] font-medium text-ink">
+                      {sp.name}
+                      {(owned.get(sp.id) ?? 0) > 1 ? ` ×${owned.get(sp.id)}` : ''}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
       </div>
     </Card>
   )

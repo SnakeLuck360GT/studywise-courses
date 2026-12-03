@@ -116,17 +116,25 @@ export function isUnlocked(c: Cosmetic, level: number, achievements: Set<string>
 // ---------------------------------------------------------------------------
 // Pets
 
-export type Rarity = 'common' | 'rare' | 'epic' | 'legendary'
-export const RARITIES: Rarity[] = ['common', 'rare', 'epic', 'legendary']
+/** The rarities the shop and the collection list. */
+export type ListedRarity = 'common' | 'rare' | 'epic' | 'legendary'
+/** One more is never listed: it only shows once someone has hatched it. */
+export type Rarity = ListedRarity | 'mythical'
+export const RARITIES: ListedRarity[] = ['common', 'rare', 'epic', 'legendary']
 export const RARITY_INFO: Record<Rarity, { name: string; multiplier: number }> = {
   common: { name: 'Common', multiplier: 1.1 },
   rare: { name: 'Rare', multiplier: 1.25 },
   epic: { name: 'Epic', multiplier: 1.5 },
-  legendary: { name: 'Legendary', multiplier: 2 }
+  legendary: { name: 'Legendary', multiplier: 2 },
+  mythical: { name: 'Mythical', multiplier: 3 }
 }
+/** Rarest first sorts by this (highest is rarest). */
+export const rarityRank = (r: Rarity) => (r === 'mythical' ? RARITIES.length : RARITIES.indexOf(r))
+/** Any egg's chance of the unlisted one, rolled before its rarity. */
+export const MYTHICAL_CHANCE = 0.001
 
 export type EggKind = 'basic' | 'golden'
-export const EGGS: Record<EggKind, { name: string; price: number; odds: Record<Rarity, number>; blurb: string }> = {
+export const EGGS: Record<EggKind, { name: string; price: number; odds: Record<ListedRarity, number>; blurb: string }> = {
   basic: { name: 'Egg', price: 150, odds: { common: 62, rare: 26, epic: 9, legendary: 3 }, blurb: 'Could be anything. Probably a common.' },
   golden: { name: 'Golden egg', price: 400, odds: { common: 30, rare: 40, epic: 22, legendary: 8 }, blurb: 'Much better odds of something rare.' }
 }
@@ -160,7 +168,8 @@ export const SPECIES: Record<Rarity, { id: string; name: string; emoji: string }
     { id: 'dragon', name: 'Dragon', emoji: '🐉' },
     { id: 'unicorn', name: 'Unicorn', emoji: '🦄' },
     { id: 'trex', name: 'T. rex', emoji: '🦖' }
-  ]
+  ],
+  mythical: [{ id: 'holycow', name: 'Holy Cow', emoji: '🐄' }]
 }
 /** "a" or "an" for a word: an octopus, an epic owl, a unicorn. */
 export const aOrAn = (word: string) => (/^[aeio]/i.test(word) || /^u(?!ni)/i.test(word) ? 'an' : 'a')
@@ -182,10 +191,11 @@ export function seeded(text: string): number {
 
 /** What an egg hatches into: decided by its id, so it's the same on every device. */
 export function hatch(eggId: string, kind: EggKind): { rarity: Rarity; species: string } {
+  if (seeded(`${eggId}:mythical`) < MYTHICAL_CHANCE) return { rarity: 'mythical', species: SPECIES.mythical[0].id }
   const odds = EGGS[kind].odds
   const total = RARITIES.reduce((n, r) => n + odds[r], 0)
   let roll = seeded(`${eggId}:rarity`) * total
-  let rarity: Rarity = 'common'
+  let rarity: ListedRarity = 'common'
   for (const r of RARITIES) {
     if (roll < odds[r]) {
       rarity = r
