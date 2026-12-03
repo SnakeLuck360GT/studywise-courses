@@ -44,6 +44,8 @@ import { WeekPage } from './pages/Week'
 import { IS_MOBILE } from './lib/platform'
 import { offerCloudSync } from './components/PhoneSync'
 import { MobileTopBar, MobileTabBar, MobileOnboarding, STUDY_ROUTES } from './components/MobileShell'
+import { startProfile, onProfileGains } from './lib/profile'
+import { Celebrations } from './components/ProfileBits'
 
 const Learn = lazy(() => import('./pages/Learn').then((m) => ({ default: m.Learn })))
 const TopicPage = lazy(() => import('./pages/Topic').then((m) => ({ default: m.TopicPage })))
@@ -51,6 +53,7 @@ const WeekTestPage = lazy(() => import('./pages/WeekTest').then((m) => ({ defaul
 const CourseTestPage = lazy(() => import('./pages/CourseTest').then((m) => ({ default: m.CourseTestPage })))
 const WalkthroughPage = lazy(() => import('./pages/Walkthrough').then((m) => ({ default: m.WalkthroughPage })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
+const ProfilePage = lazy(() => import('./pages/Profile').then((m) => ({ default: m.ProfilePage })))
 
 type Theme = 'system' | 'light' | 'dark'
 
@@ -88,6 +91,8 @@ export function App() {
       useStore.getState().setJobs(await api.jobs.list())
       if (!s['onboarding.done']) setOnboarding(true)
       setReady(true)
+      // Today's login coins, and your profile for the top bar.
+      void startProfile()
       // Connected to a marketplace and cloud sync not decided yet: offer it once, after things settle.
       if (s['onboarding.done'] && !IS_MOBILE) setTimeout(() => void offerCloudSync(), 4000)
     })()
@@ -122,6 +127,7 @@ export function App() {
         const st = useStore.getState()
         if (ev.type === 'fullscreen') document.documentElement.classList.toggle('is-fullscreen', ev.on)
         if (ev.type === 'claude:status') st.setClaude(ev.status)
+        if (ev.type === 'profile') onProfileGains(ev.gains)
         // Another device synced changes into this library: show them.
         if (ev.type === 'sync' && ev.received) {
           useStore.setState({ synced: st.synced + 1 })
@@ -253,6 +259,7 @@ export function App() {
       'go.courses': () => go({ name: 'courses' }),
       'go.tracker': () => go({ name: 'tracker' }),
       'go.market': () => go({ name: 'market' }),
+      'go.profile': () => go({ name: 'profile' }),
       'go.notes': () => go({ name: 'notes', id: (useStore.getState().route as { id?: string }).id ?? null }),
       'go.jobs': () => go({ name: 'jobs' }),
       'view.jobs': () => go({ name: 'jobs' }),
@@ -459,6 +466,7 @@ export function App() {
       <MarketMatchesHost />
       <DropChooser />
       <Toasts />
+      <Celebrations />
       {onboarding && (IS_MOBILE ? <MobileOnboarding onDone={() => setOnboarding(false)} /> : <Onboarding onDone={() => setOnboarding(false)} />)}
       {dragging && !IS_MOBILE && (
         <div className="fade-in pointer-events-none fixed inset-3 z-[70] grid place-items-center rounded-xl border-4 border-dashed border-accent bg-accent-soft/80 backdrop-blur-sm">
@@ -498,6 +506,8 @@ function Page({ route }: { route: Route }) {
       return <Notes noteId={route.id ?? null} />
     case 'settings':
       return <Settings tab={route.tab} />
+    case 'profile':
+      return <ProfilePage tab={route.tab} />
     case 'jobs':
       return <Jobs />
     case 'courses':

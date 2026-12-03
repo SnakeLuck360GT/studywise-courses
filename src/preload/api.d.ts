@@ -3,6 +3,7 @@ import type { JobInfo, ClaudeStatus, UsageLimits, LinkStatus, CloudStatus } from
 import type { UpdateStatus } from '../shared/update'
 import type { CodeAddonId } from '../shared/codeAddons'
 import type { MakeNudge, WeekRequest } from '../shared/market'
+import type { ProfileGain } from '../shared/profile'
 
 export type StudywiseEvent =
   | { type: 'ai:delta'; streamId: string; text: string }
@@ -27,6 +28,8 @@ export type StudywiseEvent =
   | { type: 'market:nudge'; nudge: MakeNudge }
   /** A code add-on is downloading (0–1). */
   | { type: 'code:install'; addon: CodeAddonId; fraction: number }
+  /** You earned experience, coins, a level, a pet or an achievement. */
+  | { type: 'profile'; gains: ProfileGain[] }
 
 declare global {
   interface Window {

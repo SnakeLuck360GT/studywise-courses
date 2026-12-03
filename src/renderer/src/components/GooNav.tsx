@@ -6,6 +6,8 @@ import { cx, Kbd } from './ui'
 import { runCommand } from '../lib/commands'
 import { UsageMeter } from './UsageMeter'
 import { OfflineButton } from './Offline'
+import { ProfileButton, PetBuddy } from './ProfileBits'
+import { useProfile } from '../lib/profile'
 
 // Top navigation. Hovering a link sends three soft blobs after it at slightly
 // different speeds; an SVG goo filter (in index.html) melts them together.
@@ -39,6 +41,11 @@ export function GooNav() {
   // Where the links go: centred in the window, nudged into the free gap, beside the logo without its
   // name (compact), or folded into the menu.
   const [fit, setFit] = useState<{ left: number | null; collapsed: boolean; compact: boolean }>({ left: null, collapsed: false, compact: false })
+  // The gap between the logo and the links, where your pet wanders.
+  const [petZone, setPetZone] = useState<{ left: number; width: number } | null>(null)
+  const petSlotRef = useRef<HTMLDivElement>(null)
+  // With a pet out, the logo keeps a little room beside it so the links leave it space to wander.
+  const petOut = useProfile((s) => !!(s.state?.prefs.enabled && s.state.prefs.activePet && s.state.pets.some((p) => p.id === s.state?.prefs.activePet)))
   const brandTextRef = useRef<HTMLSpanElement>(null)
   /** The app's name beside the logo, with its gap: the room hiding it makes. */
   const brandTextW = useRef(0)
@@ -104,6 +111,14 @@ export function GooNav() {
       // With the app's name if there's room; then without it, before folding the links into the menu.
       const next = placeAt(leftFull, false) ?? placeAt(leftCompact, true) ?? { left: null, collapsed: true, compact: false }
       setFit((f) => (f.left === next.left && f.collapsed === next.collapsed && f.compact === next.compact ? f : next))
+      // The pet's gap: from the logo (as it'll be laid out) to the links, or to the tools when they're folded away.
+      const slot = petSlotRef.current
+      // The slot moves over when the app's name is about to show or hide.
+      const nameShift = (next.compact ? 0 : brandTextW.current) - (shown ? brandTextW.current : 0)
+      const zoneLeft = slot ? slot.getBoundingClientRect().left - box.left + nameShift : (next.compact ? leftCompact : leftFull) - GAP + 6
+      const zoneRight = (next.collapsed ? rightEdge - menuW + GAP : (next.left ?? centred)) - 6
+      const zone = { left: Math.round(zoneLeft), width: Math.max(0, Math.round(zoneRight - zoneLeft)) }
+      setPetZone((z) => (z && z.left === zone.left && z.width === zone.width ? z : zone))
       if (!next.collapsed) setOpen(false)
       placeActive()
     }
@@ -111,7 +126,7 @@ export function GooNav() {
     const ro = new ResizeObserver(measure)
     for (const el of [nav, brand, links, tools]) ro.observe(el)
     return () => ro.disconnect()
-  }, [placeActive])
+  }, [placeActive, petOut])
 
   // Windows convention: Alt+← / Alt+→ go back and forward.
   useEffect(() => {
@@ -169,6 +184,7 @@ export function GooNav() {
             Studywise Courses
           </span>
         </button>
+        {petOut && <div ref={petSlotRef} className="w-16 shrink-0" aria-hidden="true" />}
         </div>
 
         <div
@@ -204,11 +220,13 @@ export function GooNav() {
             ))}
           </div>
         </div>
+        <PetBuddy zone={petZone} />
         <div className="flex-1" />
 
         <div ref={toolsRef} className="flex shrink-0 items-center gap-3">
         <OfflineButton />
         <UsageMeter />
+        <ProfileButton />
         <button
           onClick={() => runCommand('palette')}
           className="no-drag hidden h-8 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[0.85rem] text-muted transition-colors hover:text-ink sm:flex"

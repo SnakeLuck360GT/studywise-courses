@@ -1,0 +1,163 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { HATCH_REVIEWS, RARITY_INFO, XP, COINS, hatch, levelCoins, levelOf, weekKey, weekStart, xpForLevel } from '@shared/profile'
+
+let dir: string
+let profile: typeof import('../../src/main/services/profile')
+let course: typeof import('../../src/main/services/course')
+let repo: typeof import('../../src/main/db/repo')
+let db: typeof import('../../src/main/db')
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'sw-profile-'))
+  process.env.STUDYWISE_DATA_DIR = dir
+  db = await import('../../src/main/db')
+  db.openDb(join(dir, 't.db'))
+  repo = await import('../../src/main/db/repo')
+  course = await import('../../src/main/services/course')
+  profile = await import('../../src/main/services/profile')
+})
+afterAll(() => {
+  db.closeDb()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const at = '2026-01-01T00:00:00.000Z'
+function addWeek(weekId: string, topicIds: string[]): void {
+  const d = db.getDb()
+  d.prepare("INSERT OR IGNORE INTO courses (id, name, created_at, updated_at) VALUES ('c1', 'Physics', ?, ?)").run(at, at)
+  d.prepare('INSERT INTO weeks (id, course_id, position, label, created_at) VALUES (?, ?, 0, ?, ?)').run(weekId, 'c1', `Week ${weekId}`, at)
+  topicIds.forEach((t, i) => d.prepare("INSERT INTO topics (id, course_id, week_id, key, position, plan, status, updated_at) VALUES (?, 'c1', ?, ?, ?, ?, 'ready', ?)").run(t, weekId, t, i, JSON.stringify({ title: `Topic ${t}` }), at))
+}
+const finish = (topicId: string) => course.saveProgress(topicId, { section: 1, done: true, answered: 0, correct: 0, checkScore: null, checkTotal: null, lastStudied: null })
+function review(n: number): void {
+  const deck = repo.createDeck({ name: `d${Math.random()}` })
+  const cards = repo.createCards(Array.from({ length: n }, (_, i) => ({ deck_id: deck.id, front: `q${i}`, back: `a${i}` })) as never)
+  for (const c of cards) repo.applyReview(c.id, 3, 'flashcard')
+}
+
+describe('levels and weeks', () => {
+  it('each level takes 25 XP more than the last', () => {
+    expect(xpForLevel(1)).toBe(0)
+    expect(xpForLevel(2)).toBe(100)
+    expect(xpForLevel(3)).toBe(225)
+    expect(levelOf(99)).toEqual({ level: 1, into: 99, need: 100 })
+    expect(levelOf(100)).toEqual({ level: 2, into: 0, need: 125 })
+    expect(levelOf(230).level).toBe(3)
+  })
+  it('names ISO weeks the way the server does', () => {
+    expect(weekKey(new Date('2026-12-03T10:00:00Z'))).toBe('2026-W49')
+    expect(weekKey(new Date('2027-01-01T10:00:00Z'))).toBe('2026-W53')
+    expect(weekKey(new Date('2026-01-01T00:00:00Z'))).toBe('2026-W01')
+    expect(weekStart(new Date('2026-12-03T10:00:00Z')).toISOString()).toBe('2026-11-30T00:00:00.000Z')
+    expect(weekStart(new Date('2026-11-29T23:00:00Z')).toISOString()).toBe('2026-11-23T00:00:00.000Z')
+  })
+  it('hatches an egg into the same pet every time, roughly at its odds', () => {
+    expect(hatch('egg-1', 'basic')).toEqual(hatch('egg-1', 'basic'))
+    const tally = { common: 0, rare: 0, epic: 0, legendary: 0 }
+    for (let i = 0; i < 4000; i++) tally[hatch(`e${i}`, 'basic').rarity]++
+    expect(tally.common / 4000).toBeGreaterThan(0.55)
+    expect(tally.common / 4000).toBeLessThan(0.69)
+    expect(tally.legendary).toBeGreaterThan(40)
+    const golden = { common: 0, rare: 0, epic: 0, legendary: 0 }
+    for (let i = 0; i < 4000; i++) golden[hatch(`e${i}`, 'golden').rarity]++
+    expect(golden.legendary).toBeGreaterThan(tally.legendary)
+  })
+})
+
+describe('earning', () => {
+  it('logs in once a day, and catches up quietly the first time', () => {
+    addWeek('w0', ['old'])
+    // Finished before profiles: saved without the reward, as an older version would have.
+    db.getDb().prepare("UPDATE topics SET progress = ? WHERE id = 'old'").run(JSON.stringify({ done: true }))
+    const first = profile.checkIn()
+    expect(first.caughtUp?.xp).toBe(XP.topic + XP.week)
+    expect(first.gains.some((g) => g.kind === 'login')).toBe(true)
+    // Caught-up rewards don't count towards this week's leaderboard.
+    expect(profile.getState().weekXp).toBe(0)
+    const again = profile.checkIn()
+    expect(again.caughtUp).toBeNull()
+    expect(again.gains.some((g) => g.kind === 'login')).toBe(false)
+  })
+
+  it('pays for a topic once, and for a week when every topic is done', () => {
+    addWeek('w1', ['t1', 't2'])
+    const before = profile.getState()
+    finish('t1')
+    let s = profile.getState()
+    expect(s.xp).toBe(before.xp + XP.topic)
+    finish('t1')
+    expect(profile.getState().xp).toBe(s.xp)
+    finish('t2')
+    s = profile.getState()
+    expect(s.xp).toBe(before.xp + 2 * XP.topic + XP.week)
+    expect(s.recent.some((e) => e.id === 'week:w1' && e.coins === COINS.week)).toBe(true)
+    expect(s.weekXp).toBe(2 * XP.topic + XP.week)
+    // Level ups pay coins.
+    expect(s.level).toBeGreaterThanOrEqual(3)
+    expect(s.recent.find((e) => e.id === 'level:2')?.coins).toBe(levelCoins(2))
+    expect(s.achievements.map((a) => a.id)).toEqual(expect.arrayContaining(['first_topic', 'first_week']))
+  })
+
+  it('pays for a deck review of enough cards, once a day per deck', () => {
+    expect(profile.deckDone('deck:a', 'A', 2).gains).toEqual([])
+    const g = profile.deckDone('deck:a', 'A', 10).gains
+    expect(g[0]).toMatchObject({ kind: 'deck', xp: XP.deck, coins: COINS.deck })
+    expect(profile.deckDone('deck:a', 'A', 10).gains).toEqual([])
+    expect(profile.deckDone('deck:b', 'B', 10).gains.length).toBeGreaterThan(0)
+  })
+})
+
+describe('eggs and pets', () => {
+  it('needs the coins, then hatches after enough reviews and multiplies coins', () => {
+    const d = db.getDb()
+    const coins = profile.getState().coins
+    if (coins > 10) d.prepare("INSERT INTO profile_events (id, kind, xp, coins, at) VALUES ('test:drain', 'buy', 0, ?, ?)").run(-(coins - 10), at)
+    expect(() => profile.buyEgg('basic')).toThrow(/costs/)
+    d.prepare("INSERT INTO profile_events (id, kind, xp, coins, at) VALUES ('test:gift', 'level', 0, 1000, ?)").run(at)
+    let s = profile.buyEgg('basic')
+    s = profile.buyEgg('golden')
+    expect(s.eggs).toHaveLength(2)
+    expect(s.eggs[0].started_at).not.toBeNull()
+    expect(s.eggs[1].started_at).toBeNull()
+    review(HATCH_REVIEWS - 1)
+    expect(profile.getState().pets).toHaveLength(0)
+    expect(profile.getState().eggs[0].progress).toBe(HATCH_REVIEWS - 1)
+    review(1)
+    s = profile.getState()
+    expect(s.pets).toHaveLength(1)
+    expect(s.eggs).toHaveLength(1)
+    expect(s.eggs[0].started_at).not.toBeNull()
+    expect(s.prefs.activePet).toBe(s.pets[0].id)
+    const mult = RARITY_INFO[s.pets[0].rarity].multiplier
+    expect(s.multiplier).toBe(mult)
+    const g = profile.deckDone('deck:c', 'C', 10).gains
+    expect(g[0].coins).toBe(Math.round(COINS.deck * mult))
+  })
+})
+
+describe('prefs', () => {
+  it('only lets you wear what you’ve unlocked', () => {
+    expect(() => profile.setPrefs({ banner: 'prism' })).toThrow(/level 40/)
+    expect(() => profile.setPrefs({ banner: 'champion' })).toThrow(/achievement/)
+    expect(profile.setPrefs({ banner: 'dawn' }).prefs.banner).toBe('dawn')
+    expect(() => profile.setPrefs({ avatar: 'pet:nope' })).toThrow()
+    expect(() => profile.setPrefs({ avatar: 'https://example.com/x.png' })).toThrow()
+    const s = profile.setPrefs({ avatar: 'fox' })
+    expect(s.achievements.map((a) => a.id)).toContain('make_it_yours')
+  })
+
+  it('earns nothing while rewards are off', () => {
+    addWeek('w2', ['t3'])
+    profile.setPrefs({ enabled: false })
+    const xp = profile.getState().xp
+    finish('t3')
+    expect(profile.deckDone('deck:z', 'Z', 10).gains).toEqual([])
+    expect(profile.getState().xp).toBe(xp)
+    // Turning them back on catches up on topics finished meanwhile.
+    profile.setPrefs({ enabled: true })
+    expect(profile.getState().xp).toBe(xp + XP.topic + XP.week)
+  })
+})

@@ -8,6 +8,7 @@ import { getDb, uid, now, json } from '../db'
 import { withPointCount } from '@shared/ssText'
 import * as repo from '../db/repo'
 import { placeNote } from './noteOrder'
+import { topicProgressed } from './profile'
 import { runAI } from '../ai'
 import { paths } from '../paths'
 import { extractText, pdfPageCount, IMAGE_EXT, isImageFile } from '../files'
@@ -2732,6 +2733,14 @@ export function saveProgress(topicId: string, progress: TopicProgress): Topic {
   setTopic(topicId, { progress: JSON.stringify({ ...progress, lastStudied: now() }) })
   refreshDormancy(topicId)
   touchCourse(getTopic(topicId).course_id)
+  // Finishing a topic (and with it, maybe its week) earns experience.
+  if (progress.done) {
+    try {
+      topicProgressed(topicId)
+    } catch (e) {
+      console.error('[profile]', e)
+    }
+  }
   return getTopic(topicId)
 }
 

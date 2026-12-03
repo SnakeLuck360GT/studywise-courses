@@ -386,6 +386,12 @@ export function writeReviewState(r: ReviewState): void {
 export function getReviewState(cardId: string): ReviewState | null {
   return (getDb().prepare('SELECT * FROM review_state WHERE card_id = ?').get(cardId) as ReviewState | undefined) ?? null
 }
+const reviewHooks = new Set<(at: Date) => void>()
+/** Runs after every card rating (the profile's eggs and achievements listen). */
+export function onReview(fn: (at: Date) => void): () => void {
+  reviewHooks.add(fn)
+  return () => reviewHooks.delete(fn)
+}
 export function applyReview(cardId: string, rating: 1 | 2 | 3 | 4, source: 'flashcard' | 'learn', at = new Date()): ReviewState {
   const card = getCard(cardId)
   const existing = getReviewState(cardId)
@@ -414,6 +420,13 @@ export function applyReview(cardId: string, rating: 1 | 2 | 3 | 4, source: 'flas
     // Rating a card means you've met it: it's in spaced review from now on.
     d.prepare('UPDATE cards SET dormant = 0 WHERE id = ? AND dormant = 1').run(cardId)
   })()
+  for (const fn of reviewHooks) {
+    try {
+      fn(at)
+    } catch (e) {
+      console.error('[review hook]', e)
+    }
+  }
   return next
 }
 /** Cards still waiting for you to study their topic (see course.refreshDormancy). */

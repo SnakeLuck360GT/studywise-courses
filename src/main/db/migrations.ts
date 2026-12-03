@@ -333,6 +333,29 @@ export const MIGRATIONS: string[] = [
   `,
   /* 22: a topic can have a coding walkthrough of its own (JSON), separate from its week's */ `
   ALTER TABLE topics ADD COLUMN walkthrough TEXT;
+  `,
+  /* 23: your profile: experience and coins earned or spent (an id per reason, e.g. topic:<id>, so nothing is paid twice), and eggs and pets */ `
+  CREATE TABLE profile_events (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    xp INTEGER NOT NULL DEFAULT 0,
+    coins INTEGER NOT NULL DEFAULT 0,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX profile_events_at ON profile_events(at);
+  CREATE TABLE profile_items (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    egg TEXT NOT NULL DEFAULT 'basic',
+    species TEXT,
+    rarity TEXT,
+    name TEXT NOT NULL DEFAULT '',
+    started_at TEXT,
+    hatched_at TEXT,
+    created_at TEXT NOT NULL
+  );
+  ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 23))}
   `
 ]
 

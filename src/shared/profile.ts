@@ -1,0 +1,396 @@
+// Your profile: a picture, your marketplace name, experience and levels,
+// coins, pets that hatch from eggs, achievements, and the cosmetics levels
+// unlock. Everything here is pure (no database), so the desktop, the phone and
+// the tests share it. The bookkeeping is in src/main/services/profile.ts.
+
+/** Prefs that sync between your devices (a synced settings map, see SYNCED_SETTINGS). */
+export const PROFILE_PREFS_SETTING = 'profile.prefs'
+/** This device only: the pet in the top bar is asleep. */
+export const PET_ASLEEP_SETTING = 'profile.petAsleep'
+
+// ---------------------------------------------------------------------------
+// Rewards
+
+export const XP = { topic: 50, week: 150, deck: 30 } as const
+export const COINS = { week: 50, deck: 15, login: 10, weeklyWin: 300 } as const
+/** Fewer cards than this and finishing a deck review doesn't count (no farming a one-card deck). */
+export const DECK_MIN_REVIEWS = 5
+/** At most this many deck rewards a day, across every deck. */
+export const DECK_REWARDS_PER_DAY = 10
+/** Logging in on consecutive days adds this many coins a day, up to LOGIN_STREAK_MAX extra. */
+export const LOGIN_STREAK_BONUS = 2
+export const LOGIN_STREAK_MAX = 20
+export const loginCoins = (streak: number) => COINS.login + Math.min(LOGIN_STREAK_MAX, Math.max(0, streak - 1) * LOGIN_STREAK_BONUS)
+/** Coins for reaching a level. */
+export const levelCoins = (level: number) => 20 + 5 * level
+
+// ---------------------------------------------------------------------------
+// Levels: each one takes 25 XP more than the last (100 to reach level 2).
+
+const stepFor = (level: number) => 100 + 25 * (level - 1)
+/** Total XP needed to reach a level (level 1 is 0). */
+export function xpForLevel(level: number): number {
+  let total = 0
+  for (let l = 1; l < level; l++) total += stepFor(l)
+  return total
+}
+export function levelOf(xp: number): { level: number; into: number; need: number } {
+  let level = 1
+  let base = 0
+  while (xp >= base + stepFor(level)) {
+    base += stepFor(level)
+    level++
+  }
+  return { level, into: xp - base, need: stepFor(level) }
+}
+
+// ---------------------------------------------------------------------------
+// Cosmetics
+
+export interface Cosmetic {
+  id: string
+  name: string
+  /** Reached at this level, or (with `achievement`) by earning that achievement. */
+  level?: number
+  achievement?: string
+}
+
+/** Banners behind your name on the profile page and the leaderboard. CSS in styles.css (.banner-<id>). */
+export const BANNERS: Cosmetic[] = [
+  { id: 'plain', name: 'Plain', level: 1 },
+  { id: 'dawn', name: 'Dawn', level: 2 },
+  { id: 'meadow', name: 'Meadow', level: 4 },
+  { id: 'ocean', name: 'Ocean', level: 6 },
+  { id: 'sunset', name: 'Sunset', level: 8 },
+  { id: 'aurora', name: 'Aurora', level: 10 },
+  { id: 'grid', name: 'Blueprint', level: 13 },
+  { id: 'nebula', name: 'Nebula', level: 16 },
+  { id: 'ember', name: 'Ember', level: 20 },
+  { id: 'gold', name: 'Molten gold', level: 25 },
+  { id: 'cosmos', name: 'Cosmos', level: 32 },
+  { id: 'prism', name: 'Prism', level: 40 },
+  { id: 'champion', name: 'Champion', achievement: 'champion' },
+  { id: 'dragon', name: 'Dragon’s hoard', achievement: 'legendary_pet' }
+]
+
+/** How your name is written. CSS in styles.css (.name-<id>). */
+export const NAME_STYLES: Cosmetic[] = [
+  { id: 'plain', name: 'Plain', level: 1 },
+  { id: 'accent', name: 'Accent', level: 3 },
+  { id: 'mint', name: 'Mint', level: 5 },
+  { id: 'ocean', name: 'Ocean', level: 7 },
+  { id: 'sunset', name: 'Sunset', level: 9 },
+  { id: 'glow', name: 'Neon glow', level: 12 },
+  { id: 'gold', name: 'Gold', level: 15 },
+  { id: 'rainbow', name: 'Rainbow', level: 18 },
+  { id: 'galaxy', name: 'Galaxy', level: 24 },
+  { id: 'shimmer', name: 'Shimmer', level: 30 },
+  { id: 'inferno', name: 'Inferno', level: 38 },
+  { id: 'crown', name: 'Champion', achievement: 'champion' }
+]
+
+/** Pictures to pick from (or upload your own, or show a pet you've hatched). */
+export const AVATARS: { id: string; emoji: string; bg: string }[] = [
+  { id: 'owl', emoji: '🦉', bg: '#e9defc' },
+  { id: 'fox', emoji: '🦊', bg: '#ffe4cc' },
+  { id: 'cat', emoji: '🐱', bg: '#fdf0c4' },
+  { id: 'frog', emoji: '🐸', bg: '#d8f5d0' },
+  { id: 'panda', emoji: '🐼', bg: '#e6e8ec' },
+  { id: 'penguin', emoji: '🐧', bg: '#d4e9fb' },
+  { id: 'bee', emoji: '🐝', bg: '#fff1b8' },
+  { id: 'octopus', emoji: '🐙', bg: '#ffd9e2' },
+  { id: 'books', emoji: '📚', bg: '#dce6ff' },
+  { id: 'rocket', emoji: '🚀', bg: '#e0e7ff' },
+  { id: 'brain', emoji: '🧠', bg: '#ffe0ea' },
+  { id: 'star', emoji: '⭐', bg: '#fff3c4' },
+  { id: 'cactus', emoji: '🌵', bg: '#dcf3dc' },
+  { id: 'robot', emoji: '🤖', bg: '#e3e8ef' },
+  { id: 'alien', emoji: '👾', bg: '#ece0ff' },
+  { id: 'flame', emoji: '🔥', bg: '#ffe2d1' }
+]
+
+export function isUnlocked(c: Cosmetic, level: number, achievements: Set<string>): boolean {
+  return c.achievement ? achievements.has(c.achievement) : level >= (c.level ?? 1)
+}
+
+// ---------------------------------------------------------------------------
+// Pets
+
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary'
+export const RARITIES: Rarity[] = ['common', 'rare', 'epic', 'legendary']
+export const RARITY_INFO: Record<Rarity, { name: string; multiplier: number }> = {
+  common: { name: 'Common', multiplier: 1.1 },
+  rare: { name: 'Rare', multiplier: 1.25 },
+  epic: { name: 'Epic', multiplier: 1.5 },
+  legendary: { name: 'Legendary', multiplier: 2 }
+}
+
+export type EggKind = 'basic' | 'golden'
+export const EGGS: Record<EggKind, { name: string; price: number; odds: Record<Rarity, number>; blurb: string }> = {
+  basic: { name: 'Egg', price: 150, odds: { common: 62, rare: 26, epic: 9, legendary: 3 }, blurb: 'Could be anything. Probably a common.' },
+  golden: { name: 'Golden egg', price: 400, odds: { common: 30, rare: 40, epic: 22, legendary: 8 }, blurb: 'Much better odds of something rare.' }
+}
+/** Card reviews an egg needs before it hatches. */
+export const HATCH_REVIEWS = 25
+
+/** Every species is drawn as an SVG sprite (renderer components/PetArt.tsx); the emoji is a fallback, and for text. */
+export const SPECIES: Record<Rarity, { id: string; name: string; emoji: string }[]> = {
+  common: [
+    { id: 'chick', name: 'Chick', emoji: '🐤' },
+    { id: 'cat', name: 'Cat', emoji: '🐈' },
+    { id: 'dog', name: 'Pup', emoji: '🐕' },
+    { id: 'rabbit', name: 'Bunny', emoji: '🐇' },
+    { id: 'hamster', name: 'Hamster', emoji: '🐹' },
+    { id: 'turtle', name: 'Turtle', emoji: '🐢' }
+  ],
+  rare: [
+    { id: 'fox', name: 'Fox', emoji: '🦊' },
+    { id: 'panda', name: 'Panda', emoji: '🐼' },
+    { id: 'koala', name: 'Koala', emoji: '🐨' },
+    { id: 'otter', name: 'Otter', emoji: '🦦' },
+    { id: 'penguin', name: 'Penguin', emoji: '🐧' }
+  ],
+  epic: [
+    { id: 'owl', name: 'Owl', emoji: '🦉' },
+    { id: 'octopus', name: 'Octopus', emoji: '🐙' },
+    { id: 'peacock', name: 'Peacock', emoji: '🦚' },
+    { id: 'sloth', name: 'Sloth', emoji: '🦥' }
+  ],
+  legendary: [
+    { id: 'dragon', name: 'Dragon', emoji: '🐉' },
+    { id: 'unicorn', name: 'Unicorn', emoji: '🦄' },
+    { id: 'trex', name: 'T. rex', emoji: '🦖' }
+  ]
+}
+/** "a" or "an" for a word: an octopus, an epic owl, a unicorn. */
+export const aOrAn = (word: string) => (/^[aeio]/i.test(word) || /^u(?!ni)/i.test(word) ? 'an' : 'a')
+export const speciesOf = (id: string) => Object.values(SPECIES).flat().find((s) => s.id === id)
+
+/** A number from 0 to 1 that's always the same for the same text, so every device hatches an egg into the same pet. */
+export function seeded(text: string): number {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  // One round of mixing so nearby ids land far apart.
+  h ^= h >>> 15
+  h = Math.imul(h, 2246822507)
+  h ^= h >>> 13
+  return (h >>> 0) / 4294967296
+}
+
+/** What an egg hatches into: decided by its id, so it's the same on every device. */
+export function hatch(eggId: string, kind: EggKind): { rarity: Rarity; species: string } {
+  const odds = EGGS[kind].odds
+  const total = RARITIES.reduce((n, r) => n + odds[r], 0)
+  let roll = seeded(`${eggId}:rarity`) * total
+  let rarity: Rarity = 'common'
+  for (const r of RARITIES) {
+    if (roll < odds[r]) {
+      rarity = r
+      break
+    }
+    roll -= odds[r]
+  }
+  const list = SPECIES[rarity]
+  return { rarity, species: list[Math.floor(seeded(`${eggId}:species`) * list.length)].id }
+}
+
+// ---------------------------------------------------------------------------
+// Achievements
+
+export interface ProfileStats {
+  topics: number
+  weeks: number
+  decks: number
+  reviews: number
+  /** Longest run of days logged in. */
+  bestStreak: number
+  level: number
+  pets: number
+  /** Rarities hatched. */
+  rarities: Rarity[]
+  weeklyWins: number
+  coinsSpent: number
+  customised: boolean
+  nightOwl: boolean
+  earlyBird: boolean
+}
+
+export interface AchievementDef {
+  id: string
+  name: string
+  description: string
+  emoji: string
+  coins: number
+  /** How far along you are, for a progress bar: [have, need]. */
+  progress: (s: ProfileStats) => [number, number]
+}
+
+const count = (key: keyof ProfileStats, need: number) => (s: ProfileStats) => [Math.min(Number(s[key]), need), need] as [number, number]
+const flag = (test: (s: ProfileStats) => boolean) => (s: ProfileStats) => [test(s) ? 1 : 0, 1] as [number, number]
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  { id: 'first_topic', name: 'First steps', description: 'Finish your first topic', emoji: '👣', coins: 20, progress: count('topics', 1) },
+  { id: 'topics_10', name: 'Getting into it', description: 'Finish 10 topics', emoji: '📖', coins: 50, progress: count('topics', 10) },
+  { id: 'topics_50', name: 'Bookworm', description: 'Finish 50 topics', emoji: '🐛', coins: 150, progress: count('topics', 50) },
+  { id: 'topics_100', name: 'Walking library', description: 'Finish 100 topics', emoji: '🏛️', coins: 300, progress: count('topics', 100) },
+  { id: 'first_week', name: 'Week one, done', description: 'Complete every topic in a week', emoji: '📅', coins: 50, progress: count('weeks', 1) },
+  { id: 'weeks_5', name: 'On a roll', description: 'Complete 5 weeks', emoji: '🎳', coins: 100, progress: count('weeks', 5) },
+  { id: 'weeks_10', name: 'Half a module', description: 'Complete 10 weeks', emoji: '🧭', coins: 200, progress: count('weeks', 10) },
+  { id: 'weeks_25', name: 'Semester slayer', description: 'Complete 25 weeks', emoji: '⚔️', coins: 500, progress: count('weeks', 25) },
+  { id: 'first_deck', name: 'Shuffled', description: 'Get through a whole flashcard review', emoji: '🃏', coins: 20, progress: count('decks', 1) },
+  { id: 'decks_10', name: 'Card shark', description: 'Get through 10 flashcard reviews', emoji: '🦈', coins: 75, progress: count('decks', 10) },
+  { id: 'decks_50', name: 'Deck master', description: 'Get through 50 flashcard reviews', emoji: '🎴', coins: 250, progress: count('decks', 50) },
+  { id: 'reviews_100', name: 'Hundred cards', description: 'Review 100 cards', emoji: '💯', coins: 30, progress: count('reviews', 100) },
+  { id: 'reviews_500', name: 'Recall machine', description: 'Review 500 cards', emoji: '⚙️', coins: 100, progress: count('reviews', 500) },
+  { id: 'reviews_1000', name: 'Memory palace', description: 'Review 1,000 cards', emoji: '🏰', coins: 200, progress: count('reviews', 1000) },
+  { id: 'reviews_5000', name: 'Total recall', description: 'Review 5,000 cards', emoji: '🧠', coins: 600, progress: count('reviews', 5000) },
+  { id: 'streak_3', name: 'Habit forming', description: 'Open Studywise 3 days in a row', emoji: '🌱', coins: 25, progress: count('bestStreak', 3) },
+  { id: 'streak_7', name: 'A full week', description: 'Open Studywise 7 days in a row', emoji: '🔥', coins: 75, progress: count('bestStreak', 7) },
+  { id: 'streak_14', name: 'Fortnight', description: 'Open Studywise 14 days in a row', emoji: '🌟', coins: 150, progress: count('bestStreak', 14) },
+  { id: 'streak_30', name: 'Unstoppable', description: 'Open Studywise 30 days in a row', emoji: '🚀', coins: 400, progress: count('bestStreak', 30) },
+  { id: 'streak_100', name: 'Centurion', description: 'Open Studywise 100 days in a row', emoji: '🏆', coins: 1000, progress: count('bestStreak', 100) },
+  { id: 'level_5', name: 'Level 5', description: 'Reach level 5', emoji: '🥉', coins: 50, progress: count('level', 5) },
+  { id: 'level_10', name: 'Level 10', description: 'Reach level 10', emoji: '🥈', coins: 150, progress: count('level', 10) },
+  { id: 'level_25', name: 'Level 25', description: 'Reach level 25', emoji: '🥇', coins: 500, progress: count('level', 25) },
+  { id: 'first_pet', name: 'It’s hatching!', description: 'Hatch your first pet', emoji: '🐣', coins: 40, progress: count('pets', 1) },
+  { id: 'rare_pet', name: 'Rare find', description: 'Hatch a rare pet or better', emoji: '💎', coins: 75, progress: flag((s) => s.rarities.some((r) => r !== 'common')) },
+  { id: 'legendary_pet', name: 'Legendary', description: 'Hatch a legendary pet', emoji: '🐉', coins: 300, progress: flag((s) => s.rarities.includes('legendary')) },
+  { id: 'pets_5', name: 'Menagerie', description: 'Own 5 pets', emoji: '🏡', coins: 150, progress: count('pets', 5) },
+  { id: 'night_owl', name: 'Night owl', description: 'Review a card between midnight and 4am', emoji: '🌙', coins: 25, progress: flag((s) => s.nightOwl) },
+  { id: 'early_bird', name: 'Early bird', description: 'Review a card between 5am and 7am', emoji: '🌅', coins: 25, progress: flag((s) => s.earlyBird) },
+  { id: 'big_spender', name: 'Big spender', description: 'Spend 500 coins', emoji: '🛍️', coins: 50, progress: count('coinsSpent', 500) },
+  { id: 'make_it_yours', name: 'Make it yours', description: 'Pick a profile picture and a banner', emoji: '🎨', coins: 15, progress: flag((s) => s.customised) },
+  { id: 'champion', name: 'Weekly champion', description: 'Top the weekly leaderboard', emoji: '👑', coins: 200, progress: count('weeklyWins', 1) }
+]
+
+export const achievementDone = (a: AchievementDef, s: ProfileStats) => {
+  const [have, need] = a.progress(s)
+  return have >= need
+}
+
+// ---------------------------------------------------------------------------
+// Weeks, for the weekly leaderboard: ISO weeks in UTC, starting Monday. The server uses the same.
+
+export function weekKey(d: Date): string {
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+  const day = t.getUTCDay() || 7
+  t.setUTCDate(t.getUTCDate() + 4 - day)
+  const year = t.getUTCFullYear()
+  const week = Math.ceil(((t.getTime() - Date.UTC(year, 0, 1)) / 86_400_000 + 1) / 7)
+  return `${year}-W${String(week).padStart(2, '0')}`
+}
+/** Monday 00:00 UTC of the week `d` is in. */
+export function weekStart(d: Date): Date {
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+  t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() || 7) - 1))
+  return t
+}
+
+// ---------------------------------------------------------------------------
+// What the page gets
+
+export interface ProfilePrefs {
+  /** Off: no experience, coins, pets or achievements, and none of it shows. */
+  enabled: boolean
+  /** One of AVATARS, `pet:<id>` for a pet you own, or a picture you uploaded (studywise-file://…). */
+  avatar: string
+  banner: string
+  nameStyle: string
+  /** The pet in the top bar (its coin multiplier counts). */
+  activePet: string | null
+  /** Show up on the marketplace's leaderboards. */
+  leaderboard: boolean
+  /** Your marketplace name, kept for when the computer or server can't be reached. */
+  marketName: string | null
+}
+export const DEFAULT_PREFS: ProfilePrefs = { enabled: true, avatar: 'owl', banner: 'plain', nameStyle: 'plain', activePet: null, leaderboard: true, marketName: null }
+
+export interface ProfileEvent {
+  id: string
+  kind: 'topic' | 'week' | 'deck' | 'login' | 'level' | 'achievement' | 'buy' | 'hatch' | 'weekly'
+  label: string
+  xp: number
+  coins: number
+  at: string
+}
+
+export interface Egg {
+  id: string
+  kind: EggKind
+  created_at: string
+  /** When it started warming (null: waiting for the egg before it to hatch). */
+  started_at: string | null
+  /** Reviews towards hatching. */
+  progress: number
+}
+export interface Pet {
+  id: string
+  species: string
+  rarity: Rarity
+  name: string
+  hatched_at: string
+}
+
+export interface ProfileState {
+  prefs: ProfilePrefs
+  xp: number
+  level: number
+  into: number
+  need: number
+  coins: number
+  /** XP earned this week (for the weekly leaderboard). */
+  weekXp: number
+  streak: number
+  stats: ProfileStats
+  achievements: { id: string; at: string }[]
+  eggs: Egg[]
+  pets: Pet[]
+  /** The active pet's coin multiplier (1 with none). */
+  multiplier: number
+  recent: ProfileEvent[]
+}
+
+/** Something you just earned, for the toast or the celebration. */
+export interface ProfileGain {
+  kind: ProfileEvent['kind']
+  label: string
+  xp: number
+  coins: number
+  /** For a level: the new level. For a hatch: the pet. For an achievement: its id. */
+  level?: number
+  /** Several levels at once (shown as one): the first of them. */
+  fromLevel?: number
+  /** For a hatch: which egg it came out of. */
+  egg?: EggKind
+  pet?: Pet
+  achievement?: string
+}
+
+/** The largest profile picture the server takes (it checks too). */
+export const MAX_PICTURE_BYTES = 5_000_000
+
+export interface LeaderboardPerson {
+  name: string
+  me: boolean
+  xp: number
+  level: number
+  weekXp: number
+  avatar: string
+  /** Their own uploaded picture (a data URL), when they use one. */
+  picture?: string | null
+  banner: string
+  nameStyle: string
+  pet: { species: string; rarity: Rarity } | null
+}
+export interface Leaderboard {
+  week: string
+  all: LeaderboardPerson[]
+  weekly: LeaderboardPerson[]
+  /** Who topped last week (more than one on a tie). */
+  lastWeek: { week: string; winners: string[] } | null
+  /** Coins you got just now for topping last week. */
+  claimed: number
+}

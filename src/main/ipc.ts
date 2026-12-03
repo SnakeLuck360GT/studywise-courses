@@ -30,6 +30,8 @@ import * as deadlines from './services/deadlines'
 import * as usageEstimate from './services/usageEstimate'
 import * as walk from './services/walkthrough'
 import * as codeAddons from './services/codeAddons'
+import * as profile from './services/profile'
+import * as profileBoard from './services/profileBoard'
 import { runCode } from './codeRun'
 import { CODE_ADDON_IDS, addonFor } from '@shared/codeAddons'
 import { CARD_CUTS, COURSE_FOCUSES, COURSE_TEST_KINDS, COURSE_TEST_LEVELS, COURSE_TEST_MAX, CourseQuestion, NOTE_LEVELS, QUICK_MINUTES, WEEK_TEST_LEVELS } from '@shared/course'
@@ -682,9 +684,17 @@ export const handlers = {
   /** The course marketplace (a separate site): browse, publish, add, and the "already made" check. */
   market: {
     status: h(none, () => market.marketStatus()),
-    configure: h(z.object({ url: z.string().max(500), key: z.string().max(500).nullable().optional() }), (i) => market.configure(i)),
+    configure: h(z.object({ url: z.string().max(500), key: z.string().max(500).nullable().optional() }), async (i) => {
+      const r = await market.configure(i)
+      profile.rememberName(r.user)
+      return r
+    }),
     disconnect: h(none, () => market.disconnect()),
-    test: h(none, () => market.test()),
+    test: h(none, async () => {
+      const r = await market.test()
+      profile.rememberName(r.user)
+      return r
+    }),
     courses: h(z.object({ q: z.string().max(200).optional(), sort: z.enum(['recent', 'popular']).optional() }).optional(), (i) => market.listCourses(i ?? {})),
     course: h(z.object({ id }), (i) => market.getCourse(i.id)),
     mine: h(none, () => market.mine()),
@@ -799,6 +809,35 @@ export const handlers = {
     setTaskDone: h(z.object({ id, done: z.boolean() }), (i) => deadlines.setTaskDone(i.id, i.done)),
     removeTask: h(z.object({ id }), (i) => deadlines.removeTask(i.id)),
     clearDoneTasks: h(none, () => deadlines.clearDoneTasks())
+  },
+  /** Your profile: picture, name, experience, coins, pets, achievements and the leaderboards. */
+  profile: {
+    get: h(none, () => profile.getState()),
+    /** Opening the app: today's login coins, and anything owed. */
+    checkIn: h(none, () => profile.checkIn()),
+    /** Got through a whole flashcard review. */
+    deckDone: h(z.object({ key: z.string().min(1).max(300), name: z.string().max(300), reviewed: z.number().int().min(0).max(100_000) }), (i) => profile.deckDone(i.key, i.name, i.reviewed)),
+    setPrefs: h(
+      z.object({
+        enabled: z.boolean().optional(),
+        avatar: z.string().min(1).max(300).optional(),
+        banner: z.string().min(1).max(50).optional(),
+        nameStyle: z.string().min(1).max(50).optional(),
+        activePet: z.string().max(100).nullable().optional(),
+        leaderboard: z.boolean().optional()
+      }),
+      (i) => {
+        const state = profile.setPrefs(i)
+        // A new picture, or leaving or joining the leaderboards, shows there straight away.
+        if (i.avatar !== undefined || i.leaderboard !== undefined || i.enabled !== undefined) profileBoard.pushNow()
+        return state
+      }
+    ),
+    buyEgg: h(z.object({ kind: z.enum(['basic', 'golden']) }), (i) => profile.buyEgg(i.kind)),
+    renamePet: h(z.object({ id, name: z.string().max(60) }), (i) => profile.renamePet(i.id, i.name)),
+    /** Your marketplace name. */
+    whoami: h(none, () => profileBoard.whoami()),
+    leaderboard: h(none, () => profileBoard.leaderboard())
   },
   stats: {
     /** Time studied, topics and card stats for the home page. */
@@ -1177,6 +1216,12 @@ walk.setCodeRunner({
     return !!id && codeAddons.addonInstalled(id)
   },
   run: runCode
+})
+
+// Things you earn show up in the window, and the leaderboard hears about them.
+profile.setProfileSink((ev) => {
+  broadcast(ev)
+  profileBoard.pushSoon()
 })
 
 export function broadcast(payload: unknown): void {

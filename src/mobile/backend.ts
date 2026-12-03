@@ -14,6 +14,7 @@ import * as course from '../main/services/course'
 import * as walk from '../main/services/walkthrough'
 import * as learn from '../main/services/learn'
 import * as deadlines from '../main/services/deadlines'
+import * as profile from '../main/services/profile'
 import * as phone from './phoneSync'
 import * as updater from './updater'
 import { idb } from './idb'
@@ -30,6 +31,7 @@ type In = Record<string, never>
 const listeners = new Set<(ev: unknown) => void>()
 export const emit = (ev: unknown) => listeners.forEach((l) => l(ev))
 phone.setEventSink(emit)
+profile.setProfileSink(emit)
 export const startUpdates = () => updater.startUpdateChecks((status) => emit({ type: 'update', status }))
 
 const APP_VERSION = __APP_VERSION__
@@ -156,6 +158,14 @@ const local: Record<string, Fn> = {
   'deadlines.setTaskDone': (i: { id: string; done: boolean }) => deadlines.setTaskDone(i.id, i.done),
   'deadlines.removeTask': (i: { id: string }) => deadlines.removeTask(i.id),
   'deadlines.clearDoneTasks': () => deadlines.clearDoneTasks(),
+  // Your profile runs on the phone's copy (it syncs); the leaderboard and your name come from the computer.
+  'profile.get': () => profile.getState(),
+  'profile.checkIn': () => profile.checkIn(),
+  'profile.deckDone': (i: { key: string; name: string; reviewed: number }) => profile.deckDone(i.key, i.name, i.reviewed),
+  'profile.setPrefs': (i: Parameters<typeof profile.setPrefs>[0]) => profile.setPrefs(i),
+  'profile.buyEgg': (i: { kind: 'basic' | 'golden' }) => profile.buyEgg(i.kind),
+  'profile.renamePet': (i: { id: string; name: string }) => profile.renamePet(i.id, i.name),
+  'profile.whoami': () => remoteOr('profile.whoami', undefined, profile.getPrefs().marketName),
   'stats.home': () => repo.homeStats(),
   'stats.addTime': (i: { seconds: number }) => repo.addStudyTime(Math.max(0, Math.min(600, i.seconds))),
   'courses.figure': (i: { fileId: string; page: number }) => phone.figureUrl(i.fileId, i.page),

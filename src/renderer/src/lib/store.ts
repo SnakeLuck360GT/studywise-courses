@@ -36,6 +36,8 @@ export type Route =
   | { name: 'walkthrough'; courseId: string; weekId: string; topicId?: string }
   /** The course marketplace; with courseId, one course's weeks. */
   | { name: 'market'; courseId?: string }
+  /** Your profile: picture, level, coins, pets, achievements, inventory and the leaderboards. */
+  | { name: 'profile'; tab?: 'overview' | 'inventory' | 'shop' | 'achievements' | 'leaderboard' }
 
 export interface Toast {
   id: number

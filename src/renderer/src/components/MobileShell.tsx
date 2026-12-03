@@ -8,6 +8,7 @@ import { mobile } from '../lib/platform'
 import { cx, Button } from './ui'
 import { Logo } from './GooNav'
 import { OfflineButton } from './Offline'
+import { ProfileButton, PetLane } from './ProfileBits'
 import { usePhoneSync, MobileSyncTab } from './PhoneSync'
 import { api } from '../lib/api'
 
@@ -35,7 +36,8 @@ const TITLES: Partial<Record<Route['name'], string>> = {
   deck: 'Deck',
   notes: 'Notes',
   settings: 'Settings',
-  jobs: 'Jobs'
+  jobs: 'Jobs',
+  profile: 'Profile'
 }
 
 const isTabRoot = (r: Route) => TABS.some((t) => t.route.name === r.name) && !(r.name === 'notes' && r.id) && !(r.name === 'decks' && r.folderId)
@@ -59,7 +61,9 @@ export function MobileTopBar() {
           </button>
         )}
         {/* Pages show their own title; the bar names the app on the home page only. */}
-        <div className="min-w-0 flex-1 truncate text-[1.02rem] font-semibold tracking-[-0.01em]">{route.name === 'home' ? 'Studywise' : back ? '' : TITLES[route.name]}</div>
+        <div className="min-w-0 shrink truncate text-[1.02rem] font-semibold tracking-[-0.01em]">{route.name === 'home' ? 'Studywise' : back ? '' : TITLES[route.name]}</div>
+        <PetLane className="min-w-0 flex-1" />
+        <ProfileButton size={30} />
         <OfflineButton mobile />
         {sync && <SyncChip />}
       </div>

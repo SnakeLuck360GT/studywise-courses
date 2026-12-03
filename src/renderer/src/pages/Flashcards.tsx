@@ -6,6 +6,7 @@ import { DEFAULT_SCHEDULER, isLearnt, nextReviewDays, type SchedulerKind } from 
 import { RED_GAP } from '@shared/cardPile'
 import { useStore, toast } from '../lib/store'
 import { useStudySession } from '../lib/lastSession'
+import { useProfile } from '../lib/profile'
 import { IS_MOBILE } from '../lib/platform'
 import { api, errorText } from '../lib/api'
 import { useCommands } from '../lib/commands'
@@ -103,6 +104,9 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
   const [deckName, setDeckName] = useState('')
   const [kind, setKind] = useState<SchedulerKind>(DEFAULT_SCHEDULER)
   const [busy, setBusy] = useState(false)
+  // Cards rated this review, and whether finishing it has been reported for rewards.
+  const reviewedRef = useRef(0)
+  const rewarded = useRef(false)
   const setCards = useMemo(() => all?.slice(setStart, setStart + SET_SIZE) ?? [], [all, setStart])
   const byId = useMemo(() => new Map((all ?? []).map((c) => [c.id, c])), [all])
   const finished = !!all && setCards.length > 0 && queue.length === 0
@@ -110,6 +114,18 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
   // Home offers Continue for a review left with cards still to go.
   useStudySession(all ? { name: 'flashcards', deckId, mode, ...(courseId ? { courseId } : {}), ...(deckIds ? { deckIds } : {}) } : null, deckName, allDone)
   useEffect(() => void api.settings.all().then((s) => setKind((s['review.scheduler'] as SchedulerKind) ?? DEFAULT_SCHEDULER)), [])
+  // The end of a set is a break: a level-up or a hatched egg waiting for one shows now.
+  useEffect(() => {
+    useProfile.setState({ studyPause: finished })
+    return () => useProfile.setState({ studyPause: false })
+  }, [finished])
+  // Getting through the whole review earns experience and coins (once a day per deck; see profile.deckDone).
+  useEffect(() => {
+    if (!allDone || !all?.length || rewarded.current) return
+    rewarded.current = true
+    const key = deckIds ? 'picked' : courseId ? `course:${courseId}` : `deck:${deckId}`
+    void api.profile.deckDone({ key, name: deckName || 'Flashcards', reviewed: reviewedRef.current }).catch(() => {})
+  }, [allDone])
 
   const picked = deckIds?.join(',') ?? ''
   useEffect(() => {
@@ -202,6 +218,10 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
       }))
       const rest = queue.slice(1)
       setQueue(done ? rest : r === 1 ? [...rest.slice(0, RED_GAP), id, ...rest.slice(RED_GAP)] : [...rest, id])
+      // The next card starts face down. With one card left it's the same card and the queue
+      // is the same length, so the effect that watches those wouldn't turn it back over.
+      setFlipped(false)
+      reviewedRef.current++
     } catch (e) {
       toast(errorText(e), 'bad')
     } finally {
@@ -237,6 +257,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
           return n
         })
     }
+    reviewedRef.current = Math.max(0, reviewedRef.current - 1)
     setQueue(last.queue)
     setColours(last.colours)
     setFinishedIds(last.finishedIds)

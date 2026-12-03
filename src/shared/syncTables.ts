@@ -33,7 +33,10 @@ export const SYNC_TABLES: SyncTable[] = [
   // One row per day per device, so two devices never write the same row.
   { name: 'study_time', pk: ['day', 'device'], since: 9 },
   // The few settings that sync (SYNCED_SETTINGS), one row per entry so two devices adding different ones don't clash.
-  { name: 'synced_settings', pk: ['key', 'item'], since: 14 }
+  { name: 'synced_settings', pk: ['key', 'item'], since: 14 },
+  // Your profile: what you've earned and spent (ids name the reason, so the same reward on two devices is one row), and your eggs and pets.
+  { name: 'profile_events', pk: ['id'], since: 23 },
+  { name: 'profile_items', pk: ['id'], since: 23 }
 ]
 
 /**
@@ -53,7 +56,9 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list'> = {
   'market.requestsDelivered': 'map',
   // Deadlines from your spreadsheet and your own tasks, on Home.
   'home.deadlines': 'map',
-  'home.tasks': 'map'
+  'home.tasks': 'map',
+  // Your profile picture, banner, name style, active pet, and whether rewards are on.
+  'profile.prefs': 'map'
 }
 
 export const KEY_SEP = '\x1f'
