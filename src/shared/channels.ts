@@ -178,6 +178,7 @@ export const CHANNELS = [
   'profile.renamePet',
   'profile.whoami',
   'profile.leaderboard',
+  'profile.player',
   'stats.home',
   'stats.addTime',
   'sync.status',

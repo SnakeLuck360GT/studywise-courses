@@ -11,8 +11,9 @@ export const PET_ASLEEP_SETTING = 'profile.petAsleep'
 // ---------------------------------------------------------------------------
 // Rewards
 
-export const XP = { topic: 50, week: 150, deck: 30 } as const
-export const COINS = { week: 50, deck: 15, login: 10, weeklyWin: 300 } as const
+export const XP = { topic: 50, week: 150, deck: 30, share: 75 } as const
+/** share: publishing a week to the marketplace; download: each time someone adds one you shared. */
+export const COINS = { week: 50, deck: 15, login: 10, weeklyWin: 300, share: 50, download: 5 } as const
 /** Fewer cards than this and finishing a deck review doesn't count (no farming a one-card deck). */
 export const DECK_MIN_REVIEWS = 5
 /** At most this many deck rewards a day, across every deck. */
@@ -223,6 +224,9 @@ export interface ProfileStats {
   rarities: Rarity[]
   weeklyWins: number
   coinsSpent: number
+  /** Weeks you've shared on the marketplace, and how many times people have added them. */
+  shares: number
+  downloads: number
   customised: boolean
   nightOwl: boolean
   earlyBird: boolean
@@ -271,6 +275,11 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'pets_5', name: 'Menagerie', description: 'Own 5 pets', emoji: '🏡', coins: 150, progress: count('pets', 5) },
   { id: 'night_owl', name: 'Night owl', description: 'Review a card between midnight and 4am', emoji: '🌙', coins: 25, progress: flag((s) => s.nightOwl) },
   { id: 'early_bird', name: 'Early bird', description: 'Review a card between 5am and 7am', emoji: '🌅', coins: 25, progress: flag((s) => s.earlyBird) },
+  { id: 'first_share', name: 'Sharing is caring', description: 'Share a week on the marketplace', emoji: '📤', coins: 30, progress: count('shares', 1) },
+  { id: 'shares_5', name: 'Contributor', description: 'Share 5 weeks on the marketplace', emoji: '🤝', coins: 100, progress: count('shares', 5) },
+  { id: 'shares_25', name: 'Course builder', description: 'Share 25 weeks on the marketplace', emoji: '🏗️', coins: 400, progress: count('shares', 25) },
+  { id: 'downloads_10', name: 'Helping hand', description: 'Have weeks you shared added 10 times', emoji: '🙌', coins: 75, progress: count('downloads', 10) },
+  { id: 'downloads_100', name: 'Crowd favourite', description: 'Have weeks you shared added 100 times', emoji: '🌍', coins: 300, progress: count('downloads', 100) },
   { id: 'big_spender', name: 'Big spender', description: 'Spend 500 coins', emoji: '🛍️', coins: 50, progress: count('coinsSpent', 500) },
   { id: 'make_it_yours', name: 'Make it yours', description: 'Pick a profile picture and a banner', emoji: '🎨', coins: 15, progress: flag((s) => s.customised) },
   { id: 'champion', name: 'Weekly champion', description: 'Top the weekly leaderboard', emoji: '👑', coins: 200, progress: count('weeklyWins', 1) }
@@ -320,7 +329,7 @@ export const DEFAULT_PREFS: ProfilePrefs = { enabled: true, avatar: 'owl', banne
 
 export interface ProfileEvent {
   id: string
-  kind: 'topic' | 'week' | 'deck' | 'login' | 'level' | 'achievement' | 'buy' | 'hatch' | 'weekly'
+  kind: 'topic' | 'week' | 'deck' | 'login' | 'level' | 'achievement' | 'buy' | 'hatch' | 'weekly' | 'share' | 'download'
   label: string
   xp: number
   coins: number
@@ -409,8 +418,8 @@ export interface Leaderboard {
 export interface ProfileStatsView {
   /** The last 12 weeks, oldest first (ISO weeks, UTC, like the leaderboard). */
   weeks: { week: string; start: string; xp: number; reviews: number; seconds: number }[]
-  xpBySource: { topic: number; week: number; deck: number }
-  coinsBySource: { week: number; deck: number; login: number; level: number; achievement: number; weekly: number }
+  xpBySource: { topic: number; week: number; deck: number; share: number }
+  coinsBySource: { week: number; deck: number; login: number; level: number; achievement: number; weekly: number; share: number; download: number }
   coinsSpent: number
   eggsBought: number
   bestWeek: { week: string; start: string; xp: number } | null
@@ -421,4 +430,38 @@ export interface ProfileStatsView {
   levels: { level: number; at: string }[]
   /** Your first dated reward. */
   since: string | null
+}
+
+/** What others see of your studying when they open your profile from the leaderboard (no time studied or coins). */
+export interface PublicStats {
+  topics: number
+  weeks: number
+  decks: number
+  reviews: number
+  bestStreak: number
+  weeklyWins: number
+  shares: number
+  downloads: number
+  achievements: string[]
+  pets: { species: string; rarity: Rarity; count: number }[]
+  /** The last 12 weeks, oldest first. */
+  history: { week: string; start: string | null; xp: number; reviews: number }[]
+}
+
+/** Someone's profile, opened from the leaderboard. */
+export interface PlayerProfile {
+  name: string
+  me: boolean
+  joined: string | null
+  xp: number
+  level: number
+  weekXp: number
+  avatar: string
+  /** Their uploaded picture as a data URL, when they use one. */
+  picture: string | null
+  banner: string
+  nameStyle: string
+  pet: { species: string; rarity: Rarity } | null
+  /** Null when their app hasn't sent it yet (an older version). */
+  stats: PublicStats | null
 }

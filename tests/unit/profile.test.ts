@@ -197,6 +197,39 @@ describe('prefs', () => {
   })
 })
 
+describe('sharing', () => {
+  it('pays once for each week you share, and for each new time it’s added', () => {
+    addWeek('ws1', ['s1'])
+    const coins = profile.getState().coins
+    const g = profile.weekShared('ws1')
+    expect(g[0]).toMatchObject({ kind: 'share', xp: XP.share })
+    expect(g.some((x) => x.achievement === 'first_share')).toBe(true)
+    // Updating the same week doesn't pay again.
+    expect(profile.weekShared('ws1')).toEqual([])
+    const mult = profile.getState().multiplier
+    expect(profile.getState().coins).toBe(coins + Math.round(COINS.share * mult) + 30)
+    // Downloads: only the new ones are paid, each time.
+    const before = profile.getState().coins
+    const d1 = profile.payDownloads([{ id: 'r1', label: 'Week 1', course: 'Physics', downloads: 3 }])
+    expect(d1[0]).toMatchObject({ kind: 'download', coins: Math.round(3 * COINS.download * mult) })
+    expect(profile.payDownloads([{ id: 'r1', label: 'Week 1', course: 'Physics', downloads: 3 }])).toEqual([])
+    const d2 = profile.payDownloads([{ id: 'r1', label: 'Week 1', course: 'Physics', downloads: 10 }])
+    expect(d2[0].coins).toBe(Math.round(7 * COINS.download * mult))
+    expect(d2.some((x) => x.achievement === 'downloads_10')).toBe(true)
+    expect(profile.getState().stats.downloads).toBe(10)
+    expect(profile.getState().coins).toBeGreaterThan(before)
+  })
+
+  it('catches up on weeks shared before profiles, undated', () => {
+    addWeek('ws2', ['s2'])
+    repo.setSetting('market.published', { ws2: 'remote-2' })
+    profile.checkIn()
+    const e = db.getDb().prepare("SELECT at, xp FROM profile_events WHERE id = 'share:ws2'").get() as { at: string; xp: number }
+    expect(e).toEqual({ at: '2000-01-01T00:00:00.000Z', xp: XP.share })
+    expect(profile.getStats().xpBySource.share).toBe(2 * XP.share)
+  })
+})
+
 describe('stats', () => {
   it('buckets the last 12 weeks and adds up where XP and coins came from', () => {
     const d = db.getDb()
@@ -214,7 +247,7 @@ describe('stats', () => {
     expect(before.weeks[10].xp).toBeGreaterThanOrEqual(40)
     expect(before.weeks.reduce((a, w) => a + w.xp, 0)).toBeLessThan(profile.getState().xp)
     const st = profile.getState()
-    expect(before.xpBySource.topic + before.xpBySource.week + before.xpBySource.deck).toBe(st.xp)
+    expect(before.xpBySource.topic + before.xpBySource.week + before.xpBySource.deck + before.xpBySource.share).toBe(st.xp)
     const earned = Object.values(before.coinsBySource).reduce((a, b) => a + b, 0)
     expect(earned - before.coinsSpent).toBe(st.coins)
     expect(before.levels[0].level).toBe(st.level)

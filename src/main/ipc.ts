@@ -816,7 +816,12 @@ export const handlers = {
     /** The Stats tab: the last 12 weeks, where XP and coins came from, records, level dates. */
     stats: h(none, () => profile.getStats()),
     /** Opening the app: today's login coins, and anything owed. */
-    checkIn: h(none, () => profile.checkIn()),
+    checkIn: h(none, () => {
+      const r = profile.checkIn()
+      // Then, in the background: coins for downloads of weeks you've shared since last time.
+      void profileBoard.checkDownloads().catch(() => {})
+      return r
+    }),
     /** Got through a whole flashcard review. */
     deckDone: h(z.object({ key: z.string().min(1).max(300), name: z.string().max(300), reviewed: z.number().int().min(0).max(100_000) }), (i) => profile.deckDone(i.key, i.name, i.reviewed)),
     setPrefs: h(
@@ -839,7 +844,9 @@ export const handlers = {
     renamePet: h(z.object({ id, name: z.string().max(60) }), (i) => profile.renamePet(i.id, i.name)),
     /** Your marketplace name. */
     whoami: h(none, () => profileBoard.whoami()),
-    leaderboard: h(none, () => profileBoard.leaderboard())
+    leaderboard: h(none, () => profileBoard.leaderboard()),
+    /** Someone's profile, opened from the leaderboard. */
+    player: h(z.object({ name: z.string().regex(/^[a-z0-9_-]{2,32}$/) }), (i) => profileBoard.player(i.name))
   },
   stats: {
     /** Time studied, topics and card stats for the home page. */

@@ -34,6 +34,7 @@ import { Button, Card, Empty, Input, Modal, ProgressBar, Segmented, Spinner, Tog
 import { Avatar, Banner, Coin, RarityPill, StyledName, RARITY_TONE } from '../components/ProfileBits'
 import { PetArt, EggArt } from '../components/PetArt'
 import { ProfileStatsTab } from '../components/ProfileStats'
+import { PlayerProfileModal } from '../components/PlayerProfile'
 
 type Tab = NonNullable<Extract<Route, { name: 'profile' }>['tab']>
 
@@ -177,7 +178,9 @@ const EVENT_ICON: Record<ProfileEvent['kind'], string> = {
   achievement: '🏅',
   buy: '🛍️',
   hatch: '🐣',
-  weekly: '👑'
+  weekly: '👑',
+  share: '📤',
+  download: '🙌'
 }
 
 function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
@@ -256,6 +259,8 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
             <Earn what="Finish a topic" xp={XP.topic} />
             <Earn what="Complete a week (every topic)" xp={XP.week} coins={COINS.week} />
             <Earn what={`Get through a flashcard review (${DECK_MIN_REVIEWS}+ cards)`} xp={XP.deck} coins={COINS.deck} />
+            <Earn what="Share a week on the marketplace" xp={XP.share} coins={COINS.share} />
+            <Earn what="Someone adds a week you shared (each time)" coins={COINS.download} />
             <Earn what="Open Studywise each day (more for a streak)" coins={COINS.login} />
             <Earn what="Level up" coins="20+" />
             <Earn what="Achievements" coins="15–1,000" />
@@ -675,14 +680,16 @@ function LeaderboardTab({ st }: { st: ProfileState }) {
   const [board, setBoard] = useState<Leaderboard | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [period, setPeriod] = useState<'weekly' | 'all'>('weekly')
+  // Whose profile is open (clicked on the board).
+  const [open, setOpen] = useState<string | null>(null)
   const go = useStore((s) => s.go)
   const load = async () => {
     setError(null)
     try {
       const b = await api.profile.leaderboard()
       setBoard(b)
+      // A bonus for topping last week arrives as a reward of its own (with its toast).
       void refreshProfile()
-      if (b.claimed) toast(`👑 You topped last week’s leaderboard! +${b.claimed} coins`, 'good')
     } catch (e) {
       setError(errorText(e))
     }
@@ -744,7 +751,7 @@ function LeaderboardTab({ st }: { st: ProfileState }) {
       {people.length ? (
         <ol className="flex flex-col gap-2">
           {people.map((p, i) => (
-            <Row key={p.name} p={p} rank={i + 1} score={period === 'weekly' ? p.weekXp : p.xp} />
+            <Row key={p.name} p={p} rank={i + 1} score={period === 'weekly' ? p.weekXp : p.xp} onOpen={() => setOpen(p.name)} />
           ))}
         </ol>
       ) : (
@@ -752,16 +759,26 @@ function LeaderboardTab({ st }: { st: ProfileState }) {
           Finish a topic to get on the board.
         </Empty>
       )}
+      <PlayerProfileModal name={open} onClose={() => setOpen(null)} />
     </div>
   )
 }
 
 const MEDAL = ['🥇', '🥈', '🥉']
 
-function Row({ p, rank, score }: { p: LeaderboardPerson; rank: number; score: number }) {
+function Row({ p, rank, score, onOpen }: { p: LeaderboardPerson; rank: number; score: number; onOpen: () => void }) {
   const sp = p.pet ? speciesOf(p.pet.species) : undefined
   return (
-    <li className={cx('relative flex items-center gap-3 overflow-hidden rounded-xl border bg-surface py-2.5 pr-4 pl-3', p.me ? 'border-accent ring-1 ring-accent/30' : 'border-line')}>
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        title={`See ${p.me ? 'your' : `${p.name}’s`} profile`}
+        className={cx(
+          'relative flex w-full items-center gap-3 overflow-hidden rounded-xl border bg-surface py-2.5 pr-4 pl-3 text-left transition-[border-color,transform] duration-200 hover:border-[color-mix(in_oklab,var(--ink)_25%,transparent)] active:scale-[0.995]',
+          p.me ? 'border-accent ring-1 ring-accent/30 hover:border-accent' : 'border-line'
+        )}
+      >
       <Banner id={p.banner} className="pointer-events-none absolute inset-y-0 left-0 w-28 opacity-80 [mask-image:linear-gradient(90deg,#000_30%,transparent)]" />
       <span className="tabular relative w-8 shrink-0 text-center text-[1rem] font-bold">{rank <= 3 ? MEDAL[rank - 1] : rank}</span>
       <Avatar value={p.picture ?? p.avatar} size={38} className="relative ring-2 ring-surface" />
@@ -780,6 +797,7 @@ function Row({ p, rank, score }: { p: LeaderboardPerson; rank: number; score: nu
         <div className="text-[0.78rem] text-muted">Level {p.level}</div>
       </div>
       <span className="tabular relative shrink-0 text-[0.95rem] font-semibold">{n(score)} XP</span>
+      </button>
     </li>
   )
 }

@@ -9,9 +9,9 @@
 
 import { readFileSync, existsSync } from 'node:fs'
 import { join, basename, extname } from 'node:path'
-import { marketAuth, request, send, json, test, MarketError } from './market'
-import { AVATARS, MAX_PICTURE_BYTES, weekKey, weekStart, type Leaderboard, type LeaderboardPerson } from '@shared/profile'
-import { claimWeekly, getPrefs, getState, rememberName, xpBetween } from './profile'
+import { marketAuth, request, send, json, test, mine, MarketError } from './market'
+import { AVATARS, MAX_PICTURE_BYTES, weekKey, weekStart, type Leaderboard, type LeaderboardPerson, type PlayerProfile, type PublicStats } from '@shared/profile'
+import { claimWeekly, getPrefs, getState, getStats, payDownloads, rememberName, xpBetween } from './profile'
 import { getSetting, setSetting } from '../db/repo'
 import { getDb } from '../db'
 import { paths } from '../paths'
@@ -89,7 +89,31 @@ function payload(uploaded: boolean) {
     avatar: uploaded ? 'upload' : publicAvatar(s.prefs.avatar),
     banner: s.prefs.banner,
     nameStyle: s.prefs.nameStyle,
-    pet: pet ? { species: pet.species, rarity: pet.rarity } : null
+    pet: pet ? { species: pet.species, rarity: pet.rarity } : null,
+    stats: publicStats()
+  }
+}
+
+/** The summary others see when they open your profile from the leaderboard. Time studied and coins stay on your devices. */
+function publicStats(): PublicStats {
+  const s = getState()
+  const pets = new Map<string, { species: string; rarity: PublicStats['pets'][number]['rarity']; count: number }>()
+  for (const p of s.pets) {
+    const cur = pets.get(p.species)
+    pets.set(p.species, { species: p.species, rarity: p.rarity, count: (cur?.count ?? 0) + 1 })
+  }
+  return {
+    topics: s.stats.topics,
+    weeks: s.stats.weeks,
+    decks: s.stats.decks,
+    reviews: s.stats.reviews,
+    bestStreak: s.stats.bestStreak,
+    weeklyWins: s.stats.weeklyWins,
+    shares: s.stats.shares,
+    downloads: s.stats.downloads,
+    achievements: s.achievements.map((a) => a.id),
+    pets: [...pets.values()],
+    history: getStats().weeks.map((w) => ({ week: w.week, start: w.start, xp: w.xp, reviews: w.reviews }))
   }
 }
 
@@ -103,30 +127,49 @@ async function push(): Promise<void> {
 
 /** People's uploaded pictures, as data URLs the page can show (by name and version, so a new one is fetched). */
 const pictures = new Map<string, string | null>()
+async function pictureOf(name: string, version: string | null | undefined): Promise<string | null> {
+  if (!version) return null
+  const key = `${name}:${version}`
+  if (!pictures.has(key)) {
+    try {
+      const res = await send(`/api/app/avatars/${encodeURIComponent(name)}?v=${encodeURIComponent(version)}`)
+      const type = res.headers.get('content-type') ?? ''
+      const bytes = Buffer.from(await res.arrayBuffer())
+      pictures.set(key, /^image\/(png|jpeg|webp|gif)$/.test(type) && bytes.length <= MAX_PICTURE_BYTES ? `data:${type};base64,${bytes.toString('base64')}` : null)
+    } catch {
+      pictures.set(key, null)
+    }
+  }
+  return pictures.get(key) ?? null
+}
 async function withPictures(people: LeaderboardPerson[]): Promise<LeaderboardPerson[]> {
-  return Promise.all(
-    people.map(async (p) => {
-      if (!p.picture) return { ...p, picture: null }
-      const key = `${p.name}:${p.picture}`
-      if (!pictures.has(key)) {
-        try {
-          const res = await send(`/api/app/avatars/${encodeURIComponent(p.name)}?v=${encodeURIComponent(p.picture)}`)
-          const type = res.headers.get('content-type') ?? ''
-          const bytes = Buffer.from(await res.arrayBuffer())
-          pictures.set(key, /^image\/(png|jpeg|webp|gif)$/.test(type) && bytes.length <= MAX_PICTURE_BYTES ? `data:${type};base64,${bytes.toString('base64')}` : null)
-        } catch {
-          pictures.set(key, null)
-        }
-      }
-      return { ...p, picture: pictures.get(key) ?? null }
-    })
-  )
+  return Promise.all(people.map(async (p) => ({ ...p, picture: await pictureOf(p.name, p.picture) })))
+}
+
+/** Someone's profile, opened from the leaderboard. */
+export async function player(name: string): Promise<PlayerProfile> {
+  if (!marketAuth()) throw new Error('Connect to a marketplace to see people’s profiles.')
+  try {
+    const { player: p } = await request<{ player: PlayerProfile }>(`/api/app/players/${encodeURIComponent(name)}`)
+    return { ...p, picture: await pictureOf(p.name, p.picture) }
+  } catch (e) {
+    if (e instanceof MarketError && e.status === 404 && /^not found$/i.test(e.message)) throw new Error(OLD_SERVER(new URL(marketAuth()!.url).host))
+    throw e
+  }
+}
+
+/** Coins for each new time someone added a week you shared (the marketplace counts them). */
+export async function checkDownloads(): Promise<void> {
+  if (!marketAuth() || !getPrefs().enabled) return
+  const weeks = await mine()
+  payDownloads(weeks.map((w) => ({ id: w.id, label: w.label, course: w.courseName, downloads: w.downloads ?? 0 })))
 }
 
 /** Sends your numbers, then fetches both leaderboards (and any bonus for topping last week). */
 export async function leaderboard(): Promise<Leaderboard> {
   if (!marketAuth()) throw new Error('Connect to a marketplace (Marketplace → Connect) to see the leaderboards.')
   try {
+    await checkDownloads().catch(() => {})
     await push()
     const r = await request<{ week: string; all: LeaderboardPerson[]; weekly: LeaderboardPerson[]; lastWeek: { week: string; winners: string[] } | null; me: string }>('/api/app/leaderboard')
     rememberName(r.me)

@@ -157,6 +157,8 @@ function stats(extra: { nightOwl?: boolean; earlyBird?: boolean } = {}): Profile
     rarities: [...new Set(pets.map((r) => r.rarity ?? 'common'))],
     weeklyWins: count('weekly'),
     coinsSpent: -sum("SELECT SUM(coins) n FROM profile_events WHERE kind = 'buy'"),
+    shares: count('share'),
+    downloads: [...paidDownloads().values()].reduce((a, b) => a + b, 0),
     customised: p.avatar !== DEFAULT_PREFS.avatar && p.banner !== DEFAULT_PREFS.banner,
     nightOwl: earned.has('night_owl') || !!extra.nightOwl,
     earlyBird: earned.has('early_bird') || !!extra.earlyBird
@@ -388,7 +390,7 @@ export function checkIn(): { gains: ProfileGain[]; caughtUp: { xp: number; coins
   let caughtUp: { xp: number; coins: number } | null = null
   if (!getSetting<boolean>(CAUGHT_UP_SETTING, false)) {
     // Dated when you actually finished them (see datePastRewards), not now, so old work doesn't fill this week's leaderboard.
-    const back = topicRewards()
+    const back = [...topicRewards(), ...shareRewards()]
     getDb().prepare(`UPDATE profile_events SET at = '${UNDATED}' WHERE kind IN ('topic', 'week') AND at >= ?`).run(new Date(Date.now() - 60_000).toISOString())
     const more = settle()
     setSetting(CAUGHT_UP_SETTING, true)
@@ -402,15 +404,66 @@ export function checkIn(): { gains: ProfileGain[]; caughtUp: { xp: number; coins
   const gains: ProfileGain[] = []
   const g = award(`login:${today}`, 'login', run > 1 ? `Day ${run} in a row` : 'Daily login', 0, loginCoins(run), true)
   if (g) gains.push(g)
-  // Topics finished on another device and synced here.
-  gains.push(...topicRewards(), ...settle())
+  // Topics finished on another device and synced here, and weeks shared before profiles existed.
+  gains.push(...topicRewards(), ...shareRewards(), ...settle())
   return { gains: tell(gains), caughtUp }
+}
+
+/** The marketplace's record of which of your weeks are published: {localWeekId: remoteWeekId}. Synced. */
+const PUBLISHED_SETTING = 'market.published'
+
+function weekName(weekId: string): string {
+  const w = getDb().prepare('SELECT w.label, c.name FROM weeks w JOIN courses c ON c.id = w.course_id WHERE w.id = ?').get(weekId) as { label: string; name: string } | undefined
+  return w ? `${w.name} · ${w.label}` : 'a week'
+}
+
+/** You published a week to the marketplace (once per week, however often it's updated). */
+export function weekShared(weekId: string, at = now()): ProfileGain[] {
+  if (!on()) return []
+  const g = award(`share:${weekId}`, 'share', `Shared ${weekName(weekId)}`, XP.share, COINS.share, true, at)
+  return g ? tell([g, ...settle()]) : []
+}
+
+/** Downloads already paid for, by marketplace week (rewards are download:<remoteWeekId>:<total so far>). */
+function paidDownloads(): Map<string, number> {
+  const paid = new Map<string, number>()
+  for (const { id } of getDb().prepare("SELECT id FROM profile_events WHERE kind = 'download'").all() as { id: string }[]) {
+    const [, week, total] = id.split(':')
+    paid.set(week, Math.max(paid.get(week) ?? 0, Number(total) || 0))
+  }
+  return paid
+}
+
+/** How many times each of your shared weeks has been added (from the marketplace): coins for the new ones. */
+export function payDownloads(weeks: { id: string; label: string; course: string; downloads: number }[]): ProfileGain[] {
+  if (!on()) return []
+  const paid = paidDownloads()
+  const gains: ProfileGain[] = []
+  for (const w of weeks) {
+    const more = Math.max(0, Math.floor(w.downloads) - (paid.get(w.id) ?? 0))
+    if (!more) continue
+    const g = award(`download:${w.id}:${Math.floor(w.downloads)}`, 'download', `${more} ${more === 1 ? 'person' : 'people'} added ${w.course} · ${w.label}`, 0, more * COINS.download, true)
+    if (g) gains.push(g)
+  }
+  return tell(gains.length ? [...gains, ...settle()] : gains)
+}
+
+/** Weeks shared before profiles existed: rewarded once, undated (so not this week's leaderboard). */
+function shareRewards(): ProfileGain[] {
+  const published = getSetting<Record<string, string>>(PUBLISHED_SETTING, {})
+  const out: ProfileGain[] = []
+  for (const weekId of Object.keys(published)) {
+    if (!getDb().prepare('SELECT 1 FROM weeks WHERE id = ?').get(weekId)) continue
+    const g = award(`share:${weekId}`, 'share', `Shared ${weekName(weekId)}`, XP.share, COINS.share, true, UNDATED)
+    if (g) out.push(g)
+  }
+  return out
 }
 
 /** Topped last week's leaderboard. */
 export function claimWeekly(week: string): number {
   if (!on()) return 0
-  const g = award(`weekly:${week}`, 'weekly', `Top of the leaderboard, ${week}`, 0, COINS.weeklyWin, false)
+  const g = award(`weekly:${week}`, 'weekly', '👑 Topped last week’s leaderboard', 0, COINS.weeklyWin, false)
   if (!g) return 0
   tell([g, ...settle()])
   return g.coins
@@ -467,7 +520,7 @@ export function setPrefs(patch: Partial<Omit<ProfilePrefs, 'marketName'>>): Prof
   }
   if (patch.activePet !== undefined && patch.activePet !== null && !ownsPet(patch.activePet)) throw new Error('That pet isn’t yours.')
   savePrefs(next)
-  if (next.enabled) tell(next.enabled && !cur.enabled ? [...topicRewards(), ...settle()] : achievementsDue())
+  if (next.enabled) tell(next.enabled && !cur.enabled ? [...topicRewards(), ...shareRewards(), ...settle()] : achievementsDue())
   return getState()
 }
 
@@ -526,14 +579,16 @@ export function getStats(now = new Date()): ProfileStatsView {
 
   return {
     weeks,
-    xpBySource: { topic: bySource('topic', 'xp'), week: bySource('week', 'xp'), deck: bySource('deck', 'xp') },
+    xpBySource: { topic: bySource('topic', 'xp'), week: bySource('week', 'xp'), deck: bySource('deck', 'xp'), share: bySource('share', 'xp') },
     coinsBySource: {
       week: bySource('week', 'coins'),
       deck: bySource('deck', 'coins'),
       login: bySource('login', 'coins'),
       level: bySource('level', 'coins'),
       achievement: bySource('achievement', 'coins'),
-      weekly: bySource('weekly', 'coins')
+      weekly: bySource('weekly', 'coins'),
+      share: bySource('share', 'coins'),
+      download: bySource('download', 'coins')
     },
     coinsSpent: -sum("SELECT SUM(coins) n FROM profile_events WHERE kind = 'buy'"),
     eggsBought: sum("SELECT COUNT(*) n FROM profile_events WHERE kind = 'buy'"),

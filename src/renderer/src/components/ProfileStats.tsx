@@ -24,7 +24,7 @@ const hours = (s: number) => {
 }
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
-type Metric = 'xp' | 'reviews' | 'seconds'
+export type Metric = 'xp' | 'reviews' | 'seconds'
 const METRICS: { value: Metric; label: string; title: string; format: (v: number) => string; tick: (v: number) => string }[] = [
   { value: 'xp', label: 'Experience', title: 'Experience earned each week', format: (v) => `${n(v)} XP`, tick: compact },
   { value: 'reviews', label: 'Cards reviewed', title: 'Cards reviewed each week', format: (v) => `${n(v)} card${v === 1 ? '' : 's'}`, tick: compact },
@@ -57,7 +57,7 @@ export function ProfileStatsTab({ st }: { st: ProfileState }) {
   const earned = Object.values(stats.coinsBySource).reduce((a, b) => a + b, 0)
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile label="Total experience" value={`${n(st.xp)} XP`} sub={`Level ${st.level}`} />
         <Tile label="This week" value={`${n(thisWeek.xp)} XP`} delta={{ now: thisWeek.xp, then: lastWeek.xp }} />
         <Tile label="Best week" value={stats.bestWeek ? `${n(stats.bestWeek.xp)} XP` : '—'} sub={stats.bestWeek ? `week of ${shortDate(stats.bestWeek.start)}` : undefined} />
@@ -72,6 +72,8 @@ export function ProfileStatsTab({ st }: { st: ProfileState }) {
         />
         <Tile label="Longest streak" value={`${st.stats.bestStreak} day${st.stats.bestStreak === 1 ? '' : 's'}`} sub={`${st.streak} now`} />
         <Tile label="Days active" value={n(stats.daysActive)} sub={stats.since ? `since ${shortDate(stats.since)}` : undefined} />
+        <Tile label="Weekly wins" value={`${n(st.stats.weeklyWins)} 👑`} sub={st.stats.weeklyWins ? 'Weeks you topped the leaderboard' : 'Top a week’s leaderboard to win'} />
+        <Tile label="Weeks shared" value={n(st.stats.shares)} sub={`added ${n(st.stats.downloads)} time${st.stats.downloads === 1 ? '' : 's'}`} />
       </div>
 
       <WeeklyChart weeks={stats.weeks} />
@@ -84,7 +86,8 @@ export function ProfileStatsTab({ st }: { st: ProfileState }) {
             rows={[
               { label: 'Topics finished', value: stats.xpBySource.topic },
               { label: 'Weeks completed', value: stats.xpBySource.week },
-              { label: 'Flashcard reviews', value: stats.xpBySource.deck }
+              { label: 'Flashcard reviews', value: stats.xpBySource.deck },
+              { label: 'Weeks shared', value: stats.xpBySource.share }
             ]}
             format={(v) => `${n(v)} XP`}
           />
@@ -101,7 +104,9 @@ export function ProfileStatsTab({ st }: { st: ProfileState }) {
               { label: 'Daily logins', value: stats.coinsBySource.login },
               { label: 'Levelling up', value: stats.coinsBySource.level },
               { label: 'Achievements', value: stats.coinsBySource.achievement },
-              { label: 'Leaderboard wins', value: stats.coinsBySource.weekly }
+              { label: 'Leaderboard wins', value: stats.coinsBySource.weekly },
+              { label: 'Weeks shared', value: stats.coinsBySource.share },
+              { label: 'People adding your weeks', value: stats.coinsBySource.download }
             ]}
             format={(v) => `${n(v)} coins`}
           />
@@ -135,7 +140,7 @@ export function ProfileStatsTab({ st }: { st: ProfileState }) {
 }
 
 /** A headline number: label, value, and a line under it (or a change on last week). */
-function Tile({ label, value, sub, delta }: { label: string; value: React.ReactNode; sub?: string; delta?: { now: number; then: number } }) {
+export function Tile({ label, value, sub, delta }: { label: string; value: React.ReactNode; sub?: string; delta?: { now: number; then: number } }) {
   const diff = delta ? delta.now - delta.then : 0
   return (
     <div className="rounded-xl border border-line bg-surface p-4">
@@ -153,13 +158,14 @@ function Tile({ label, value, sub, delta }: { label: string; value: React.ReactN
   )
 }
 
-/** The last 12 weeks as columns, one metric at a time, with a tooltip per column and a table view. */
-function WeeklyChart({ weeks }: { weeks: ProfileStatsView['weeks'] }) {
-  const [metric, setMetric] = useState<Metric>('xp')
+/** The last 12 weeks as columns, one metric at a time, with a tooltip per column and a table view. `metrics` limits the choice (someone else's profile has no time studied). */
+export function WeeklyChart({ weeks, metrics = ['xp', 'reviews', 'seconds'] }: { weeks: { week: string; start: string; xp: number; reviews: number; seconds?: number }[]; metrics?: Metric[] }) {
+  const [metric, setMetric] = useState<Metric>(metrics[0])
   const [table, setTable] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
+  const shown = METRICS.filter((x) => metrics.includes(x.value))
   const m = METRICS.find((x) => x.value === metric)!
-  const values = weeks.map((w) => w[metric])
+  const values = weeks.map((w) => w[metric] ?? 0)
   const top = niceMax(Math.max(...values), metric)
   const ticks = [0, 1, 2, 3, 4].map((i) => (top / 4) * i)
   const last = weeks.length - 1
@@ -174,7 +180,7 @@ function WeeklyChart({ weeks }: { weeks: ProfileStatsView['weeks'] }) {
           <p className="text-[0.84rem] text-muted">Last 12 weeks, Monday to Sunday</p>
         </div>
         <div className="flex items-center gap-2">
-          <Segmented value={metric} onChange={setMetric} options={METRICS.map((x) => ({ value: x.value, label: x.label }))} />
+          {shown.length > 1 && <Segmented value={metric} onChange={setMetric} options={shown.map((x) => ({ value: x.value, label: x.label }))} />}
           <button
             onClick={() => setTable((t) => !t)}
             title={table ? 'Show as a chart' : 'Show as a table'}
@@ -192,7 +198,7 @@ function WeeklyChart({ weeks }: { weeks: ProfileStatsView['weeks'] }) {
               <th className="py-1.5 font-medium">Week</th>
               <th className="py-1.5 text-right font-medium">Experience</th>
               <th className="py-1.5 text-right font-medium">Cards reviewed</th>
-              <th className="py-1.5 text-right font-medium">Time studied</th>
+              {metrics.includes('seconds') && <th className="py-1.5 text-right font-medium">Time studied</th>}
             </tr>
           </thead>
           <tbody>
@@ -201,7 +207,7 @@ function WeeklyChart({ weeks }: { weeks: ProfileStatsView['weeks'] }) {
                 <td className="py-1.5">{name(i)}</td>
                 <td className="tabular py-1.5 text-right">{n(w.xp)} XP</td>
                 <td className="tabular py-1.5 text-right">{n(w.reviews)}</td>
-                <td className="tabular py-1.5 text-right">{hours(w.seconds)}</td>
+                {metrics.includes('seconds') && <td className="tabular py-1.5 text-right">{hours(w.seconds ?? 0)}</td>}
               </tr>
             ))}
           </tbody>
@@ -277,7 +283,7 @@ function Breakdown({ rows, format }: { rows: { label: string; value: number }[];
   return (
     <ul className="flex flex-col gap-2.5">
       {sorted.map((r) => (
-        <li key={r.label} className="grid grid-cols-[132px_1fr] items-center gap-3 text-[0.86rem]" title={`${r.label}: ${format(r.value)}`}>
+        <li key={r.label} className="grid grid-cols-[150px_1fr] items-center gap-3 text-[0.86rem]" title={`${r.label}: ${format(r.value)}`}>
           <span className="truncate text-muted">{r.label}</span>
           <span className="flex min-w-0 items-center gap-2">
             {r.value > 0 && <span className="h-3 rounded-r-[4px] bg-accent" style={{ width: `${Math.max(1.5, (r.value / max) * 78)}%` }} />}

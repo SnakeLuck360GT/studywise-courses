@@ -14,6 +14,7 @@ import { importWeek, weekContentHash, weekZip } from './weekShare'
 import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
+import { weekShared } from './profile'
 import { AUTO_PUBLISH_SETTING, IMPORTED_WEEKS_SETTING, planAdd, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
@@ -279,6 +280,12 @@ export async function publish(weekId: string, ctx?: JobContext): Promise<{ week:
   setSetting(PUBLISHED_SETTING, { ...published(), [weekId]: r.week.id })
   setPublishedHash(weekId, hash)
   linkCourse(r.week.courseId, weekId)
+  // Sharing a week earns coins and experience (once per week, not for each update).
+  try {
+    weekShared(weekId)
+  } catch (e) {
+    console.error('[profile]', e)
+  }
   return { week: r.week, replaced }
 }
 
