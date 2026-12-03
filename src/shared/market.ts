@@ -270,6 +270,23 @@ export const WEEKS_PER_MODULE = 12
 export { READING_WEEK }
 export const TEACHING_WEEKS = Array.from({ length: WEEKS_PER_MODULE }, (_, i) => i + 1).filter((n) => n !== READING_WEEK)
 
+/** Teaching weeks of a marketplace course nobody has published (not reading week, or ones marked as having no content). */
+export function weeksNotPublished(weeks: { label: string }[], noContent: number[] = []): number[] {
+  const have = new Set(weeks.map((w) => weekNumber(w.label)))
+  return TEACHING_WEEKS.filter((n) => !have.has(n) && !noContent.includes(n))
+}
+
+/** [2, 3, 4, 9] → "2–4, 9". Weeks either side of reading week count as next to each other only when they really are. */
+export function weekRanges(ns: number[]): string {
+  const out: [number, number][] = []
+  for (const n of [...ns].sort((a, b) => a - b)) {
+    const last = out[out.length - 1]
+    if (last && n === last[1] + 1) last[1] = n
+    else out.push([n, n])
+  }
+  return out.map(([a, b]) => (a === b ? `${a}` : b === a + 1 ? `${a}, ${b}` : `${a}–${b}`)).join(', ')
+}
+
 /**
  * A week someone asked for. "week": a week of a course that isn't on the
  * marketplace yet, made from slides people upload (or a week they planned in

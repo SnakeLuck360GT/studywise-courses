@@ -1,7 +1,7 @@
 {
   "name": "studywise-courses",
   "productName": "Studywise Courses",
-  "version": "1.16.0",
+  "version": "1.21.0",
   "description": "Bite-sized courses from your lecture slides and transcripts, plus flashcards and notes, powered by your local Claude Code.",
   "author": "Studywise",
   "license": "MIT",
@@ -37,6 +37,7 @@
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.2",
     "@capacitor/status-bar": "^8.0.4",
+    "@codemirror/language-data": "^6.5.2",
     "better-sqlite3": "^13.2.0",
     "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",

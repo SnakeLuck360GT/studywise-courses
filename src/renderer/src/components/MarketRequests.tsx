@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarCheck, Check, FileText, HandHeart, Paperclip, Plus, Sparkles, ThumbsUp, Trash2, X } from 'lucide-react'
-import { MAKE_NUDGE_SETTING, READING_WEEK, TEACHING_WEEKS, WEEKS_PER_MODULE, requestTitle, usageText, weekNumber, type MarketTask, type MarketWeek, type MissingInfo, type MissingWeek, type SlidesWanted, type UsageRate, type WeekRequest } from '@shared/market'
+import { MAKE_NUDGE_SETTING, READING_WEEK, WEEKS_PER_MODULE, requestTitle, usageText, weekNumber, weeksNotPublished, type MarketTask, type MarketWeek, type MissingInfo, type MissingWeek, type SlidesWanted, type UsageRate, type WeekRequest } from '@shared/market'
 import { api, errorText } from '../lib/api'
 import { addMarketWeek, downloadMarketCourse } from '../lib/market'
 import { chooseDialog, confirmDialog } from '../lib/dialogs'
@@ -352,7 +352,7 @@ function RequestRow({ r, rate, onChange }: { r: WeekRequest; rate: UsageRate | n
     }
   }
   const addFiles = async () => {
-    const files = await api.app.pickFiles({ kind: 'course' })
+    const files = await api.app.pickFiles({ kind: 'course' }).catch((e) => (toast(errorText(e), 'bad'), []))
     if (!files.length) return
     await run('files', () => api.market.addRequestFiles({ id: r.id, files }), `Added ${plural(files.length, 'file')} to ${r.label}. Thanks!`)
   }
@@ -535,7 +535,7 @@ function AskDialog({ open, onClose, onAsked, course: fixed }: { open: boolean; o
           <Button
             size="sm"
             onClick={async () => {
-              const picked = await api.app.pickFiles({ kind: 'course' })
+              const picked = await api.app.pickFiles({ kind: 'course' }).catch((e) => (toast(errorText(e), 'bad'), []))
               if (picked.length) setFiles([...new Set([...files, ...picked])])
             }}
           >
@@ -588,7 +588,7 @@ export function WeekStrip({ course, weeks, onChange }: { course: { id: string; n
   useEffect(load, [course.id, version])
   const have = new Set(weeks.map((w) => weekNumber(w.label)).filter((n): n is number => n !== null))
   const asked = new Map(requests.filter((r) => r.kind === 'week' && r.status === 'open' && r.number !== null).map((r) => [r.number!, r]))
-  const missing = TEACHING_WEEKS.filter((n) => !have.has(n) && !none.includes(n))
+  const missing = weeksNotPublished(weeks, none)
   const toggle = async (r: WeekRequest) => {
     try {
       await api.market.vote({ id: r.id, on: !r.voted })
@@ -908,7 +908,7 @@ function MissingRow({ m, onChange }: { m: MissingWeek; onChange: () => void }) {
   const r = m.request
   const thanks = `Thanks: someone can make Week ${m.number} of ${m.course} now. It comes into your course when it’s done.`
   const pick = async () => {
-    const files = await api.app.pickFiles({ kind: 'course' })
+    const files = await api.app.pickFiles({ kind: 'course' }).catch((e) => (toast(errorText(e), 'bad'), []))
     if (!files.length) return
     await run('pick', () => (r ? api.market.addRequestFiles({ id: r.id, files }) : api.market.askWithFiles({ courseId: m.courseId, number: m.number, files })), thanks)
   }
@@ -960,7 +960,7 @@ function SlidesWantedRow({ w, onChange }: { w: SlidesWanted; onChange: () => voi
   const r = w.request
   const thanks = `Thanks: someone can make ${requestTitle(r)} now.`
   const pick = async () => {
-    const files = await api.app.pickFiles({ kind: 'course' })
+    const files = await api.app.pickFiles({ kind: 'course' }).catch((e) => (toast(errorText(e), 'bad'), []))
     if (files.length) await run('pick', () => api.market.addRequestFiles({ id: r.id, files }), thanks)
   }
   return (

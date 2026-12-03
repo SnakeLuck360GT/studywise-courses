@@ -32,6 +32,8 @@ import {
   mergeOutlines,
   NOTE_LEVELS,
   NOTE_LEVEL_INFO,
+  COVERAGE_LADDER,
+  stepDownFrom,
   pageList,
   sanitizeQuestions,
   explainMarks,
@@ -68,7 +70,20 @@ import {
   type WeekFull,
   type WeekTest,
   type WeekTestLevel,
-  type WeekTestQuestion
+  type WeekTestQuestion,
+  COURSE_TEST_LEVEL_INFO,
+  COURSE_TEST_MAX,
+  courseTestCounts,
+  courseTestExamples,
+  courseTestMarks,
+  isCourseTestKind,
+  type AiCourseTest,
+  type AiCourseTestPlan,
+  type CourseTest,
+  type CourseTestDraft,
+  type CourseTestPlan,
+  type CourseTestQuestion,
+  type CourseTestSetup
 } from '@shared/course'
 import {
   cardKey,
@@ -88,6 +103,7 @@ import {
 import { sameCourse } from '@shared/market'
 import { weekNumber } from '@shared/course'
 import { assertCanMerge, planMerge } from './contentCombine'
+import type { Walkthrough } from '@shared/walkthrough'
 
 // A course is a run of weeks. Each week has its own files; its topics are
 // planned from those files only, knowing what earlier weeks already cover.
@@ -95,7 +111,7 @@ import { assertCanMerge, planMerge } from './contentCombine'
 export const COURSE_SOURCE_EXT = ['.pdf', '.docx', '.pptx', '.txt', '.md', '.markdown', '.vtt', '.srt', '.html', '.htm', '.rtf', '.csv', ...IMAGE_EXT]
 
 /** Above this much text, a week is planned one file at a time and merged. */
-const ONE_CALL_CHARS = 300_000
+export const ONE_CALL_CHARS = 300_000
 /** Attach a whole PDF to a topic call up to this many pages; beyond it we need page ranges. */
 const WHOLE_PDF_PAGES = 40
 
@@ -103,14 +119,15 @@ const WHOLE_PDF_PAGES = 40
 // Rows
 
 type CourseRow = Course & { note_folder_id?: string | null }
-type RawCourseRow = Omit<CourseRow, 'private' | 'focus'> & { private: number; focus?: string | null }
-type WeekRow = Omit<Week, 'recall_off' | 'private' | 'test' | 'error_at' | 'priority' | 'learnt' | 'revised' | 'confidence'> & {
+type RawCourseRow = Omit<CourseRow, 'private' | 'focus' | 'test' | 'test_draft' | 'code_lang'> & { private: number; focus?: string | null; test?: string | null; test_draft?: string | null; code_lang?: string | null }
+type WeekRow = Omit<Week, 'recall_off' | 'private' | 'test' | 'walkthrough' | 'error_at' | 'priority' | 'learnt' | 'revised' | 'confidence'> & {
   error_at?: string | null
   outline: string | null
   recall_off: number
   private: number
   planned_with?: string | null
   test?: string | null
+  walkthrough?: string | null
   priority?: number | null
   learnt?: number | null
   revised?: number | null
@@ -131,6 +148,7 @@ type TopicRow = {
   progress: string
   updated_at: string
   note_id: string | null
+  walkthrough?: string | null
   level: string | null
   versions: string | null
   /** {level: ModelChoice}: the model each level was written with. */
@@ -177,21 +195,30 @@ const toTopic = (r: TopicRow, counts: Map<string, number>): Topic => ({
   note_id: r.note_id ?? null,
   level: rowLevel(r),
   levels: writtenLevels(r),
+  walkthrough: json<Walkthrough | null>(r.walkthrough ?? null, null),
   updated_at: r.updated_at
 })
 
-const toWeek = ({ outline: _o, recall_off, private: p, planned_with: _p, test, error_at, priority, learnt, revised, confidence, ...w }: WeekRow): Week => ({
+const toWeek = ({ outline: _o, recall_off, private: p, planned_with: _p, test, walkthrough, error_at, priority, learnt, revised, confidence, ...w }: WeekRow): Week => ({
   ...w,
   error_at: error_at ?? null,
   recall_off: !!recall_off,
   private: !!p,
   test: json<WeekTest | null>(test ?? null, null),
+  walkthrough: json<Walkthrough | null>(walkthrough ?? null, null),
   priority: !!priority,
   learnt: !!learnt,
   revised: !!revised,
   confidence: confidence ?? null
 })
-const toCourseRow = (r: RawCourseRow): CourseRow => ({ ...r, private: !!r.private, focus: json<string[]>(r.focus ?? null, []).filter(isCourseFocus) })
+const toCourseRow = (r: RawCourseRow): CourseRow => ({
+  ...r,
+  private: !!r.private,
+  focus: json<string[]>(r.focus ?? null, []).filter(isCourseFocus),
+  test: json<CourseTest | null>(r.test ?? null, null),
+  test_draft: json<CourseTestDraft | null>(r.test_draft ?? null, null),
+  code_lang: r.code_lang ?? null
+})
 
 function courseRow(id: string): CourseRow {
   const r = getDb().prepare('SELECT * FROM courses WHERE id = ?').get(id) as RawCourseRow | undefined
@@ -858,6 +885,8 @@ export async function mergeWeeks(
         now(),
         into.row.id
       )
+      // Its coding walkthrough comes too, unless the topic has its own.
+      if (t.row.walkthrough && !into.row.walkthrough) d.prepare('UPDATE topics SET walkthrough = ? WHERE id = ?').run(t.row.walkthrough, into.row.id)
       // Its recall cards are the merged topic's now; its saved notes are replaced by the merged topic's.
       d.prepare("UPDATE cards SET source = json_set(source, '$.ref', ?) WHERE json_extract(source, '$.type') = 'topic' AND json_extract(source, '$.ref') = ?").run(into.row.id, t.row.id)
       d.prepare('DELETE FROM topics WHERE id = ?').run(t.row.id)
@@ -875,6 +904,11 @@ export async function mergeWeeks(
     if (!target.test && w.test) {
       setWeek(targetId, { test: w.test })
       target.test = w.test
+    }
+    // And the same for its coding walkthrough.
+    if (!target.walkthrough && w.walkthrough) {
+      getDb().prepare('UPDATE weeks SET walkthrough = ? WHERE id = ?').run(w.walkthrough, targetId)
+      target.walkthrough = w.walkthrough
     }
     deleteWeek(w.id)
   }
@@ -1135,6 +1169,8 @@ export async function updateWeekFrom(
       now(),
       target.id
     )
+    // Its coding walkthrough comes too, unless yours has one (with where you've got to in it).
+    if (t.walkthrough && !target.walkthrough) d.prepare('UPDATE topics SET walkthrough = ? WHERE id = ?').run(t.walkthrough, target.id)
     retag.run(target.id, t.id)
     d.prepare('DELETE FROM topics WHERE id = ?').run(t.id)
     if (t.note_id) repo.deleteNote(t.note_id)
@@ -1455,7 +1491,7 @@ async function pdfPagesText(file: string): Promise<{ num: number; text: string }
 }
 
 /** Text of a file for the prompt; PDFs get [page N] markers. Null for a PDF with no text layer. */
-async function fileText(f: CourseFile): Promise<string | null> {
+export async function fileText(f: CourseFile): Promise<string | null> {
   // Pictures have no text: they're sent as files for Claude to look at.
   if (isImageFile(f.name)) return null
   if (extname(f.name).toLowerCase() === '.pdf') {
@@ -1485,7 +1521,7 @@ export async function weekFingerprint(weekId: string): Promise<WeekFingerprint> 
   return { v: FINGERPRINT_VERSION, sig: signature(texts), hashes }
 }
 
-const fileBlock = (name: string, body: string, where = '') => `<file name="${name}"${where ? ` part="${where.replace(/"/g, "'")}"` : ''}>\n${body}\n</file>`
+export const fileBlock = (name: string, body: string, where = '') => `<file name="${name}"${where ? ` part="${where.replace(/"/g, "'")}"` : ''}>\n${body}\n</file>`
 
 // ---------------------------------------------------------------------------
 // 1. Plan a week's topics
@@ -1679,6 +1715,230 @@ export function deleteWeekTest(weekId: string): Week {
 }
 
 // ---------------------------------------------------------------------------
+// 1c. An end-of-course test: multiple choice and/or essays, across the course,
+// written like the example questions you give. Claude plans it (one cheap
+// call: just the topic list and your examples), you change the plan, then it's
+// written (one call with the course's notes).
+
+function setCourseTest(courseId: string, patch: { test?: CourseTest | null; test_draft?: CourseTestDraft | null }): void {
+  const sets = Object.keys(patch).map((k) => `${k} = @${k}`)
+  if (!sets.length) return
+  const vals = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v == null ? null : JSON.stringify(v)]))
+  getDb().prepare(`UPDATE courses SET ${sets.join(', ')} WHERE id = @id`).run({ ...vals, id: courseId })
+}
+
+/** A setup with everything in range: known kinds, counts within limits, only this course's weeks. */
+export function cleanCourseTestSetup(courseId: string, s: CourseTestSetup): CourseTestSetup {
+  const weekIds = new Set((getDb().prepare('SELECT id FROM weeks WHERE course_id = ?').all(courseId) as { id: string }[]).map((w) => w.id))
+  const kinds = [...new Set(s.kinds.filter(isCourseTestKind))]
+  const counts = courseTestCounts({ ...s, kinds })
+  return {
+    ...s,
+    kinds,
+    mcqCount: kinds.includes('mcq') ? counts.mcq : s.mcqCount,
+    essayCount: kinds.includes('essay') ? counts.essay : s.essayCount,
+    weekIds: s.weekIds.filter((id) => weekIds.has(id)),
+    exampleFiles: s.exampleFiles.filter((f) => f.text.trim())
+  }
+}
+
+/** The topics an end-of-course test covers: every topic of the weeks picked (every week when none are). */
+function courseTestTopics(courseId: string, setup: CourseTestSetup): { week: Week; topics: Topic[] }[] {
+  const c = getCourse(courseId)
+  const picked = setup.weekIds.length ? c.weeks.filter((w) => setup.weekIds.includes(w.id)) : c.weeks
+  return picked.filter((w) => w.topics.length).map((w) => ({ week: w, topics: w.topics }))
+}
+
+/** Save what you've picked and the plan as you change it (nothing else happens). */
+export function saveCourseTestDraft(courseId: string, draft: CourseTestDraft): Course {
+  courseRow(courseId)
+  setCourseTest(courseId, { test_draft: { setup: cleanCourseTestSetup(courseId, draft.setup), plan: draft.plan ? cleanPlan(draft.plan) : null } })
+  return courseRow(courseId)
+}
+
+function cleanPlan(plan: CourseTestPlan): CourseTestPlan {
+  const questions = plan.questions
+    .filter((q) => isCourseTestKind(q.kind) && q.focus.trim())
+    .map((q) => ({ kind: q.kind, topic: q.topic.trim(), focus: q.focus.trim(), marks: q.kind === 'mcq' ? 1 : Math.max(1, Math.min(COURSE_TEST_MAX.marks, Math.round(q.marks) || 1)) }))
+  return { style: { mcq: plan.style.mcq.trim(), essay: plan.style.essay.trim() }, questions, planned_at: plan.planned_at || now() }
+}
+
+const testDifficulty = (s: CourseTestSetup) =>
+  s.difficulty === 'examples' && !courseTestExamples(s) ? `${COURSE_TEST_LEVEL_INFO.medium.label}. ${COURSE_TEST_LEVEL_INFO.medium.about}` : `${COURSE_TEST_LEVEL_INFO[s.difficulty].label}. ${COURSE_TEST_LEVEL_INFO[s.difficulty].about}`
+
+/**
+ * Plan an end-of-course test: what each question will test, and how each kind
+ * will be written to match your examples. Saved as the draft, for you to change
+ * before the questions are written.
+ */
+export async function planCourseTest(courseId: string, setupIn: CourseTestSetup, ctx: JobContext): Promise<{ questions: number }> {
+  const course = courseRow(courseId)
+  ctx.meta({ courseId })
+  const setup = cleanCourseTestSetup(courseId, setupIn)
+  const counts = courseTestCounts(setup)
+  if (!counts.mcq && !counts.essay) throw new Error('Pick multiple choice, essays or both, and how many of each.')
+  const weeks = courseTestTopics(courseId, setup)
+  if (!weeks.length) throw new Error('Plan some weeks first: the test is made from their topics.')
+  // Saved straight away, so leaving the page doesn't lose what you picked.
+  setCourseTest(courseId, { test_draft: { setup, plan: null } })
+  const live = ctx.live ?? (() => {})
+  ctx.progress(`Planning the end-of-course test for ${course.name}…`)
+  live({ stage: 'Reading your examples and the topics…', percent: 0.05 })
+
+  const topics = weeks
+    .map(
+      ({ week, topics }) =>
+        `${week.label}:\n${topics
+          .map((t) => {
+            const p = t.plan
+            const bits = [p.goal, p.sections?.length ? `covers: ${p.sections.join('; ')}` : '', p.stressed?.length ? `stressed: ${p.stressed.join('; ')}` : ''].filter(Boolean)
+            return `- ${t.content?.title ?? p.title}${bits.length ? ` (${bits.join(' · ')})` : ''}`
+          })
+          .join('\n')}`
+    )
+    .join('\n\n')
+  const examples = courseTestExamples(setup)
+  const r = await runAI<AiCourseTestPlan>({
+    task: 'course_test_plan',
+    vars: {
+      module: course.module || course.name,
+      level: course.level,
+      topics,
+      kinds: setup.kinds.filter((k) => counts[k] > 0).map((k) => (k === 'mcq' ? 'multiple choice' : 'essay')).join(' and '),
+      counts: [counts.mcq ? `${counts.mcq} multiple choice` : '', counts.essay ? `${counts.essay} essay` : ''].filter(Boolean).join(', '),
+      difficulty: testDifficulty(setup),
+      examples: examples || '(None: write them exam-style.)',
+      instructions: priorityInstructions(setup.instructions)
+    },
+    deckId: ensureWeekDeck(weeks[0].week.id),
+    signal: ctx.signal
+  })
+  live({ stage: 'Checking the plan…', percent: 0.95 })
+  const titles = new Map(weeks.flatMap((w) => w.topics).map((t) => [(t.content?.title ?? t.plan.title).toLowerCase(), t.content?.title ?? t.plan.title]))
+  const items = r.data.questions
+    .filter((q) => counts[q.kind] > 0)
+    .map((q) => ({ kind: q.kind, topic: titles.get(q.topic.trim().toLowerCase()) ?? q.topic.trim(), focus: q.focus, marks: q.marks }))
+  // Exactly what was asked for: extras dropped (multiple choice first, then essays, as planned).
+  const plan = cleanPlan({
+    style: { mcq: counts.mcq ? r.data.style.mcq : '', essay: counts.essay ? r.data.style.essay : '' },
+    questions: [...items.filter((q) => q.kind === 'mcq').slice(0, counts.mcq), ...items.filter((q) => q.kind === 'essay').slice(0, counts.essay)],
+    planned_at: now()
+  })
+  if (!plan.questions.length) throw new Error('Claude didn’t plan any questions. Try again.')
+  setCourseTest(courseId, { test_draft: { setup, plan } })
+  return { questions: plan.questions.length }
+}
+
+/** The course's notes for writing the test, sharing one call's worth of text between its topics. */
+async function courseTestSource(weeks: { week: Week; topics: Topic[] }[], courseId: string): Promise<string> {
+  const topics = weeks.flatMap((w) => w.topics.map((t) => ({ week: w.week, t })))
+  const written = topics.filter((x) => x.t.content)
+  // Nothing written yet: the weeks' files stand in.
+  if (!written.length) {
+    const files = listFiles(courseId).filter((f) => weeks.some((w) => w.week.id === f.week_id) && existsSync(f.path))
+    const texts: { name: string; text: string }[] = []
+    for (const f of files) {
+      const text = await fileText(f).catch(() => null)
+      if (text) texts.push({ name: f.name, text })
+    }
+    const share = texts.length ? Math.floor(ONE_CALL_CHARS / texts.length) : 0
+    if (texts.length) return texts.map((t) => fileBlock(t.name, t.text.slice(0, share))).join('\n\n')
+  }
+  const share = Math.floor(ONE_CALL_CHARS / Math.max(1, topics.length))
+  return topics
+    .map(({ week, t }) => {
+      const title = t.content?.title ?? t.plan.title
+      const body = t.content
+        ? t.content.sections.map((s) => `## ${s.heading}\n${s.notes}`).join('\n\n')
+        : `(Not written yet: its plan.)\n${t.plan.goal}\n${[...(t.plan.sections ?? []), ...(t.plan.stressed ?? []).map((x) => `Stressed: ${x}`)].map((x) => `- ${x}`).join('\n')}`
+      return fileBlock(`${week.label} · ${title}`, body.slice(0, share))
+    })
+    .join('\n\n')
+}
+
+/**
+ * Write the end-of-course test to the plan (as you've changed it). Replaces
+ * the test the course had, and its scores. The plan stays as the draft.
+ */
+export async function writeCourseTest(courseId: string, draft: CourseTestDraft, ctx: JobContext): Promise<{ questions: number }> {
+  const course = courseRow(courseId)
+  ctx.meta({ courseId })
+  const setup = cleanCourseTestSetup(courseId, draft.setup)
+  if (!draft.plan) throw new Error('Plan the test first.')
+  const plan = cleanPlan(draft.plan)
+  if (!plan.questions.length) throw new Error('The plan has no questions. Add some, or plan it again.')
+  setCourseTest(courseId, { test_draft: { setup, plan } })
+  const weeks = courseTestTopics(courseId, setup)
+  if (!weeks.length) throw new Error('Plan some weeks first: the test is made from their topics.')
+  const live = ctx.live ?? (() => {})
+  ctx.progress(`Writing the end-of-course test for ${course.name}…`)
+  live({ stage: 'Reading the course notes…', percent: 0.03 })
+  const source = await courseTestSource(weeks, courseId)
+  const has = (k: 'mcq' | 'essay') => plan.questions.some((q) => q.kind === k)
+  const style = [has('mcq') ? `Multiple choice: ${plan.style.mcq || 'exam-style.'}` : '', has('essay') ? `Essay: ${plan.style.essay || 'exam-style.'}` : ''].filter(Boolean).join('\n')
+  const planText = plan.questions
+    .map((q, i) => `${i + 1}. ${q.kind === 'mcq' ? 'Multiple choice' : `Essay, ${q.marks} mark${q.marks === 1 ? '' : 's'}`} · ${q.topic || 'any topic'} · ${q.focus}`)
+    .join('\n')
+
+  live({ stage: 'Sending it to Claude…', percent: 0.08, log: [`${plan.questions.length} questions planned`] })
+  const r = await runAI<AiCourseTest>({
+    task: 'course_test_write',
+    vars: {
+      module: course.module || course.name,
+      level: course.level,
+      plan: planText,
+      style,
+      difficulty: testDifficulty(setup),
+      examples: courseTestExamples(setup) || '(None: write them exam-style.)',
+      source_text: source,
+      instructions: priorityInstructions(setup.instructions)
+    },
+    deckId: ensureWeekDeck(weeks[0].week.id),
+    signal: ctx.signal
+  })
+  live({ stage: 'Checking the questions…', percent: 0.97 })
+  const questions = courseTestQuestions(r.data)
+  if (!questions.length) throw new Error('Claude didn’t write any usable questions. Try again.')
+  const test: CourseTest = { setup, questions, written_at: now(), last: null, best: null }
+  setCourseTest(courseId, { test })
+  touchCourse(courseId)
+  return { questions: questions.length }
+}
+
+/** The questions Claude wrote that can be asked: essays become "explain" questions, marked against their mark scheme. */
+export function courseTestQuestions(out: AiCourseTest): CourseTestQuestion[] {
+  const qs: CourseTestQuestion[] = []
+  for (const q of out.questions) {
+    const topic = q.topic.trim()
+    const [ok] =
+      q.type === 'mcq'
+        ? sanitizeQuestions([{ type: 'mcq', q: q.q, options: q.options, answer: q.answer, hint: q.hint, why: q.why }])
+        : sanitizeQuestions([{ type: 'explain', q: q.q, model: q.model, points: q.points.slice(0, COURSE_TEST_MAX.marks), hint: q.hint, why: '' }])
+    if (ok?.type !== 'mcq' && ok?.type !== 'explain') continue
+    qs.push(topic ? { ...ok, topic } : ok)
+  }
+  return qs
+}
+
+/** Save a go at the course's test (in marks): the last score, and the best if it beats it. */
+export function saveCourseTestScore(courseId: string, score: number, total: number): Course {
+  const c = courseRow(courseId)
+  if (!c.test) throw new Error('This course has no end-of-course test.')
+  const s = { score, total, at: now() }
+  const ratio = (x: { score: number; total: number } | null) => (x && x.total ? x.score / x.total : -1)
+  setCourseTest(courseId, { test: { ...c.test, last: s, best: ratio(s) >= ratio(c.test.best) ? s : c.test.best } })
+  return courseRow(courseId)
+}
+
+/** What the course's test is out of, in marks. */
+export const courseTestTotal = (t: Pick<CourseTest, 'questions'>) => t.questions.reduce((n, q) => n + courseTestMarks(q), 0)
+
+export function deleteCourseTest(courseId: string): Course {
+  setCourseTest(courseId, { test: null })
+  return courseRow(courseId)
+}
+
+// ---------------------------------------------------------------------------
 // 2. Write a topic
 
 interface Attached {
@@ -1707,7 +1967,7 @@ async function pdfExcerpt(f: CourseFile, pages: number[], dir: string): Promise<
 }
 
 /** What to send for one topic: only its own week's sources, cut to the pages it uses. */
-async function topicSources(files: CourseFile[], plan: OutlineTopic, work: string): Promise<{ attach: string[]; attached: Attached[]; text: string; notes: string[] }> {
+export async function topicSources(files: CourseFile[], plan: OutlineTopic, work: string): Promise<{ attach: string[]; attached: Attached[]; text: string; notes: string[] }> {
   const byFile = new Map<string, { file: CourseFile; where: string[] }>()
   for (const s of plan.sources ?? []) {
     const f = findFile(files, s.file)
@@ -1954,17 +2214,30 @@ function questionRule(level: NoteLevel, amount: QuestionAmount, check: boolean):
 }
 
 /**
+ * Quick revision to a time you gave: about how much to write so reading the
+ * notes and answering the questions takes that long. Reading runs at about
+ * 150 words a minute, with a little under half the time left for questions.
+ */
+function quickTimeRule(minutes: number): string {
+  const words = Math.round((minutes * 85) / 10) * 10
+  const sections = Math.min(10, Math.max(1, Math.round(minutes / 1.75)))
+  const lo = Math.max(1, sections - 1)
+  const hi = sections + 1
+  return `- TIME: I've got about ${minutes} minute${minutes === 1 ? '' : 's'} for this whole topic, reading the notes and answering the questions. This is a hard limit: fit the topic to it. About ${words} words of notes in total, in ${lo === hi ? lo : `${lo}–${hi}`} short section${hi === 1 ? '' : 's'}, merging the outline's sections freely. Ignore the usual one-screen-per-idea rule. If the core doesn't fit, keep what's most likely to be examined and drop the rest; with time to spare, add the next most examinable points, never padding.`
+}
+
+/**
  * What each level of detail asks for on top of the usual rules, with the
  * number of questions from Settings → Courses. Standard at the usual amount is
  * the usual write-up, so it adds nothing. `check`: false when adding sections
  * to a written topic, which asks for its own few extra test questions.
  */
-export function levelInstructions(level: NoteLevel, amount: QuestionAmount = 'usual', check = true): string {
+export function levelInstructions(level: NoteLevel, amount: QuestionAmount = 'usual', check = true, minutes?: number): string {
   const questions = questionRule(level, amount, check)
   if (level === 'quick')
-    return `LEVEL OF DETAIL: QUICK REVISION. I'm revising and short on time. I want the fastest way through this topic: just the main ideas, the things most likely to come up in the exam, in a fraction of the time the full notes take (aim for about a third: roughly 5 minutes for a typical topic).
+    return `LEVEL OF DETAIL: QUICK REVISION. I'm revising and short on time. I want the fastest way through this topic: just the main ideas, the things most likely to come up in the exam, in a fraction of the time the full notes take${minutes ? '' : ' (aim for about a third: roughly 5 minutes for a typical topic)'}.
 - Focus on the core only: the key definitions, the main ideas and how they fit together, the key lists and steps, the important contrasts and formulas, and anything the lecturer stressed. Leave out minor details, side points, background, history, extra examples and edge cases. If something wouldn't be worth a mark in the exam, cut it.
-- Few, short sections: about 2–4 for the whole topic (never more than 5), merging the outline's sections freely. Each section about 30–80 words of notes. Ignore the usual one-screen-per-idea rule.
+${minutes ? quickTimeRule(minutes) : "- Few, short sections: about 2–4 for the whole topic (never more than 5), merging the outline's sections freely. Each section about 30–80 words of notes. Ignore the usual one-screen-per-idea rule."}
 - Tight bullets, short definitions and compact tables only. No "Imagine…" stories, analogies, scene-setting or worked examples, unless one line is essential to get the idea. No figures or diagrams unless one shows the main idea at a glance.
 - The last section still ends with "**Quick exam summary:**" and 3–5 bullets.
 - Questions are quick to answer: mostly mcq, true_false, match and fill_blank. No explain questions in the sections.
@@ -2002,21 +2275,31 @@ const sameFront = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowe
  * already has replaces just that level. With no levels given, the level shown
  * is written again. With `keepShown`, a topic that's already written keeps
  * showing what it shows now and the new levels are saved alongside it (a quick
- * review next to your notes, say).
+ * review next to your notes, say). `minutes`: quick revision written to about
+ * that long for the whole topic.
+ *
+ * A level with less coverage than one the topic already has (quick revision
+ * when it has standard or in-depth notes, standard when it has in-depth) is
+ * cut down from those notes instead of being written from the files again.
+ * Levels are written fullest first, so ticking in-depth and quick together
+ * writes in-depth from the files and cuts quick down from it.
  */
-export async function writeTopic(topicId: string, ctx: JobContext, instructions = '', levels: NoteLevel[] = [], keepShown = false): Promise<{ topicId: string; sections: number; cards: number }> {
+export async function writeTopic(topicId: string, ctx: JobContext, instructions = '', levels: NoteLevel[] = [], keepShown = false, minutes?: number): Promise<{ topicId: string; sections: number; cards: number }> {
   const first = getTopic(topicId)
   const pick = levels.length ? levels : [first.content ? first.level : ('standard' as NoteLevel)]
-  const want = NOTE_LEVELS.filter((l) => pick.includes(l))
+  // Fullest first, so the levels after can be cut down from it. What's shown is still the first in NOTE_LEVELS order.
+  const order = (l: NoteLevel) => (COVERAGE_LADDER.includes(l) ? -COVERAGE_LADDER.indexOf(l) : 1)
+  const want = NOTE_LEVELS.filter((l) => pick.includes(l)).sort((a, b) => order(a) - order(b))
+  const shownLevel = NOTE_LEVELS.find((l) => pick.includes(l))
   const live = ctx.live
   let out = { topicId, sections: 0, cards: 0 }
   let sections = 0
   for (const [i, level] of want.entries()) {
     // Each level gets its share of the progress bar.
     const scaled: typeof live = live && ((u) => live(u.percent == null ? u : { ...u, percent: (i + u.percent) / want.length }))
-    const show = i === 0 && !(keepShown && first.content && level !== first.level)
-    const r = await writeTopicLevel(topicId, { ...ctx, live: scaled }, instructions, level, show, want.length > 1)
-    if (i === 0) out = r
+    const show = level === shownLevel && !(keepShown && first.content && level !== first.level)
+    const r = await writeTopicLevel(topicId, { ...ctx, live: scaled }, instructions, level, show, want.length > 1, level === 'quick' ? minutes : undefined)
+    if (level === shownLevel) out = r
     sections += r.sections
   }
   // What writing took is measured per section (usageEstimate), to estimate the next ones.
@@ -2024,7 +2307,36 @@ export async function writeTopic(topicId: string, ctx: JobContext, instructions 
   return out
 }
 
-async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: string, level: NoteLevel, show: boolean, several: boolean): Promise<{ topicId: string; sections: number; cards: number }> {
+/** A topic's notes at a level it's written at (shown or put aside), or null. */
+function contentAt(topicId: string, level: NoteLevel): TopicContent | null {
+  const row = topicRow(topicId)
+  if (rowLevel(row) === level) return json<TopicContent | null>(row.content, null)
+  return rowVersions(row)[level]?.content ?? null
+}
+
+/**
+ * Fuller notes as the source for a level with less coverage: each section
+ * numbered, its slide (if it shows one) as a figure the new notes can reuse.
+ */
+function notesAsSource(c: TopicContent, from: NoteLevel): { text: string; attached: Attached[] } {
+  const attached: Attached[] = []
+  const blocks = c.sections.map((s, i) => {
+    let fig = ''
+    if (s.figure) {
+      const name = `figure-${attached.length + 1}`
+      attached.push({ name, fileId: s.figure.fileId, pages: [s.figure.page] })
+      fig = `\n[Figure available: "file": "${name}", "page": 1. It shows: ${s.figure.caption || 'a slide for this section'}]`
+    }
+    return `## ${i + 1}. ${s.heading}\n${s.notes}${fig}`
+  })
+  return { text: fileBlock(`My ${NOTE_LEVEL_INFO[from].inline} notes on ${c.title}`, blocks.join('\n\n')), attached }
+}
+
+/** Telling Claude the source is your fuller notes, to cut down rather than write afresh. */
+const stepDownRule = (from: NoteLevel, to: NoteLevel) =>
+  `SOURCE: Instead of the lecture files, the source is this topic's ${NOTE_LEVEL_INFO[from].inline} notes, already written for me (below). Write the ${NOTE_LEVEL_INFO[to].inline} version by cutting them down to this level of detail: keep their facts, definitions, wording of anything examinable and examples where this level has room for them, and don't add anything they don't teach. Where a section shows a figure you want to keep, use it as "figure" with the file and page given. Write the questions and the topic check afresh for this level.`
+
+async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: string, level: NoteLevel, show: boolean, several: boolean, minutes?: number): Promise<{ topicId: string; sections: number; cards: number }> {
   const topic = getTopic(topicId)
   const course = courseRow(topic.course_id)
   ctx.meta({ topicId, courseId: course.id, level })
@@ -2033,12 +2345,25 @@ async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: s
   const live = ctx.live ?? (() => {})
   const levelName = NOTE_LEVEL_INFO[level].inline
   try {
-    ctx.progress('Gathering this topic’s sources…')
-    live({ stage: 'Picking out this topic’s pages…', percent: 0.02 })
-    const weekFiles = listFiles(course.id).filter((f) => f.week_id === topic.week_id)
-    const src = await topicSources(weekFiles, topic.plan, work)
-    ctx.progress(several || level !== 'standard' ? `Writing ${topic.plan.title} (${levelName})…` : `Writing ${topic.plan.title}…`)
-    live({ stage: several ? `Sending them to Claude for the ${levelName} notes…` : 'Sending them to Claude…', percent: 0.06, log: src.notes.length ? src.notes : ['Sending the week’s files'] })
+    // Already written with more coverage: cut those notes down rather than reading the files again (far less of your limit).
+    const from = stepDownFrom(level, topic.levels)
+    const fuller = from ? contentAt(topicId, from) : null
+    let src: { attach: string[]; attached: Attached[]; text: string; notes: string[] }
+    if (from && fuller?.sections.length) {
+      ctx.meta({ cutFrom: from })
+      ctx.progress(`Cutting ${topic.plan.title} down from the ${NOTE_LEVEL_INFO[from].inline} notes…`)
+      const n = notesAsSource(fuller, from)
+      src = { attach: [], attached: n.attached, text: n.text, notes: [] }
+      live({ stage: `Sending the ${NOTE_LEVEL_INFO[from].inline} notes to Claude to cut down…`, percent: 0.06, log: [`Using the ${NOTE_LEVEL_INFO[from].inline} notes you already have, not the files`] })
+    } else {
+      ctx.progress('Gathering this topic’s sources…')
+      live({ stage: 'Picking out this topic’s pages…', percent: 0.02 })
+      const weekFiles = listFiles(course.id).filter((f) => f.week_id === topic.week_id)
+      src = await topicSources(weekFiles, topic.plan, work)
+      ctx.progress(several || level !== 'standard' ? `Writing ${topic.plan.title} (${levelName})…` : `Writing ${topic.plan.title}…`)
+      live({ stage: several ? `Sending them to Claude for the ${levelName} notes…` : 'Sending them to Claude…', percent: 0.06, log: src.notes.length ? src.notes : ['Sending the week’s files'] })
+    }
+    const cutDown = from && fuller?.sections.length ? stepDownRule(from, level) : ''
 
     // Written at another level already: its recall cards (and their review history)
     // stay, and this level reuses them rather than adding near-duplicates.
@@ -2059,7 +2384,7 @@ async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: s
         topic_title: topic.plan.title,
         source_text: src.text,
         part_info: src.notes.join('\n'),
-        instructions: [levelInstructions(level, questionAmount()), reuse, priorityInstructions(instructions)].filter(Boolean).join('\n\n')
+        instructions: [cutDown, levelInstructions(level, questionAmount(), true, minutes), reuse, priorityInstructions(instructions)].filter(Boolean).join('\n\n')
       },
       files: src.attach.length ? src.attach : undefined,
       deckId: ensureWeekDeck(topic.week_id),
@@ -2075,7 +2400,8 @@ async function writeTopicLevel(topicId: string, ctx: JobContext, instructions: s
         .map((s, i) => ({ s, cards: sectionCards(ai.cards, i + 1) }))
         .filter(({ s }) => s.heading.trim() || s.notes.trim())
         .map(({ s, cards }) => ({ heading: s.heading.trim(), notes: s.notes.trim(), figure: mapFigure(s.figure, src.attached), cards, questions: shuffleMcqs(sanitizeQuestions(s.questions)) })),
-      check: shuffleMcqs(sanitizeQuestions(ai.check))
+      check: shuffleMcqs(sanitizeQuestions(ai.check)),
+      ...(minutes ? { minutes } : {})
     }
     if (!content.sections.length) throw new Error('Claude returned a topic with no sections.')
 
@@ -2325,7 +2651,7 @@ async function extendTopic(topicId: string, u: CourseUpdate['updates'][number], 
           new_sections: u.sections.map((h) => `- ${h}`).join('\n'),
           source_text: src.text,
           part_info: [src.notes.join('\n'), u.stressed.length ? `Stressed in the new material: ${u.stressed.join('; ')}` : ''].filter(Boolean).join('\n'),
-          instructions: [levelInstructions(level, questionAmount(), false), reuse, priorityInstructions(instructions)].filter(Boolean).join('\n\n')
+          instructions: [levelInstructions(level, questionAmount(), false, content.minutes), reuse, priorityInstructions(instructions)].filter(Boolean).join('\n\n')
         },
         files: src.attach.length ? src.attach : undefined,
         deckId,

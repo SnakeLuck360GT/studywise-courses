@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react'
-import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X } from 'lucide-react'
-import { mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
+import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap } from 'lucide-react'
+import { looksLikeCoding, mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { declinedMarketWeek, marketMatches, offerMarketWeek, publishAllToMarket, setCourseVisibility } from '../lib/market'
 import { TrimCardsModal } from '../components/TrimCards'
-import { READING_WEEK, asReadingWeek, showError, examPhase, isReadingWeek, missingReadingWeek, nextWeekLabel, revisionMaxGapDays, sortWeeks, weekNumber, type CourseFocus, type CourseFull, type WeekFull, type WeekOrder } from '@shared/course'
+import { READING_WEEK, courseTestSummary, asReadingWeek, showError, examPhase, isReadingWeek, missingReadingWeek, nextWeekLabel, revisionMaxGapDays, sortWeeks, weekNumber, type CourseFocus, type CourseFull, type WeekFull, type WeekOrder } from '@shared/course'
 import { CourseFocusPicker, focusText } from '../components/CourseFocus'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
 import { askText, confirmDialog } from '../lib/dialogs'
 import { Shell, PageTitle } from '../components/Shell'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
-import { IS_MOBILE } from '../lib/platform'
-import { Button, Field, Input, Menu, MenuItem, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle } from '../components/ui'
+import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle } from '../components/ui'
 import { FileDrop } from './Courses'
 import { runningJob } from './Week'
 import { DeckSettings } from './Deck'
@@ -61,8 +60,10 @@ export function CoursePage({ id }: { id: string }) {
   if (!c) return null
 
   const topics = c.weeks.flatMap((w) => w.topics)
+  // Every level of detail, and a coding walkthrough of each week the topics are in.
   const write = async (list: typeof topics) => {
-    if (await writeTopics(list)) void load()
+    const weeks = c.weeks.filter((w) => list.some((t) => t.week_id === w.id))
+    if (await writeTopics(list, { weeks, coding: looksLikeCoding(c) })) void load()
   }
   const rename = async () => {
     const name = await askText('Rename course', { initial: c.name, confirmText: 'Rename' })
@@ -125,36 +126,51 @@ export function CoursePage({ id }: { id: string }) {
                   <MenuItem icon={<Plus className="size-4" />} onClick={() => (close(), setAdding(true))}>
                     Add a week
                   </MenuItem>
-                  {topics.some((t) => t.status === 'ready') && !c.private && (
-                    <MenuItem desktopOnly icon={<Store className="size-4" />} onClick={() => (close(), void publishAllToMarket(id))}>
-                      Publish course to marketplace…
+                  <MenuSub label="Study & exams" icon={<GraduationCap className="size-4" />}>
+                    {topics.length > 0 && (
+                      <MenuItem icon={<GraduationCap className="size-4" />} onClick={() => (close(), go({ name: 'coursetest', courseId: c.id }))}>
+                        End-of-course test…
+                      </MenuItem>
+                    )}
+                    <MenuItem icon={<CalendarDays className="size-4" />} onClick={() => (close(), setExamOpen(true))}>
+                      {c.exam_date ? 'Change exam date…' : 'Set exam date…'}
                     </MenuItem>
+                  </MenuSub>
+                  {(topics.some((t) => t.card_count > 0) || c.deck_folder_id) && (
+                    <MenuSub label="Recall cards" icon={<Layers className="size-4" />}>
+                      {topics.some((t) => t.card_count > 0) && (
+                        <MenuItem icon={<Scissors className="size-4" />} onClick={() => (close(), setTrimAll(true))}>
+                          Trim recall cards (whole course)…
+                        </MenuItem>
+                      )}
+                      {c.deck_folder_id && (
+                        <MenuItem icon={<Layers className="size-4" />} onClick={() => (close(), go({ name: 'decks', folderId: c.deck_folder_id }))}>
+                          Open flashcard folder
+                        </MenuItem>
+                      )}
+                    </MenuSub>
                   )}
-                  <MenuItem desktopOnly icon={c.private ? <Globe className="size-4" /> : <Lock className="size-4" />} onClick={() => (close(), void setCourseVisibility(c, !c.private).then((ok) => void (ok && load())))}>
-                    {c.private ? 'Make course public' : 'Make course private…'}
-                  </MenuItem>
-                  <MenuItem icon={<CalendarDays className="size-4" />} onClick={() => (close(), setExamOpen(true))}>
-                    {c.exam_date ? 'Change exam date…' : 'Set exam date…'}
-                  </MenuItem>
-                  {topics.some((t) => t.card_count > 0) && (
-                    <MenuItem icon={<Scissors className="size-4" />} onClick={() => (close(), setTrimAll(true))}>
-                      Trim recall cards (whole course)…
+                  <MenuSub label="AI for this course" icon={<StickyNote className="size-4" />}>
+                    <MenuItem icon={<StickyNote className="size-4" />} onClick={() => (close(), setNoteOpen(true))}>
+                      Tailor the AI to this course (theory, coding, formulas)…
                     </MenuItem>
-                  )}
-                  <MenuItem icon={<StickyNote className="size-4" />} onClick={() => (close(), setNoteOpen(true))}>
-                    Tailor the AI to this course (theory, coding, formulas)…
-                  </MenuItem>
-                  <MenuItem icon={<SlidersHorizontal className="size-4" />} onClick={() => (close(), void openAiSettings())}>
-                    Models &amp; instructions
-                  </MenuItem>
+                    <MenuItem icon={<SlidersHorizontal className="size-4" />} onClick={() => (close(), void openAiSettings())}>
+                      Models &amp; instructions
+                    </MenuItem>
+                  </MenuSub>
+                  <MenuSub label="Marketplace" icon={<Store className="size-4" />}>
+                    {topics.some((t) => t.status === 'ready') && !c.private && (
+                      <MenuItem icon={<Store className="size-4" />} onClick={() => (close(), void publishAllToMarket(id))}>
+                        Publish course to marketplace…
+                      </MenuItem>
+                    )}
+                    <MenuItem icon={c.private ? <Globe className="size-4" /> : <Lock className="size-4" />} onClick={() => (close(), void setCourseVisibility(c, !c.private).then((ok) => void (ok && load())))}>
+                      {c.private ? 'Make course public' : 'Make course private…'}
+                    </MenuItem>
+                  </MenuSub>
                   <MenuItem icon={<Pencil className="size-4" />} onClick={() => (close(), void rename())}>
                     Rename course
                   </MenuItem>
-                  {c.deck_folder_id && (
-                    <MenuItem icon={<Layers className="size-4" />} onClick={() => (close(), go({ name: 'decks', folderId: c.deck_folder_id }))}>
-                      Open flashcard folder
-                    </MenuItem>
-                  )}
                   <MenuItem danger icon={<Trash2 className="size-4" />} onClick={() => (close(), void del())}>
                     Delete course
                   </MenuItem>
@@ -169,7 +185,7 @@ export function CoursePage({ id }: { id: string }) {
           {topics.length > 0 && ` · ${topics.length} topics · about ${Math.round(minutes / 5) * 5 || minutes} minutes · ${done} done`}
         </span>
         <ExamBadge date={c.exam_date} onClick={() => setExamOpen(true)} />
-        {c.private && !IS_MOBILE && (
+        {c.private && (
           <span className="ml-2 align-middle">
             <PrivatePill title="Private: none of this course’s weeks go on the marketplace. Make it public from the ⋯ menu." />
           </span>
@@ -220,6 +236,8 @@ export function CoursePage({ id }: { id: string }) {
         <Plus className="size-5" /> Add {c.weeks.length ? 'next week' : 'the first week'}
       </button>
 
+      {topics.length > 0 && <CourseTestCard c={c} />}
+
       {aiDeck && <DeckSettings deck={aiDeck} courseId={c.id} onClose={() => setAiDeck(null)} onSaved={() => setAiDeck(null)} />}
       {trimAll && (
         <TrimCardsModal
@@ -269,6 +287,64 @@ export function CoursePage({ id }: { id: string }) {
         />
       )}
     </Shell>
+  )
+}
+
+/** The end-of-course test: what it has, or a way in to set one up. Everything happens on its own page. */
+function CourseTestCard({ c }: { c: CourseFull }) {
+  const go = useStore((s) => s.go)
+  const jobs = useStore((s) => s.jobs)
+  const open = () => go({ name: 'coursetest', courseId: c.id })
+  const planning = runningJob(jobs, 'course_test_plan', 'courseId', c.id)
+  const writing = runningJob(jobs, 'course_test', 'courseId', c.id)
+  const t = c.test
+  const pct = (s: { score: number; total: number }) => `${Math.round((s.score / Math.max(1, s.total)) * 100)}%`
+  return (
+    <section className="mt-8">
+      <h2 className="mb-3 text-[1.1rem] font-semibold tracking-tight">End-of-course test</h2>
+      {planning || writing ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-accent/30 bg-accent-soft/40 px-5 py-4">
+          <GraduationCap className="size-5 text-accent" />
+          <div className="min-w-0 flex-1 font-semibold">{planning ? 'Planning the test…' : 'Writing the test…'}</div>
+          <Button size="sm" variant="soft" onClick={open}>
+            Open
+          </Button>
+        </div>
+      ) : t ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
+          <GraduationCap className="size-5 text-muted" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold">{courseTestSummary(t)}</div>
+            <div className="text-[0.88rem] text-muted">
+              {t.best
+                ? `Best ${t.best.score}/${t.best.total} marks (${pct(t.best)})${t.last && t.last.at !== t.best.at ? ` · last time ${t.last.score}/${t.last.total}` : ''}`
+                : 'Across the whole course. Take it from memory once you’ve studied it.'}
+            </div>
+          </div>
+          <Button size="sm" variant={t.best ? 'soft' : 'primary'} onClick={open}>
+            {t.best ? 'Take it again' : 'Take the test'}
+          </Button>
+        </div>
+      ) : c.test_draft?.plan ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
+          <GraduationCap className="size-5 text-muted" />
+          <div className="min-w-0 flex-1 text-[0.92rem]">
+            <span className="font-semibold">The plan is ready.</span> <span className="text-muted">Check it and change anything, then write the test.</span>
+          </div>
+          <Button size="sm" variant="primary" onClick={open}>
+            Check the plan
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line px-5 py-4">
+          <GraduationCap className="size-5 text-muted" />
+          <div className="min-w-0 flex-1 text-[0.9rem] text-muted">Test yourself on the whole course: multiple choice and/or essay questions, written like example questions you give. Claude plans it first, so you can change it.</div>
+          <Button size="sm" variant="soft" onClick={open}>
+            Set up a test…
+          </Button>
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -506,7 +582,7 @@ function WeekRow({ c, w, made }: { c: CourseFull; w: WeekFull; made: boolean }) 
                 </Pill>
               </span>
             )}
-            {w.private && !c.private && !IS_MOBILE && <PrivatePill title="Private: this week never goes on the marketplace. Make it public from the week’s ⋯ menu." />}
+            {w.private && !c.private && <PrivatePill title="Private: this week never goes on the marketplace. Make it public from the week’s ⋯ menu." />}
             {reading && (
               <span className="shrink-0" title="Reading week: no lectures. Add files if you have readings, or rename it from the week’s ⋯ menu.">
                 <Pill tone="good">
@@ -590,7 +666,7 @@ function AddWeekModal({ course, defaultLabel, onClose, onDone }: { course: Cours
         <Field label="Files" hint={markReading ? 'Optional: any readings for the week. Add them and you’re asked whether to plan topics from them.' : 'This week’s slides, lecture transcripts and readings. Once they’re added you’re asked whether to plan the week’s topics now.'}>
           <FileDrop list={files} setList={setFiles} />
         </Field>
-        {!IS_MOBILE && <VisibilityField what="week" value={visibility} onChange={setVisibility} lockedBy={course.private ? course.name : undefined} />}
+        <VisibilityField what="week" value={visibility} onChange={setVisibility} lockedBy={course.private ? course.name : undefined} />
       </div>
     </Modal>
   )

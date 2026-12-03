@@ -113,6 +113,8 @@ export function startCommandDispatch(): void {
           if (typing && !modKey && k !== 'Escape') continue
           // A modal owns plain keys (and Escape) while it's open.
           if (!modKey && document.querySelector('[data-modal]') && !(e.target as HTMLElement)?.closest?.('[data-modal-keys]')) continue
+          // So does an open ⋯ menu own Escape (to step back out of a sub-section, then close).
+          if (k === 'Escape' && document.querySelector('[data-menu]')) continue
           if (!matchesKey(e, k)) continue
           if (runCommand(c.id)) {
             e.preventDefault()

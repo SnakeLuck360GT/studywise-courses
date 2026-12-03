@@ -42,6 +42,10 @@ Each topic is taught in short sections: a screen of notes, then a few quick ques
 |---|---|
 | ![Notes in a topic](docs/screenshots/topic.png) | ![A match-up question](docs/screenshots/match-up.png) |
 
+## Coding walkthroughs
+
+For a coding module, tick **Coding walkthrough** when you write a week, next to Standard, Quick revision and In-depth (or week ⋯ → Write for this week → Coding walkthrough…). You don't pick the language: Claude reads it off the week's slides. Each week then gets a **Coding walkthrough**, a bit like a W3Schools tutorial: a step explains some of the week's code and shows an example with what it prints, then it's your turn. You write it yourself, fill in the blanks, fix the bug or predict the output, picked at random. Fill-ins and predictions are marked straight away, code you write is checked for the key parts, and **Ask Claude to review** tells you whether it works, what it prints and which line to fix.
+
 ## Flashcards
 
 Every course makes flashcards, and you can make decks of your own too, from a PDF, from your notes, or from an Anki deck (`.apkg`).
@@ -70,7 +74,7 @@ The marketplace runs on [studywise-server](https://github.com/SnakeLuck360GT/stu
 
 The phone app has your courses, decks, flashcards and notes, and works offline. It syncs with the computer over Wi‑Fi, and anything that needs AI runs on the computer.
 
-1. Build it with `npm run android:apk` (needs Android Studio, or the Android SDK and JDK 21) and install `release/Studywise-android.apk`.
+1. Download `Studywise-android.apk` from [Releases](https://github.com/SnakeLuck360GT/studywise-courses/releases/latest) and open it on the phone. After that, it tells you when there’s a new version and installs it for you. (To build it yourself: `npm run android:apk`, which needs the Android SDK and JDK 21.)
 2. On the computer: Settings → Devices → turn on syncing → **Pair a device**.
 3. On the phone: Settings → Sync, and type the address and code the computer shows.
 

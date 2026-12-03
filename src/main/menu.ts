@@ -1,3 +1,4 @@
+import { isCodeBox } from './codeRun'
 import { app, Menu, BrowserWindow, type MenuItemConstructorOptions } from 'electron'
 import { COMMANDS, type MenuName } from '@shared/keymap'
 
@@ -71,7 +72,7 @@ export function buildMenu(send: (action: string) => void): void {
     {
       role: 'window',
       submenu: mac
-        ? [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }, { label: 'Main Window', accelerator: 'Alt+CmdOrCtrl+0', click: () => BrowserWindow.getAllWindows()[0]?.show() }]
+        ? [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }, { label: 'Main Window', accelerator: 'Alt+CmdOrCtrl+0', click: () => BrowserWindow.getAllWindows().find((w) => !isCodeBox(w))?.show() }]
         : [{ role: 'minimize' }, { role: 'close' }]
     },
     { role: 'help', submenu: [...items('Help'), ...(mac ? [] : [{ type: 'separator' } as MenuItemConstructorOptions, { role: 'about' } as MenuItemConstructorOptions])] }

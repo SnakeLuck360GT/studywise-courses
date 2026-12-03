@@ -3,6 +3,7 @@ import { normalizeAnswer, blankMatches, markInCode, verdictFor } from './marking
 import type { BlankSegment } from './blanks'
 import type { LearnQuestion, LearnAnswer, Mark } from './questions'
 import type { Thresholds } from './types'
+import type { Walkthrough } from './walkthrough'
 
 // Courses: an outline of topics, each topic a run of short sections
 // (notes, then a few questions), a topic check at the end, and recall cards.
@@ -135,6 +136,60 @@ export const AiWeekTest = z.object({
 })
 export type AiWeekTest = z.infer<typeof AiWeekTest>
 
+/**
+ * The plan for an end-of-course test, before any question is written: how
+ * Claude will write each kind of question (picked up from your examples), and
+ * one line per question saying what it'll test. You can change it before the
+ * questions are written.
+ */
+export const AiCourseTestPlan = z.object({
+  style: z.object({ mcq: z.string().default(''), essay: z.string().default('') }).default({ mcq: '', essay: '' }),
+  questions: z
+    .array(
+      z.object({
+        kind: z.enum(['mcq', 'essay']),
+        /** The topic it tests, by title (or several, for a question that links topics). */
+        topic: z.string().default(''),
+        /** What it'll ask about, in a line. */
+        focus: z.string(),
+        /** Marks it's worth: 1 for multiple choice, the mark scheme's points for an essay. */
+        marks: z.number().int().default(1)
+      })
+    )
+    .min(1)
+})
+export type AiCourseTestPlan = z.infer<typeof AiCourseTestPlan>
+
+/** An end-of-course test's questions, written to the plan. Essays come with a model answer and a mark scheme. */
+export const AiCourseTest = z.object({
+  questions: z
+    .array(
+      z.discriminatedUnion('type', [
+        z.object({
+          type: z.literal('mcq'),
+          q: z.string(),
+          options: z.array(z.string()),
+          answer: z.number().int(),
+          hint: z.string().default(''),
+          why: z.string().default(''),
+          topic: z.string().default('')
+        }),
+        z.object({
+          type: z.literal('essay'),
+          q: z.string(),
+          /** A full-marks answer. */
+          model: z.string(),
+          /** The mark scheme: one point per mark. */
+          points: z.array(z.string()),
+          hint: z.string().default(''),
+          topic: z.string().default('')
+        })
+      ])
+    )
+    .min(1)
+})
+export type AiCourseTest = z.infer<typeof AiCourseTest>
+
 /** Which recall cards aren't worth keeping, by their number in the list sent. */
 export const CourseTrimOut = z.object({
   remove: z.array(z.object({ n: z.number().int(), reason: z.string().default('') })).default([])
@@ -187,6 +242,8 @@ export interface TopicContent {
   goal: string
   sections: TopicSection[]
   check: CourseQuestion[]
+  /** Quick revision written to a time you gave: about this many minutes for the whole topic. */
+  minutes?: number
 }
 
 export interface TopicProgress {
@@ -239,6 +296,27 @@ export const NOTE_LEVEL_INFO: Record<NoteLevel, { label: string; short: string; 
 export const isNoteLevel = (v: unknown): v is NoteLevel => typeof v === 'string' && (NOTE_LEVELS as readonly string[]).includes(v)
 
 /**
+ * The levels that are the same notes at more or less coverage, least first.
+ * A level further down can be cut down from one further up that's already
+ * written, instead of being written from the files again. "Like I'm 12" is a
+ * different way of explaining, not less coverage, so it isn't on the ladder.
+ */
+export const COVERAGE_LADDER: readonly NoteLevel[] = ['quick', 'standard', 'deep']
+/** The fuller level a level can be cut down from, out of those written (the nearest one up), or null. */
+export function stepDownFrom(level: NoteLevel, written: readonly NoteLevel[]): NoteLevel | null {
+  const at = COVERAGE_LADDER.indexOf(level)
+  if (at < 0) return null
+  return COVERAGE_LADDER.slice(at + 1).find((l) => written.includes(l)) ?? null
+}
+
+/** Quick revision's time for a topic, in minutes: what it aims for when you don't say. */
+export const QUICK_MINUTES = { default: 5, min: 1, max: 60 } as const
+export const clampMinutes = (n: unknown): number | undefined => {
+  const v = Math.round(Number(n))
+  return Number.isFinite(v) && v > 0 ? Math.min(QUICK_MINUTES.max, Math.max(QUICK_MINUTES.min, v)) : undefined
+}
+
+/**
  * How many questions Claude writes when it writes a topic (Settings → General
  * → Courses): the usual amount, more, or lots. Each level of detail scales from
  * its own usual amount.
@@ -274,6 +352,119 @@ export interface WeekTest {
   written_at: string
   last: WeekTestScore | null
   best: WeekTestScore | null
+}
+
+// ---------------------------------------------------------------------------
+// End-of-course tests: multiple choice and/or essay questions across the
+// course, written to look like example questions you give. Claude plans the
+// test first; you change the plan; then the questions are written.
+
+export const COURSE_TEST_KINDS = ['mcq', 'essay'] as const
+export type CourseTestKind = (typeof COURSE_TEST_KINDS)[number]
+export const COURSE_TEST_KIND_INFO: Record<CourseTestKind, { label: string; short: string; about: string }> = {
+  mcq: { label: 'Multiple choice', short: 'MCQ', about: 'Marked straight away, one mark each.' },
+  essay: { label: 'Essay questions', short: 'Essay', about: 'Written answers, marked by Claude against a mark scheme.' }
+}
+export const isCourseTestKind = (v: unknown): v is CourseTestKind => typeof v === 'string' && (COURSE_TEST_KINDS as readonly string[]).includes(v)
+
+/** "examples": as hard as the example questions you gave. */
+export const COURSE_TEST_LEVELS = ['examples', ...WEEK_TEST_LEVELS] as const
+export type CourseTestLevel = (typeof COURSE_TEST_LEVELS)[number]
+export const COURSE_TEST_LEVEL_INFO: Record<CourseTestLevel, { label: string; about: string }> = {
+  examples: { label: 'Like my examples', about: 'As hard as the example questions you give.' },
+  ...WEEK_TEST_INFO
+}
+
+export const COURSE_TEST_MAX = { mcq: 60, essay: 10, marks: 25 } as const
+/** Example questions sent with the plan and the writing, at most (they're for style, not content). */
+export const COURSE_TEST_EXAMPLE_CHARS = 60_000
+
+/** What you pick before Claude plans the test. */
+export interface CourseTestSetup {
+  kinds: CourseTestKind[]
+  mcqCount: number
+  essayCount: number
+  difficulty: CourseTestLevel
+  /** The weeks it covers; empty for every week with topics. */
+  weekIds: string[]
+  /** Example questions typed or pasted in. */
+  examples: string
+  /** Example questions from .md (or .txt) files. */
+  exampleFiles: { name: string; text: string }[]
+  instructions: string
+}
+
+export const defaultCourseTestSetup = (): CourseTestSetup => ({
+  kinds: ['mcq'],
+  mcqCount: 20,
+  essayCount: 2,
+  difficulty: 'medium',
+  weekIds: [],
+  examples: '',
+  exampleFiles: [],
+  instructions: ''
+})
+
+export interface CourseTestPlanItem {
+  kind: CourseTestKind
+  topic: string
+  focus: string
+  marks: number
+}
+export interface CourseTestPlan {
+  style: { mcq: string; essay: string }
+  questions: CourseTestPlanItem[]
+  planned_at: string
+}
+
+/** A test being set up: what you picked, and Claude's plan once it's made (yours to change). */
+export interface CourseTestDraft {
+  setup: CourseTestSetup
+  plan: CourseTestPlan | null
+}
+
+export type CourseTestEssay = Extract<CourseQuestion, { type: 'explain' }> & { topic?: string }
+export type CourseTestQuestion = WeekTestQuestion | CourseTestEssay
+
+/** Scores are in marks: one per multiple-choice question, and what each essay is out of. */
+export interface CourseTest {
+  setup: CourseTestSetup
+  questions: CourseTestQuestion[]
+  written_at: string
+  last: WeekTestScore | null
+  best: WeekTestScore | null
+}
+
+/** What a question in the test is worth. */
+export const courseTestMarks = (q: CourseTestQuestion): number => (q.type === 'explain' ? explainMarks(q) : 1)
+
+/** "20 multiple choice and 2 essays · 28 marks" */
+export function courseTestSummary(t: Pick<CourseTest, 'questions'>): string {
+  const mcq = t.questions.filter((q) => q.type === 'mcq').length
+  const essay = t.questions.length - mcq
+  const marks = t.questions.reduce((n, q) => n + courseTestMarks(q), 0)
+  const kinds = [mcq ? `${mcq} multiple choice` : '', essay ? `${essay} essay${essay === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')
+  return `${kinds} · ${marks} mark${marks === 1 ? '' : 's'}`
+}
+
+/** The plan's count of each kind, and its marks in total. */
+export function planTotals(plan: Pick<CourseTestPlan, 'questions'>): { mcq: number; essay: number; marks: number } {
+  const mcq = plan.questions.filter((q) => q.kind === 'mcq').length
+  const essays = plan.questions.filter((q) => q.kind === 'essay')
+  return { mcq, essay: essays.length, marks: mcq + essays.reduce((n, q) => n + Math.max(1, q.marks), 0) }
+}
+
+/** The kinds picked, and how many of each are asked for (zero for a kind not picked). */
+export function courseTestCounts(s: Pick<CourseTestSetup, 'kinds' | 'mcqCount' | 'essayCount'>): { mcq: number; essay: number } {
+  const clamp = (n: number, max: number) => Math.max(0, Math.min(max, Math.round(Number(n) || 0)))
+  return { mcq: s.kinds.includes('mcq') ? clamp(s.mcqCount, COURSE_TEST_MAX.mcq) : 0, essay: s.kinds.includes('essay') ? clamp(s.essayCount, COURSE_TEST_MAX.essay) : 0 }
+}
+
+/** Every example question you gave, typed and from files, as one block for the prompts ('' for none). */
+export function courseTestExamples(s: Pick<CourseTestSetup, 'examples' | 'exampleFiles'>, max = COURSE_TEST_EXAMPLE_CHARS): string {
+  const parts = [s.examples.trim() ? `### Typed in\n${s.examples.trim()}` : '', ...s.exampleFiles.filter((f) => f.text.trim()).map((f) => `### From ${f.name}\n${f.text.trim()}`)].filter(Boolean)
+  const all = parts.join('\n\n')
+  return all.length > max ? `${all.slice(0, max)}\n…(the rest is cut off)` : all
 }
 
 /**
@@ -356,6 +547,8 @@ export interface Topic {
   level: NoteLevel
   /** Every level written for this topic, in NOTE_LEVELS order. */
   levels: NoteLevel[]
+  /** Its own coding walkthrough (separate from its week's), when one has been written. */
+  walkthrough: Walkthrough | null
   updated_at: string
 }
 
@@ -387,6 +580,8 @@ export interface Week {
   private: boolean
   /** Its end-of-week test (multiple choice), when one has been written. */
   test: WeekTest | null
+  /** Its coding walkthrough (a coding course only), when one has been written. */
+  walkthrough: Walkthrough | null
   /** A priority for review: its due cards come before other weeks' (Tracker, or Choose weeks on Home). */
   priority: boolean
   /** Tracker: you've learnt it, you've revised it, and how confident you are (1-5; null until you say). */
@@ -516,6 +711,12 @@ export interface Course {
   focus: CourseFocus[]
   /** None of its weeks are published to the marketplace, whatever each week is set to. */
   private: boolean
+  /** Its end-of-course test, once one has been written. */
+  test: CourseTest | null
+  /** An end-of-course test being set up or planned (kept after writing, to start the next one from). */
+  test_draft: CourseTestDraft | null
+  /** A coding course: the language its code is in ('' when Claude works it out from the slides). Null: not a coding course, so no walkthroughs. */
+  code_lang: string | null
   created_at: string
   updated_at: string
 }

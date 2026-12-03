@@ -210,7 +210,7 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
                   <MenuItem kbd="gen.cards" onClick={() => (close(), runCommand('gen.cards'))}>
                     Generate cards with AI
                   </MenuItem>
-                  <MenuItem desktopOnly kbd="io.importCards" onClick={() => (close(), importInto())}>
+                  <MenuItem kbd="io.importCards" onClick={() => (close(), importInto())}>
                     Import cards (.txt .xlsx .csv .json .apkg)
                   </MenuItem>
                   <MenuItem desktopOnly kbd="io.exportTxt" onClick={() => (close(), exportAs('txt'))}>
@@ -321,7 +321,7 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
                 Generate with AI
               </Button>
               <Button onClick={() => runCommand('card.new')}>Add a card</Button>
-              <Button className="desktop-only" onClick={importInto}>Import</Button>
+              <Button onClick={importInto}>Import</Button>
             </div>
           </Empty>
         ) : (

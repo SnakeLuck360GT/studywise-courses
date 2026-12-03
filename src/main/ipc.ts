@@ -28,7 +28,11 @@ import * as marketTasks from './services/marketTasks'
 import * as marketFill from './services/marketFill'
 import * as deadlines from './services/deadlines'
 import * as usageEstimate from './services/usageEstimate'
-import { CARD_CUTS, COURSE_FOCUSES, CourseQuestion, NOTE_LEVELS, WEEK_TEST_LEVELS } from '@shared/course'
+import * as walk from './services/walkthrough'
+import * as codeAddons from './services/codeAddons'
+import { runCode } from './codeRun'
+import { CODE_ADDON_IDS, addonFor } from '@shared/codeAddons'
+import { CARD_CUTS, COURSE_FOCUSES, COURSE_TEST_KINDS, COURSE_TEST_LEVELS, COURSE_TEST_MAX, CourseQuestion, NOTE_LEVELS, QUICK_MINUTES, WEEK_TEST_LEVELS } from '@shared/course'
 import * as io from './importexport'
 import { backupLibrary, restoreLibrary } from './backup'
 import * as library from './library'
@@ -72,6 +76,25 @@ function h<S extends z.ZodType, O>(input: S, fn: (input: z.output<S>, ctx: Ctx) 
 }
 const none = z.undefined().or(z.null()).or(z.object({}).strict()).optional()
 const id = z.string().min(1)
+/** What you pick for an end-of-course test, and Claude's plan for it (as you've changed it). */
+const courseTestSetup = z.object({
+  kinds: z.array(z.enum(COURSE_TEST_KINDS)).max(2),
+  mcqCount: z.number().int().min(0).max(COURSE_TEST_MAX.mcq),
+  essayCount: z.number().int().min(0).max(COURSE_TEST_MAX.essay),
+  difficulty: z.enum(COURSE_TEST_LEVELS),
+  weekIds: z.array(id).max(200),
+  examples: z.string().max(200_000),
+  exampleFiles: z.array(z.object({ name: z.string().max(300), text: z.string().max(200_000) })).max(30),
+  instructions: z.string().max(4000)
+})
+const courseTestPlan = z.object({
+  style: z.object({ mcq: z.string().max(4000), essay: z.string().max(4000) }),
+  questions: z
+    .array(z.object({ kind: z.enum(COURSE_TEST_KINDS), topic: z.string().max(500), focus: z.string().max(2000), marks: z.number().int().min(1).max(COURSE_TEST_MAX.marks) }))
+    .max(COURSE_TEST_MAX.mcq + COURSE_TEST_MAX.essay),
+  planned_at: z.string()
+})
+const courseTestDraft = z.object({ setup: courseTestSetup, plan: courseTestPlan.nullable() })
 /** Marketplace courses to download, each into one of your courses (null: a new one). */
 const addCourses = z.object({
   targets: z.array(z.object({ marketCourseId: id, courseId: z.string().nullable() })).min(1).max(500),
@@ -195,6 +218,14 @@ async function importCardsFromFile(file: string, deckId: string): Promise<number
 // ---------------------------------------------------------------------------
 
 export const handlers = {
+  /** Code add-ons: the downloads that run walkthrough code on this device. */
+  code: {
+    addons: h(none, () => codeAddons.addonStates()),
+    wanted: h(none, () => codeAddons.addonsWanted()),
+    install: h(z.object({ addon: z.enum(CODE_ADDON_IDS) }), (i) => codeAddons.installAddon(i.addon, (fraction) => broadcast({ type: 'code:install', addon: i.addon, fraction }))),
+    remove: h(z.object({ addon: z.enum(CODE_ADDON_IDS) }), (i) => codeAddons.removeAddon(i.addon)),
+    run: h(z.object({ language: z.string().max(100), code: z.string().max(100_000), setup: z.string().max(200_000).optional(), test: z.string().max(50_000).optional(), stdin: z.string().max(20_000).optional() }), (i) => runCode(i))
+  },
   updates: {
     status: h(none, () => updates.updateStatus()),
     check: h(none, () => updates.checkForUpdate()),
@@ -490,6 +521,32 @@ export const handlers = {
     /** Save a go at a week's test (the last score, and the best). */
     weekTestScore: h(z.object({ weekId: id, score: z.number().min(0), total: z.number().int().min(1) }), (i) => course.saveWeekTestScore(i.weekId, i.score, i.total)),
     deleteWeekTest: h(z.object({ weekId: id }), (i) => course.deleteWeekTest(i.weekId)),
+    /** Keep what you've picked for an end-of-course test, and the plan as you change it. */
+    saveCourseTestDraft: h(z.object({ courseId: id, draft: courseTestDraft }), (i) => course.saveCourseTestDraft(i.courseId, i.draft)),
+    /** Plan an end-of-course test (Claude reads your examples and the topics); the plan is saved for you to change. */
+    planCourseTest: h(z.object({ courseId: id, setup: courseTestSetup }), (i) => {
+      const c = course.getCourse(i.courseId)
+      return startJob('course_test_plan', `Plan test: ${c.name}`, (ctx) => course.planCourseTest(i.courseId, i.setup, ctx))
+    }),
+    /** Write the end-of-course test to the plan. */
+    writeCourseTest: h(z.object({ courseId: id, draft: courseTestDraft }), (i) => {
+      const c = course.getCourse(i.courseId)
+      return startJob('course_test', `Course test: ${c.name}`, (ctx) => course.writeCourseTest(i.courseId, i.draft, ctx))
+    }),
+    courseTestScore: h(z.object({ courseId: id, score: z.number().min(0), total: z.number().int().min(1) }), (i) => course.saveCourseTestScore(i.courseId, i.score, i.total)),
+    deleteCourseTest: h(z.object({ courseId: id }), (i) => course.deleteCourseTest(i.courseId)),
+    /** Write (or write again) a week's coding walkthrough: explain, show, then you try. */
+    writeWalkthrough: h(z.object({ weekId: id, topicId: id.optional(), instructions: z.string().max(4000).default('') }), (i) => {
+      const c = course.getCourse(course.getCourseIdForWeek(i.weekId))
+      const w = c.weeks.find((x) => x.id === i.weekId)!
+      const t = i.topicId ? course.getTopic(i.topicId) : null
+      return startJob('course_walkthrough', `Walkthrough: ${c.name} · ${t ? (t.content?.title ?? t.plan.title) : w.label}`, (ctx) => walk.writeWalkthrough(i.weekId, ctx, i.instructions, i.topicId))
+    }),
+    /** Where you've got to in a week's walkthrough. */
+    walkProgress: h(z.object({ weekId: id, topicId: id.optional(), progress: z.object({ step: z.number().int().min(0).max(1000), done: z.array(z.number().int().min(0).max(1000)).max(1000) }) }), (i) => walk.saveWalkProgress(i.weekId, i.progress, i.topicId)),
+    /** Claude reviews code you wrote for a walkthrough exercise. */
+    reviewCode: h(z.object({ weekId: id, topicId: id.optional(), step: z.number().int().min(0), exercise: z.number().int().min(0).max(5), code: z.string().max(50_000) }), (i) => walk.reviewCode(i.weekId, i.step, i.exercise, i.code, i.topicId)),
+    deleteWalkthrough: h(z.object({ weekId: id, topicId: id.optional() }), (i) => walk.deleteWalkthrough(i.weekId, i.topicId)),
     /**
      * Add new notes to a planned week: files, and/or text you paste (saved as a
      * file in the week). Claude works what's new into the week's topics.
@@ -516,13 +573,13 @@ export const handlers = {
       )
     }),
     /** Write topics at one or more levels of detail (all levels are kept). No levels: write the level shown again. */
-    /** keepShown: written topics keep showing their current notes; the new levels go alongside (a quick review, say). */
-    write: h(z.object({ topicIds: z.array(id).min(1).max(200), instructions: z.string().max(4000).default(''), levels: z.array(z.enum(NOTE_LEVELS)).max(NOTE_LEVELS.length).default([]), keepShown: z.boolean().default(false) }), (i) => {
+    /** keepShown: written topics keep showing their current notes; the new levels go alongside (a quick review, say). minutes: quick revision's time per topic. */
+    write: h(z.object({ topicIds: z.array(id).min(1).max(200), instructions: z.string().max(4000).default(''), levels: z.array(z.enum(NOTE_LEVELS)).max(NOTE_LEVELS.length).default([]), keepShown: z.boolean().default(false), minutes: z.number().int().min(QUICK_MINUTES.min).max(QUICK_MINUTES.max).optional() }), (i) => {
       const topics = i.topicIds.map((tid) => course.getTopic(tid)).filter((t) => t.status !== 'writing')
       return topics.map((t) =>
         startJob('course_topic', `Topic: ${t.plan.title}`, (ctx) =>
           // Done or not, the week may be ready to publish (Settings → Marketplace → automatically).
-          course.writeTopic(t.id, ctx, i.instructions, i.levels, i.keepShown).finally(() => market.queueAutoPublish(t.week_id))
+          course.writeTopic(t.id, ctx, i.instructions, i.levels, i.keepShown, i.minutes).finally(() => market.queueAutoPublish(t.week_id))
         )
       )
     }),
@@ -1113,6 +1170,14 @@ export function refreshPlanUsage(): Promise<ReturnType<typeof getUsage>> {
     .finally(() => (pinging = null))
   return pinging
 }
+
+walk.setCodeRunner({
+  can: (language) => {
+    const id = addonFor(language)
+    return !!id && codeAddons.addonInstalled(id)
+  },
+  run: runCode
+})
 
 export function broadcast(payload: unknown): void {
   syncServer.recordEvent(payload)

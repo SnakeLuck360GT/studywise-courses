@@ -345,6 +345,58 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       }
       return { text: JSON.stringify(out), structured: out }
     }
+    case 'course_test_plan': {
+      // One question per topic in turn, as many of each kind as asked; says whether it saw examples.
+      const topics = v('topics')
+        .split('\n')
+        .map((l) => l.match(/^-\s*([^(]+?)\s*(\(|$)/)?.[1]?.trim())
+        .filter((t): t is string => !!t)
+      const essay = Number(v('counts').match(/(\d+) essay/)?.[1] ?? 0)
+      // Nothing asked for (a bare schema check): one multiple choice.
+      const mcq = Number(v('counts').match(/(\d+) multiple choice/)?.[1] ?? (essay ? 0 : 1))
+      const examples = !/^\(None/.test(v('examples'))
+      const topic = (i: number) => topics[i % Math.max(1, topics.length)] ?? ''
+      const out = {
+        style: {
+          mcq: mcq ? (examples ? 'Like your examples: short scenarios with four options.' : 'Exam-style, four options.') : '',
+          essay: essay ? (examples ? 'Like your examples: “Explain…” questions with the marks in brackets.' : 'Exam-style, marks in brackets.') : ''
+        },
+        questions: [
+          ...Array.from({ length: mcq }, (_, i) => ({ kind: 'mcq', topic: topic(i), focus: `What frees an electron (${i + 1})`, marks: 1 })),
+          ...Array.from({ length: essay }, (_, i) => ({ kind: 'essay', topic: topic(i), focus: `Explain the photoelectric effect (${i + 1})`, marks: 4 }))
+        ]
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
+    case 'course_test_write': {
+      // One question per line of the plan, of the kind it says, with as many mark-scheme points as its marks.
+      const planned = [...v('plan').matchAll(/^\d+\. (Multiple choice|Essay, (\d+) marks?) · (.*?) · (.*)$/gm)]
+      // No plan sent (a bare schema check): one multiple choice.
+      const lines = planned.length ? planned : [['', 'Multiple choice', '', '', 'A question']]
+      const out = {
+        questions: lines.map((m) =>
+          m[1] === 'Multiple choice'
+            ? {
+                type: 'mcq',
+                q: `${m[4]}: what frees an electron from a metal?`,
+                options: ['One photon with enough energy', 'Lots of dim photons together', 'Heating the metal slowly', 'A stronger magnetic field'],
+                answer: 0,
+                hint: 'Think about one photon and one electron.',
+                why: 'One photon gives all its energy to one electron.',
+                topic: m[3]
+              }
+            : {
+                type: 'essay',
+                q: `${m[4]}. [${m[2]} marks]`,
+                model: 'One photon gives all its energy to one electron, so only frequency matters.',
+                points: Array.from({ length: Number(m[2]) }, (_, i) => `Point ${i + 1}`),
+                hint: 'Start with one photon and one electron.',
+                topic: m[3]
+              }
+        )
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
     case 'course_update': {
       const ids = [...v('topics').matchAll(/"id": "([^"]+)"/g)].map((m) => m[1])
       const file = v('files').split(',')[0]?.replace(/\s*\(\d+ pages\)\s*$/, '').trim() || 'notes.txt'
@@ -388,6 +440,128 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
         missed: points.filter((p) => !hit.includes(p)),
         wrong: '',
         feedback: score >= 8 ? 'Nice, you nailed the main idea.' : 'You got part of it. Have another look at the key points you missed.'
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
+    case 'course_walkthrough': {
+      // Asked for SQL: one step, with an example database.
+      if (/\bSQL\b/.test(v('instructions'))) {
+        const out = {
+          language: 'SQL',
+          title: 'Basic queries',
+          intro: 'By the end you can pick rows out of a table.',
+          databases: [
+            {
+              name: 'shop',
+              about: 'A shop’s staff and what they’re paid.',
+              setup: 'CREATE TABLE staff (id INT PRIMARY KEY, name VARCHAR(30), pay INT);',
+              variants: ["INSERT INTO staff VALUES (1, 'Ana', 30), (2, 'Bo', 20), (3, 'Cy', NULL);", "INSERT INTO staff VALUES (1, 'Dee', 19), (2, 'Eli', 20), (3, 'Flo', 21);"]
+            },
+            { name: 'cinema', about: 'Films and how long they are.', setup: 'CREATE TABLE films (title VARCHAR(30), mins INT);', variants: ["INSERT INTO films VALUES ('Up', 96);", "INSERT INTO films VALUES ('Jaws', 124);"] }
+          ],
+          steps: [
+            {
+              title: 'WHERE',
+              topic: '',
+              explain: '**WHERE** keeps only the rows you want.',
+              db: 'cinema',
+              code: 'SELECT title FROM films WHERE mins > 60;',
+              output: '',
+              exercises: [
+                { kind: 'write', db: 'shop', task: 'Get the names of staff paid 20 or more.', starter: '', solution: 'SELECT name FROM staff WHERE pay >= 20;', must: [{ any: ['WHERE'], why: 'uses WHERE' }, { any: ['>=20'], why: 'compares pay' }], must_not: [], hint: 'Include 20.' }
+              ]
+            }
+          ]
+        }
+        return { text: JSON.stringify(out), structured: out }
+      }
+      // Two steps in C++, with all four kinds of exercise between them, and from-scratch drills on each.
+      const lang = /^Work it out/.test(v('language')) || !v('language') ? 'C++' : v('language')
+      const topic = v('topics').match(/^-\s*([^:\n]+)/m)?.[1]?.trim() ?? ''
+      const loop = 'for (int i = 1; i <= 3; i++) {\n    cout << i << endl;\n}'
+      const prog = (body: string) => `#include <iostream>\nusing namespace std;\n\nint main() {\n${body.replace(/^/gm, '    ')}\n    return 0;\n}`
+      const out = {
+        language: lang,
+        title: `${v('week') || 'This week'}: loops`,
+        intro: 'By the end you can write a for loop and add things up with one.',
+        steps: [
+          {
+            title: 'For loops',
+            topic,
+            explain: 'A **for loop** runs the same code a set number of times.\n\n| Code | What it does |\n|---|---|\n| `int i = 1` | start counting at 1 |\n| `i <= 3` | keep going while i is 3 or less |\n| `i++` | add 1 each time round |\n\n**Common mistake:** `i < 3` stops one early.',
+            code: prog(loop),
+            output: '1\n2\n3',
+            exercises: [
+              { kind: 'predict', task: 'What does this print?', code: prog('for (int i = 0; i < 6; i += 2) {\n    cout << i << " ";\n}'), output: '0 2 4', hint: 'i goes up by 2 each time.' },
+              {
+                kind: 'fill',
+                task: 'Print 1 to 5, one per line.',
+                code: prog('for (int i = 1; i ___ 5; ___) {\n    cout << i << endl;\n}'),
+                blanks: [
+                  { answer: '<=', accept: [] },
+                  { answer: 'i++', accept: ['++i', 'i += 1', 'i+=1'] }
+                ],
+                hint: 'It should include 5.'
+              },
+              { kind: 'scratch', task: 'Print the number `7` on its own line.', solution: 'cout << 7 << endl;', must: [{ any: ['cout<<7'], why: 'prints 7 with cout' }], must_not: [], hint: 'You used it in the example.' },
+              {
+                kind: 'scratch',
+                task: 'Write a for loop that counts `i` from 1 to 10 (the body can be empty).',
+                solution: 'for (int i = 1; i <= 10; i++) {\n}',
+                must: [
+                  { any: ['for('], why: 'a for loop' },
+                  { any: ['<=10', '<11'], why: 'stops after 10' }
+                ],
+                must_not: [],
+                hint: 'Start, keep going while…, then step.'
+              }
+            ]
+          },
+          {
+            title: 'Adding up with a loop',
+            topic,
+            explain: 'Keep a running **total** and add to it each time round.\n\n| Code | What it does |\n|---|---|\n| `int total = 0;` | start at nothing |\n| `total += i;` | add i on |',
+            code: prog('int total = 0;\nfor (int i = 1; i <= 4; i++) {\n    total += i;\n}\ncout << total << endl;'),
+            output: '10',
+            exercises: [
+              {
+                kind: 'write',
+                task: 'Write a function `int sumTo(int n)` that returns 1 + 2 + … + n. `sumTo(4)` gives 10.',
+                starter: 'int sumTo(int n) {\n    // your code here\n}',
+                solution: 'int sumTo(int n) {\n    int total = 0;\n    for (int i = 1; i <= n; i++) {\n        total += i;\n    }\n    return total;\n}',
+                must: [
+                  { any: ['for(', 'while('], why: 'uses a loop' },
+                  { any: ['+='], why: 'adds to a running total' },
+                  { any: ['return'], why: 'returns the total' }
+                ],
+                must_not: [{ any: ['return10;'], why: 'doesn’t hard-code the answer' }],
+                hint: 'Start a total at 0.'
+              },
+              {
+                kind: 'fix',
+                task: 'This should print 10 (1 + 2 + 3 + 4), but it prints 6.',
+                starter: prog('int total = 0;\nfor (int i = 1; i < 4; i++) {\n    total += i;\n}\ncout << total << endl;'),
+                solution: prog('int total = 0;\nfor (int i = 1; i <= 4; i++) {\n    total += i;\n}\ncout << total << endl;'),
+                must: [{ any: ['i<=4', 'i<5'], why: 'the loop includes 4' }],
+                must_not: [{ any: ['i<4;'], why: 'the bug: < 4 stops before 4' }],
+                hint: 'Does the loop ever reach 4?'
+              },
+              { kind: 'scratch', task: 'Add 5 onto a variable called `total`.', solution: 'total += 5;', must: [{ any: ['total+=5', 'total=total+5'], why: 'adds 5 onto total' }], must_not: [], hint: 'There’s a short way to write “add on”.' }
+            ]
+          }
+        ]
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
+    case 'course_code_review': {
+      // Passes when the code has a loop and a return (enough for the mock walkthrough's exercises).
+      const code = v('answer')
+      const pass = /\b(for|while)\s*\(/.test(code) && (/return\s+\w/.test(code) || /cout/.test(code)) && !/i < 4;/.test(code)
+      const out = {
+        pass,
+        output: pass ? '10' : '',
+        issues: pass ? [] : [{ line: 2, problem: 'There’s no loop adding the numbers up, so it can’t give the total.', fix: 'for (int i = 1; i <= n; i++) total += i;' }],
+        feedback: pass ? 'Nice, that works: the loop adds each number on and you return the total.' : 'You’ve got the function started. Now add the numbers up with a loop.'
       }
       return { text: JSON.stringify(out), structured: out }
     }

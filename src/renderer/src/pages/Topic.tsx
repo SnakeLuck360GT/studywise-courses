@@ -503,7 +503,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
         {!test && (
           <>
             {!offline && (
-              <Button variant="ghost" size="icon" className="desktop-only" onClick={() => setRewriteOpen(true)} title="Rewrite this topic">
+              <Button variant="ghost" size="icon" onClick={() => setRewriteOpen(true)} title="Rewrite this topic">
                 <RefreshCw className="size-5" />
               </Button>
             )}

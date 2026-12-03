@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { extname } from 'node:path'
+import { basename, extname } from 'node:path'
 import JSZip from 'jszip'
 import { getSetting, setSetting } from '../db/repo'
 import { DEADLINES_SETTING, TASKS_SETTING, deadlinesFromRows, type Deadline, type StudyTask } from '@shared/deadlines'
@@ -20,7 +20,7 @@ const unescape = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').re
 const columnIndex = (ref: string) => [...ref].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0) - 1
 
 /** The first sheet of a workbook as rows of text (numbers as written, dates as Excel's day numbers). */
-export async function xlsxRows(bytes: Buffer): Promise<string[][]> {
+export async function xlsxRows(bytes: Uint8Array): Promise<string[][]> {
   const zip = await JSZip.loadAsync(bytes)
   const strings: string[] = []
   const shared = await zip.file('xl/sharedStrings.xml')?.async('string')
@@ -90,9 +90,12 @@ export function listDeadlines(): { deadlines: Deadline[]; tasks: StudyTask[] } {
  * deadline you'd ticked off stays ticked). Returns how many.
  */
 export async function importDeadlines(file: string): Promise<{ count: number; next: Deadline | null }> {
-  const ext = extname(file).toLowerCase()
-  const bytes = readFileSync(file)
-  const rows = ext === '.csv' ? csvRows(bytes.toString('utf8')) : await xlsxRows(bytes)
+  return importDeadlineBytes(basename(file), readFileSync(file))
+}
+
+/** The same, from a file's name and contents (the phone app reads the spreadsheet itself). */
+export async function importDeadlineBytes(name: string, bytes: Uint8Array): Promise<{ count: number; next: Deadline | null }> {
+  const rows = extname(name).toLowerCase() === '.csv' ? csvRows(new TextDecoder().decode(bytes)) : await xlsxRows(bytes)
   const found = deadlinesFromRows(rows, today())
   if (!found.length) throw new Error('No deadlines found in that spreadsheet. It needs a name and a date for each, or a calendar with a mark (like D) on each deadline’s day.')
   const doneBefore = new Set(Object.values(deadlinesMap()).filter((d) => d.done).map((d) => `${d.module}|${d.code}|${d.title}`))

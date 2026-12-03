@@ -1,6 +1,18 @@
 // What the phone app adds to the page (window.studywiseMobile), next to the
 // usual window.studywise API. Absent in the desktop app.
 
+/** What the phone's file chooser takes for each kind of file (the same as the computer's). */
+export const PHONE_FILE_EXT = {
+  sources: ['.pdf', '.docx', '.pptx', '.txt', '.md', '.markdown'],
+  course: ['.pdf', '.docx', '.pptx', '.txt', '.md', '.markdown', '.vtt', '.srt', '.html', '.htm', '.rtf', '.csv', '.png', '.jpg', '.jpeg', '.webp', '.gif'],
+  cards: ['.txt', '.xlsx', '.csv', '.json', '.apkg', '.colpkg'],
+  notes: ['.md', '.markdown', '.txt', '.zip', '.pdf'],
+  week: ['.studyweek']
+} as const satisfies Record<string, readonly string[]>
+export type PhoneFileKind = keyof typeof PHONE_FILE_EXT
+/** A file bigger than this doesn't fit in one request to the computer. */
+export const PHONE_FILE_MAX = 45 * 1024 * 1024
+
 export interface PhoneSyncStatus {
   paired: boolean
   desktopName: string | null

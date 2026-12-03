@@ -13,7 +13,7 @@ import { api } from '../lib/api'
 
 const TABS: { label: string; route: Route; match: Route['name'][]; icon: typeof House }[] = [
   { label: 'Home', route: { name: 'home' }, match: ['home'], icon: House },
-  { label: 'Courses', route: { name: 'courses' }, match: ['courses', 'course', 'week', 'topic', 'weektest'], icon: GraduationCap },
+  { label: 'Courses', route: { name: 'courses' }, match: ['courses', 'course', 'week', 'topic', 'weektest', 'coursetest', 'walkthrough', 'market'], icon: GraduationCap },
   { label: 'Tracker', route: { name: 'tracker' }, match: ['tracker'], icon: ListChecks },
   { label: 'Decks', route: { name: 'decks' }, match: ['decks', 'deck', 'flashcards', 'learn'], icon: Layers },
   { label: 'Notes', route: { name: 'notes' }, match: ['notes'], icon: NotebookPen },
@@ -21,7 +21,7 @@ const TABS: { label: string; route: Route; match: Route['name'][]; icon: typeof 
 ]
 
 /** Pages that take the whole screen while you study; they have their own way out. */
-export const STUDY_ROUTES: Route['name'][] = ['topic', 'weektest', 'flashcards', 'learn']
+export const STUDY_ROUTES: Route['name'][] = ['topic', 'weektest', 'walkthrough', 'flashcards', 'learn']
 
 const TITLES: Partial<Record<Route['name'], string>> = {
   home: 'Studywise',
@@ -29,6 +29,8 @@ const TITLES: Partial<Record<Route['name'], string>> = {
   tracker: 'Tracker',
   course: 'Course',
   week: 'Week',
+  market: 'Marketplace',
+  coursetest: 'End-of-course test',
   decks: 'Decks',
   deck: 'Deck',
   notes: 'Notes',

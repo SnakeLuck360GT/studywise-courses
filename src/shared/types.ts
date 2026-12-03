@@ -225,7 +225,7 @@ export type AiCall = z.infer<typeof AiCall>
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
 export interface JobInfo {
   id: string
-  kind: 'generate_notes' | 'generate_cards' | 'course_outline' | 'course_topic' | 'course_update' | 'course_week_test' | 'other'
+  kind: 'generate_notes' | 'generate_cards' | 'course_outline' | 'course_topic' | 'course_update' | 'course_week_test' | 'course_test_plan' | 'course_test' | 'course_walkthrough' | 'other'
   title: string
   status: JobStatus
   progress: string

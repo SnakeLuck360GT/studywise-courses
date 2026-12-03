@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Download, FileText, Flag, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users } from 'lucide-react'
-import { authorsText, modelLabel, weeksByWeek, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
+import { authorsText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
 import { NOTE_LEVELS, NOTE_LEVEL_INFO, isNoteLevel } from '@shared/course'
 import { api, errorText } from '../lib/api'
 import { addMarketWeek, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
@@ -8,6 +8,7 @@ import { askText, chooseDialog, confirmDialog } from '../lib/dialogs'
 import { canMergeNow } from '../lib/courseFlows'
 import { toast, useStore } from '../lib/store'
 import { Shell, PageTitle } from '../components/Shell'
+import { IS_MOBILE } from '../lib/platform'
 import { MarketSetup } from '../components/MarketSetup'
 import { DonateBanner, FinishButton, MissingWeeksTab, RequestsView, WeekStrip } from '../components/MarketRequests'
 import { Button, Card, Empty, Input, Menu, MenuItem, Pill, Segmented, Spinner, cx } from '../components/ui'
@@ -40,7 +41,14 @@ export function Market({ courseId }: { courseId?: string }) {
       <Shell>
         <PageTitle eyebrow={<BackToCourses />} title="Marketplace">Courses other people have made in Studywise. Add a week to your own course without generating anything.</PageTitle>
         <div className="max-w-2xl">
-          <MarketSetup onConnected={check} />
+          {IS_MOBILE ? (
+            <div className="flex flex-col items-start gap-3">
+              <p className="text-muted">The phone reaches the marketplace through your computer. Open Studywise there, connect it in Settings → Devices &amp; marketplace, and check your phone is paired.</p>
+              <Button onClick={check}>Try again</Button>
+            </div>
+          ) : (
+            <MarketSetup onConnected={check} />
+          )}
         </div>
       </Shell>
     )
@@ -54,6 +62,7 @@ function MarketList() {
   const [sort, setSort] = useState<MarketSort>('recent')
   const [courses, setCourses] = useState<MarketCourse[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const missing = useMissingWeeks(view === 'all' ? courses : null)
 
   useEffect(() => {
     if (view !== 'all') return
@@ -106,7 +115,7 @@ function MarketList() {
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="relative min-w-[16rem] flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
-              <Input autoFocus className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search courses, modules, topics or people" />
+              <Input autoFocus={!IS_MOBILE} className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search courses, modules, topics or people" />
             </div>
             <Segmented
               value={sort}
@@ -146,6 +155,7 @@ function MarketList() {
                 <div className="text-[0.88rem] text-muted">
                   {plural(c.weekCount, 'week')} · {plural(c.topicCount, 'topic')} · {plural(c.cardCount, 'flashcard')}
                 </div>
+                <MissingOnCard weeks={missing[c.id]} />
                 <div className="flex flex-wrap gap-1.5">
                   {c.models.slice(0, 3).map((m) => (
                     <Pill key={`${m.provider}${m.model}${m.effort}`}>{modelLabel(m)}</Pill>
@@ -161,6 +171,50 @@ function MarketList() {
         </>
       )}
     </Shell>
+  )
+}
+
+/** Missing weeks already worked out, by course and when it last changed, so coming back to the list is instant. */
+const missingKnown = new Map<string, number[]>()
+
+/** Each listed course's teaching weeks nobody has published. They come in a few courses at a time, after the cards show. */
+function useMissingWeeks(courses: MarketCourse[] | null): Record<string, number[]> {
+  const [map, setMap] = useState<Record<string, number[]>>({})
+  useEffect(() => {
+    if (!courses) return
+    let live = true
+    const key = (c: MarketCourse) => `${c.id}|${c.updatedAt}|${c.weekCount}|${(c.noContent ?? []).join(',')}`
+    setMap(Object.fromEntries(courses.filter((c) => missingKnown.has(key(c))).map((c) => [c.id, missingKnown.get(key(c))!])))
+    const todo = courses.filter((c) => !missingKnown.has(key(c)))
+    const next = async () => {
+      for (let c = todo.shift(); c && live; c = todo.shift()) {
+        // A course that can't be read just doesn't say.
+        const full = await api.market.course({ id: c.id }).catch(() => null)
+        if (!full) continue
+        const weeks = weeksNotPublished(full.weeks, full.noContent)
+        missingKnown.set(key(c), weeks)
+        if (live) setMap((m) => ({ ...m, [full.id]: weeks }))
+      }
+    }
+    for (let i = 0; i < 4; i++) void next()
+    return () => {
+      live = false
+    }
+  }, [courses])
+  return map
+}
+
+/** On a course's card: the weeks nobody has published yet. */
+function MissingOnCard({ weeks }: { weeks: number[] | undefined }) {
+  if (!weeks) return null
+  return weeks.length ? (
+    <div className="text-[0.88rem] text-warn" data-missing-weeks title="Teaching weeks nobody has published yet. Open the course to ask for one.">
+      Missing {weeks.length === 1 ? 'week' : 'weeks'} {weekRanges(weeks)}
+    </div>
+  ) : (
+    <div className="flex items-center gap-1 text-[0.88rem] text-good" data-missing-weeks>
+      <Check className="size-3.5" /> Every week is here
+    </div>
   )
 }
 

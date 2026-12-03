@@ -10,6 +10,7 @@ import { Button, Kbd, cx } from '../components/ui'
 import { ResumeCard, useResumable } from '../components/ResumeCard'
 import { TaskBanner } from '../components/MarketRequests'
 import { DeadlinesPanel } from '../components/DeadlinesPanel'
+import { HomeSecret } from '../components/HomeSecret'
 import { HOME_PANEL_SETTING } from '@shared/deadlines'
 import { ReviewPicker, useReviewPick, useTracker } from '../components/ReviewPicker'
 import { SlidersHorizontal, Star } from 'lucide-react'
@@ -202,7 +203,7 @@ export function Home() {
           )}
         </Section>
       </div>
-
+      <HomeSecret />
     </Shell>
   )
 }

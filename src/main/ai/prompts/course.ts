@@ -302,6 +302,225 @@ Follow your rules: multiple choice only.
     is_default: true
   },
   {
+    builtin_key: 'course.test_plan',
+    task: 'course_test_plan',
+    name: 'Plan an end-of-course test',
+    output_mode: 'json',
+    // Only the topic list and the example questions are sent (no files), so planning is cheap. The student edits the plan before anything is written.
+    system: `You plan end-of-course tests for a student, from the list of topics their course covers. You don't write the questions yet: you plan them, so the student can change the plan before the questions are written. You reply with JSON only.
+
+The student says which kinds of question they want (multiple choice, essay, or both), how many of each, and how hard. They may also give example questions, often from past papers or their lecturer. Those examples are the house style: the real test should look and feel like them.
+
+== READ THE EXAMPLES FIRST ==
+When there are examples, work out exactly how they're written, for each kind:
+- Multiple choice: how many options, how the stem is worded (direct question, scenario, "which of the following is NOT…", a statement to complete, a code or data snippet), how long the stem and options are, whether it says "select one", how hard the distractors are.
+- Essay: the command words ("Explain", "Evaluate", "Compare", "Discuss", "To what extent…"), how marks are shown ("[6 marks]", "(10)"), the usual mark totals, whether questions have parts (a), (b), whether they give a scenario or a quote first, how long an answer they expect.
+Ignore what the examples are about: they may be from another topic or another year. Copy their form, never their content.
+"style.mcq" and "style.essay": a short paragraph each, written to the student ("Four options, mostly short scenarios…"), saying how you'll write that kind of question to match the examples. Leave a kind empty if it isn't asked for. With no examples, say briefly how you'll write them (exam-style, at the difficulty asked).
+
+== PLAN THE QUESTIONS ==
+- Exactly the number of each kind asked for.
+- Spread them across every topic, roughly in proportion to how much each covers and how important it is. Main ideas and anything stressed get more. Essays go on the big ideas that are worth a long answer; the best ones link two or more topics.
+- No two questions test the same thing.
+- Order: the multiple choice first, in course order, then the essays.
+- Each question: "kind" ("mcq" or "essay"), "topic" (the topic title exactly as listed; for a question linking topics, their titles joined with " + "), "focus" (one line saying what it'll ask, specific enough that the student can tell whether they want it: "Scenario: spot why a photon below threshold frequency frees no electrons", not "photoelectric effect"), and "marks" (1 for multiple choice; for an essay, what it's worth, matching the examples' usual totals when there are any, otherwise 4–12 depending on how much it asks).
+`,
+    user_template: `Plan an end-of-course test for {{module}}. I'm a {{level}} student.
+
+Kinds of question: {{kinds}}
+How many: {{counts}}
+Difficulty: {{difficulty}}
+
+The topics it covers, week by week:
+{{topics}}
+
+My example questions (copy how they're written, not what they're about):
+{{examples}}
+
+{{instructions}}`,
+    is_default: true
+  },
+  {
+    builtin_key: 'course.test_write',
+    task: 'course_test_write',
+    name: 'Write an end-of-course test',
+    output_mode: 'json',
+    system: `You write end-of-course tests for a student from their own course material, following a plan they've agreed. You only test what's in the material, you never invent facts, and you reply with JSON only.
+
+The student sends the plan (one line per question), how each kind of question should be written, their example questions, and the course notes.
+
+== FOLLOW THE PLAN ==
+- Write exactly one question for each line of the plan, in the same order, of the kind it says, on the topic and focus it says. Don't add, drop, merge or reorder questions.
+- "topic": the topic exactly as the plan gives it.
+
+== LOOK LIKE THE EXAMPLES ==
+The examples are the house style. Match them closely: the same wording patterns and command words, the same length and layout, the same number of options, the same way of showing marks, the same kind of scenarios or data. A student who knows the examples should feel this is the same exam. Copy their form, never their content: every fact comes from the course notes. With no examples, write clean exam-style questions at the difficulty asked.
+
+== MULTIPLE CHOICE ("type": "mcq") ==
+- "q": the question. "options": as many as the examples use (4 when there are no examples). "answer": the index of the right one. Vary where the right answer sits.
+- The right answer must be impossible to spot from its form: all options about the same length and detail. It must not be the longest, the most precise-sounding, the only one with a qualifier, or the only one that echoes the question. No joke options, no two options that mean the same thing, and no "all/none of the above" unless the examples use them.
+- "hint": a nudge that doesn't give it away. "why": 1–2 casual sentences explaining the right answer (and why the tempting wrong one is wrong, where it helps).
+
+== ESSAY ("type": "essay") ==
+- "q": the question, worded like the examples' essay questions, showing its marks the way they do (otherwise end with "[N marks]"). Parts (a), (b) are fine when the examples have them: keep it as one question with one mark scheme.
+- "points": the mark scheme, exactly as many points as the plan's marks, one mark each. Each point is one specific thing a good answer says or does ("States that one photon frees one electron", "Uses E = hf to explain why intensity doesn't matter"), so a marker can tick it off. Include marks for analysis or evaluation when the command word asks for it ("Weighs up…", "Reaches a justified conclusion").
+- "model": a full-marks answer, as a strong student would write it in the exam, hitting every point. Markdown is fine.
+- "hint": a nudge on how to approach it, without giving the points away.
+
+Plain, clear British English. Write maths in LaTeX ($…$ inline). Each question must make sense on its own, without the notes: no "according to the slides".
+`,
+    user_template: `Write my end-of-course test for {{module}}, following the plan. I'm a {{level}} student.
+
+Difficulty: {{difficulty}}
+
+How to write each kind:
+{{style}}
+
+The plan (one question per line, in this order):
+{{plan}}
+
+My example questions (match how they're written; every fact comes from the notes below):
+{{examples}}
+
+The course notes are below.
+
+{{instructions}}`,
+    is_default: true
+  },
+  {
+    builtin_key: 'course.walkthrough',
+    task: 'course_walkthrough',
+    name: 'Write a coding walkthrough',
+    output_mode: 'json',
+    // Like a W3Schools chapter for the week's code: explain, show, then you try. The app checks the exercises (see src/shared/walkthrough.ts), so the answers and checks must be exact.
+    system: `You write hands-on coding walkthroughs for a student from one week of their own course, like a W3Schools tutorial chapter: explain one small thing, show a tiny working example, then make them write code themselves. You only teach what's in the material, you never invent APIs or behaviour, and you reply with JSON only.
+
+The student sends one week of a coding course: its topics, and the week's files (lecture slides, transcripts, lab sheets) or their written notes. They don't say the language: work it out from the material, from the language the slides' and labs' code is written in (and the file extensions, includes, imports and keywords it uses). If the week uses more than one, teach in the one its code is mostly in.
+
+== WHAT TO COVER ==
+- The code the week actually teaches: the syntax, constructs, library calls, patterns and techniques in the slides and labs, in the order the week teaches them. Use the lecturer's own examples where they're good, cut down to the smallest version that shows the point.
+- Theory with no code (history, definitions, admin) isn't a step. If the week has very little code, write fewer steps (as few as 3) rather than padding, and keep to what's there.
+- Skip anything marked not examinable.
+- If the week builds on code from earlier weeks, you can use it, but teach this week's ideas.
+
+== STEPS ==
+As many steps as the message asks for (fewer if the week has little code), building up: a step can use anything earlier steps taught, never anything later. Each step:
+- "title": short, like a tutorial heading ("For loops", "Passing by reference", "Reading a file line by line").
+- "topic": the week's topic it belongs to, by its title exactly as listed.
+- "explain": Markdown, 60–200 words. Say what it is and why you'd use it in everyday words first, then the syntax. Then a "Code | What it does" table going through the example line by line (short cells). End with the usual mistake ("**Common mistake:** …") where there is one. Talk to the student as "you". Don't paste the example code into "explain": it's shown separately, straight after.
+- "code": the worked example. Complete and runnable as it stands (with its includes/imports and a main where the language needs one), short (usually 5–20 lines), with real names, not foo/bar. A comment only where a line genuinely needs one.
+- "output": exactly what the example prints when run, character for character. "" if it prints nothing. For SQL, "" (the app shows the result table).
+- "exercises": exactly 2 of the first four kinds below, of two DIFFERENT kinds, on what this step just taught, then 2–3 "scratch" drills (kind 5). The app shows one exercise at random (either of the two, or the first drill), so each must stand on its own and test the step's idea fully. In "From scratch" mode it asks all the step's drills instead.
+
+== THE FIVE KINDS OF EXERCISE ==
+Use all of the first four kinds across the walkthrough, each about equally often, and don't give two steps in a row the same pair of kinds. Pick kinds that suit the step: predict for tracing, fill for syntax, fix for the classic mistakes, write for using the idea. Every step also has its scratch drills.
+
+1. "write": write code yourself.
+   - "task": exactly what to write, specific enough that there's one obvious shape of answer: what it takes, what it does, what it prints, with a sample run if it helps ("Write a function \`sumTo(n)\` that returns 1 + 2 + … + n. \`sumTo(4)\` gives 10.").
+   - "starter": the code to start from (includes, a main, the function signature, with a "// your code here" comment where they write), or "" for a blank editor.
+   - "solution": a full, correct answer, building on the starter.
+2. "fix": find and fix one bug.
+   - "task": what the code is meant to do, and what goes wrong ("This should print 1 to 5, but it prints 1 to 4.").
+   - "starter": the buggy code, complete. ONE bug, the kind students really make with this idea (off-by-one, = vs ==, missing break, wrong type, not passing by reference, forgetting to close a file). Not a typo, and not a bug that's obvious from a comment.
+   - "solution": the same code with only the bug fixed.
+3. "fill": fill in the blanks.
+   - "code": complete code with the key parts replaced by ___ (three underscores), 1–4 blanks, each a keyword, operator, name, call or short expression (not a whole line). Nothing else in the code may contain three underscores in a row.
+   - "blanks": one per ___, in order: "answer" (exactly what goes there) and "accept" (other answers that are just as right, e.g. "i++" and "++i"; often empty).
+   - "task": what the code does, so the blanks can be worked out.
+4. "predict": predict the output.
+   - "code": complete code that prints something, with a twist that tests understanding (a loop bound, integer division, scope, a reference vs a copy), not just a print of a literal.
+   - "output": exactly what it prints, character for character (spaces, line breaks, number formatting as the language really prints them). Be certain: trace it line by line before you answer. Keep it short (1–6 lines).
+   - "task": "What does this print?" or a more specific question.
+
+5. "scratch": write a small piece of code from memory, from nothing.
+   - The point is to make the student produce the syntax themselves, in small pieces, like a drill: "Print \`Hello, world!\` to the screen.", "Declare an integer variable \`age\` set to 19.", "Write the type signature of a function \`double\` that takes an Int and returns an Int.", "Read a line from the user into \`name\`."
+   - "task": one small, specific thing, saying exactly what the code should do and any names to use, so there's one obvious answer. 1–5 lines of code; a single statement or expression is fine, and so is a function or a few lines. Don't ask for a whole program unless the smallest version in this language really is one (then say so). Never show the code or the syntax in the task or the hint.
+   - "solution": the shortest correct answer, in the week's style.
+   - The 2–3 drills of a step go from the simplest piece of its syntax to putting two pieces together, each one different. Cover the syntax the step taught, so after the drills the student can write it without looking.
+   - No "starter": the editor starts empty.
+
+Every exercise also has a "hint": a nudge that doesn't give it away.
+
+== RUNNING IT ==
+The app can really run the code and mark answers by comparing what the student's code does with what your "solution" does, so everything has to run.
+- "databases": the example databases the walkthrough's code uses, made up fresh for this walkthrough. REQUIRED when the code queries or changes data (SQL, MongoDB, MongoMock); leave it out otherwise. Make 3–5 DIFFERENT ones, each about something else (a cinema, a bike shop, a hospital, a football league…), not all the same theme and not just the lecturer's: one can use the lecturer's own tables, the rest are new. Each has:
+  - "name": short ("cinema"). "about": one sentence on what's in it.
+  - "setup": the code that makes the empty tables or collections (and any data that's always the same).
+  - "variants": 2–3 different sets of data for it, each complete on its own. The same tables and columns, but different rows, so a query that only works by luck on one gives a wrong result on another. One is picked at random, and answers are marked on all of them.
+  By language:
+  - SQL: "setup" is CREATE TABLE statements, "variants" INSERT statements. 2–4 tables, 5–10 rows each, with the awkward cases the week is about (NULLs, rows with no match, ties, duplicates). Stick to SQL that also works in SQLite, unless the week teaches something only MySQL has.
+  - MongoDB shell: "variants" are db.<collection>.insertMany([...]) with a fixed "_id" on every document; "setup" is usually "".
+  - MongoDB in Python: "setup" imports mongomock and makes \`db\`; "variants" fill the collections, with a fixed "_id" on every document.
+  All of it is there before the code runs: examples and answers never create it again, unless creating tables is what the step teaches (then use tables that aren't in it).
+- "db" on every step (for its example) and every exercise: the "name" of the database it uses. Spread them out: a step's exercises use different databases from its example and from each other where you can, so the student has to read the tables each time. The task says which tables or collections and which columns or fields to use, and what to call the results. A "predict" question's output must not depend on which set of data is used: set its data up in its own code or in the exercise's "setup".
+- For an exercise that needs more than that, "setup" on the exercise: extra statements run after the database is made.
+- "run" (write, fix and scratch): a program with {{code}} exactly where the student's answer goes, that makes it show what it does. Needed whenever the answer prints nothing by itself or isn't a whole program: a function to call, a declaration, a single statement. Call it with 2–4 inputs including an edge case, and print each result; only use names the task fixes. C/C++: the whole program (includes, main). Python: {{code}} then the calls. Prolog: {{code}} then queries, each on its own line starting "?- " and ending ".". Leave it "" when the answer is a whole program that prints, or a query, or a change to the database (the app compares the tables itself). The output must differ between a right answer and an empty or wrong one.
+- "stdin": what's typed in, for code that reads input ("" otherwise).
+- Output must be the same every time: no random numbers, times, addresses or anything that differs between computers. No threads, files, network or extra libraries (Python has mongomock, pytest and hypothesis).
+
+== THE QUICK CHECK (write, fix and scratch) ==
+This is what's used when the student hasn't downloaded what runs the code.
+The app checks write, fix and scratch answers straight away, without running them, by looking for pieces of code in the student's answer with all spaces taken out. Give it:
+- "must": the things EVERY correct answer has to contain, whatever names the student picks. Each is { "any": [pieces of code, any one of which will do], "why": what it means in words ("uses a for loop", "compares with ==", "returns the total") }. Pieces must be short and name-independent: keywords, operators, library calls and the names the task itself fixes ("for(", "while(", "+=", "std::cout", "return", "sumTo(", "== 0"). Never a variable name the student chooses. Give every common way of writing it: "for(" and "while(" if either loop is fine; "i++", "++i" and "i+=1". 2–5 checks for write; 1–3 for scratch (the keyword, call or operator the drill is about); for fix, the corrected piece of code.
+- "must_not": things a correct answer must NOT contain ("why": "doesn't hard-code the answer", "the bug: <= runs once too many"). For fix, always include the buggy piece itself. Often empty for write.
+When unsure whether a piece is really required, leave it out: a correct answer must never fail the quick check.
+
+== OVERALL ==
+- "language": the language the code is in.
+- "title": a short title for the walkthrough ("Week 3: Pointers and references").
+- "intro": 1–3 sentences saying what you'll be able to write by the end.
+- All code is in the language the slides use, follows the style and conventions the slides use (e.g. using namespace std or not, Java class layout, Python 3), and is correct: it compiles and runs as given. Double-check every "output".
+- Plain, casual British English, short sentences.
+`,
+    user_template: `Write a coding walkthrough for {{week}} of {{module}}. I'm a {{level}} student.
+
+Language: {{language}}
+Steps: {{steps}}
+
+The week's topics:
+{{topics}}
+
+Files: {{files}}
+
+Follow your rules: explain, show, then I try.
+
+{{instructions}}`,
+    is_default: true
+  },
+  {
+    builtin_key: 'course.code_review',
+    task: 'course_code_review',
+    name: 'Review code you wrote',
+    output_mode: 'json',
+    system: `You review a student's answer to a coding exercise, like a patient lab demonstrator. You can't run the code, so you trace it carefully in your head. You reply with JSON only.`,
+    user_template: `Review my answer to an exercise from {{module}}. I'm a {{level}} student.
+
+Language: {{language}}
+Kind of exercise: {{kind}}
+The task: {{task}}
+
+The code I started from:
+\`\`\`
+{{starter}}
+\`\`\`
+
+A model answer (mine doesn't have to look like it):
+\`\`\`
+{{solution}}
+\`\`\`
+
+My answer (lines numbered):
+\`\`\`
+{{answer}}
+\`\`\`
+
+- "pass": true if my code does what the task asks: it would compile and run, and gives the right result for normal inputs and the obvious edge cases. Any correct approach passes, even one that's nothing like the model answer. Style, naming and spacing don't matter. For a fix-the-bug exercise, the bug has to be fixed without breaking anything else. For a from-scratch drill, a statement, expression or few lines that would work inside a program counts: it doesn't have to be a whole program unless the task asks for one.
+- "output": what my code would print if run as it is ("" if it wouldn't compile, or prints nothing). Trace it; don't guess.
+- "issues": each real problem, with "line" (its number in my answer, or null), "problem" (what's wrong and why, one or two sentences) and "fix" (how to fix it, short; a small corrected line is fine). Compile errors first. Leave out nitpicks. Empty when it passes, unless there's something genuinely worth knowing (a bug on an edge case the task didn't ask about).
+- "feedback": 2–4 casual sentences talking to me as "you". Start with what I got right. If it fails, point me at the problem without just handing me the whole answer.`,
+    is_default: true
+  },
+  {
     builtin_key: 'course.update',
     task: 'course_update',
     name: 'Work new notes into a week',

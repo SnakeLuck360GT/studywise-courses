@@ -1,4 +1,4 @@
-import { NOTE_LEVEL_INFO, WEEK_TEST_INFO, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
+import { NOTE_LEVELS, NOTE_LEVEL_INFO, WEEK_TEST_INFO, clampMinutes, isNoteLevel, stepDownFrom, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { api, errorText } from './api'
 import { askPlan, askWeekTest, askWrite, chooseDialog, confirmDialog } from './dialogs'
@@ -8,6 +8,29 @@ import { useMarketWeekHere } from './market'
 import { estimateText, guessNote, topicSections, usageRate } from './usageEstimate'
 
 const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`
+
+/**
+ * The level(s) of coverage picked when a week was planned (and quick
+ * revision's time), so writing its topics starts with them. Kept on this
+ * device, by week.
+ */
+const COVERAGE_KEY = 'studywise.weekCoverage'
+type Coverage = { levels: NoteLevel[]; minutes?: number }
+const allCoverage = (): Record<string, Coverage> => {
+  try {
+    return JSON.parse(localStorage.getItem(COVERAGE_KEY) ?? '{}') as Record<string, Coverage>
+  } catch {
+    return {}
+  }
+}
+function weekCoverage(weekId: string): Coverage | null {
+  const c = allCoverage()[weekId]
+  const levels = NOTE_LEVELS.filter((l) => c?.levels?.includes(l) && isNoteLevel(l))
+  return levels.length ? { levels, minutes: clampMinutes(c?.minutes) } : null
+}
+function saveWeekCoverage(weekId: string, c: Coverage): void {
+  localStorage.setItem(COVERAGE_KEY, JSON.stringify({ ...allCoverage(), [weekId]: c }))
+}
 
 /**
  * Ask whether to plan a week now (with optional instructions that take
@@ -34,12 +57,16 @@ export async function offerPlan(week: { id: string; label: string; topics?: { st
   ]
     .filter(Boolean)
     .join(' ')
+  const had = weekCoverage(week.id)
   const r = await askPlan(topics ? `Plan ${week.label} again?` : `Plan ${week.label} now?`, {
     message,
     confirmText: topics ? 'Plan again' : 'Plan topics',
-    danger: written > 0
+    danger: written > 0,
+    levels: had?.levels,
+    minutes: had?.minutes
   })
   if (r === null) return false
+  saveWeekCoverage(week.id, { levels: r.levels, minutes: r.minutes })
   try {
     await api.courses.plan({ weekId: week.id, instructions: r.instructions, test: r.test })
     useStore.getState().bump()
@@ -52,34 +79,77 @@ export async function offerPlan(week: { id: string; label: string; topics?: { st
 
 const levelList = (levels: NoteLevel[]) => levels.map((l) => NOTE_LEVEL_INFO[l].inline).join(' and ')
 
+type WalkWeek = Pick<WeekFull, 'id' | 'label' | 'walkthrough'>
+
+/**
+ * Whether a course looks like a coding one, so writing its weeks starts with
+ * the coding walkthrough ticked: it's tailored as practical/coding heavy, a
+ * week already has a walkthrough, or it was made a coding course in 1.17.
+ */
+export const looksLikeCoding = (c: Pick<CourseFull, 'focus' | 'code_lang'> & { weeks: { walkthrough: unknown }[] }): boolean =>
+  c.focus.includes('practical') || c.code_lang !== null || c.weeks.some((w) => !!w.walkthrough)
+
 /**
  * Pick the level(s) of detail and write topics. For one written topic, the
  * levels it already has are marked (writing one again replaces just that one).
+ * Writing whole weeks (`weeks`) also offers a coding walkthrough of each, as
+ * one more option alongside the levels; `coding` ticks it to start with. One
+ * topic with `topicWalk` offers a walkthrough of just that topic.
  */
-export async function writeTopics(topics: Topic[], opts: { title?: string; levels?: NoteLevel[] } = {}): Promise<boolean> {
-  if (!topics.length) return false
+export async function writeTopics(topics: Topic[], opts: { title?: string; levels?: NoteLevel[]; weeks?: WalkWeek[]; coding?: boolean; topicWalk?: boolean } = {}): Promise<boolean> {
+  const weeks = opts.weeks ?? []
+  if (!topics.length && !weeks.length) return false
   const one = topics.length === 1 ? topics[0] : null
-  const name = one ? (one.content?.title ?? one.plan.title) : `${topics.length} topics`
+  const name = one ? (one.content?.title ?? one.plan.title) : topics.length ? `${topics.length} topics` : weeks.length === 1 ? weeks[0].label : `${weeks.length} weeks`
+  const have = weeks.filter((w) => w.walkthrough)
+  const walkTopic = opts.topicWalk && !weeks.length ? one : null
   // Roughly what it'll take of the 5-hour limit (per level written).
   const rate = await usageRate(useStore.getState().version)
   const sections = topics.reduce((n, t) => n + topicSections(t), 0)
   const estimate = estimateText(sections, rate)
   const cost = estimate ? `Writing ${sections} section${sections === 1 ? '' : 's'} should use ${estimate} for each level of detail${guessNote(rate)}.` : ''
+  // A level with less coverage than one a topic already has is cut down from those notes, not written from the files again.
+  const notes: Partial<Record<NoteLevel, string>> = {}
+  for (const l of NOTE_LEVELS) {
+    const cut = topics.filter((t) => t.status === 'ready' && stepDownFrom(l, t.levels))
+    if (!cut.length) continue
+    const from = stepDownFrom(l, cut[0].levels)!
+    notes[l] = one ? `cut down from your ${NOTE_LEVEL_INFO[from].inline} notes, so it uses far less` : `${cut.length} of ${topics.length} cut down from fuller notes they have, so they use far less`
+  }
+  // All from one week that was planned at a level of coverage: start with that.
+  const weekIds = [...new Set(topics.map((t) => t.week_id))]
+  const planned = weekIds.length === 1 ? weekCoverage(weekIds[0]) : null
   const r = await askWrite(opts.title ?? `Write ${name}`, {
     message: [one?.levels.length ? `Already written as ${levelList(one.levels)}. Every level you write is kept, and you can switch between them.` : '', cost].filter(Boolean).join(' ') || undefined,
-    levels: opts.levels,
+    levels: opts.levels ?? (topics.length ? planned?.levels : []),
+    minutes: planned?.minutes,
+    notes,
     written: one?.levels ?? [],
+    coding: weeks.length
+      ? {
+          // Ticked for a coding course, but not when every week already has one (it would replace them).
+          on: !!opts.coding && have.length < weeks.length,
+          note: have.length ? (weeks.length === 1 ? 'already written, this replaces it' : `${have.length} of ${weeks.length} weeks have one, this replaces them`) : undefined
+        }
+      : walkTopic
+        ? { on: false, note: walkTopic.walkthrough ? 'just this topic · already written, this replaces it' : 'just this topic' }
+        : undefined,
     confirmText: 'Write'
   })
   if (!r) return false
-  try {
-    await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions })
-    useStore.getState().bump()
-    return true
-  } catch (e) {
-    toast(errorText(e), 'bad')
-    return false
+  let started = false
+  if (r.levels.length && topics.length) {
+    try {
+      await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions, minutes: r.minutes })
+      started = true
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
   }
+  if (r.coding) for (const w of weeks) if (await writeWalkthrough(w, r.instructions)) started = true
+  if (r.coding && walkTopic && (await writeWalkthrough(topicWalk(walkTopic), r.instructions))) started = true
+  if (started) useStore.getState().bump()
+  return started
 }
 
 /**
@@ -106,6 +176,28 @@ export async function writeWeekTest(week: Pick<WeekFull, 'id' | 'label' | 'test'
   }
 }
 
+/** What a coding walkthrough is of: a whole week, or one topic in it. */
+export type WalkFor = Pick<WeekFull, 'id' | 'label' | 'walkthrough'> & { topicId?: string }
+export const topicWalk = (t: Topic): WalkFor => ({ id: t.week_id, topicId: t.id, label: t.content?.title ?? t.plan.title, walkthrough: t.walkthrough })
+
+/**
+ * Write (or write again) a week's or a topic's coding walkthrough, with optional
+ * instructions ("focus on pointers"). Writing it again loses where you'd got
+ * to, so that's asked first. Returns true when writing started.
+ */
+export async function writeWalkthrough(of: WalkFor, instructions = ''): Promise<boolean> {
+  const w = of.walkthrough
+  if (w && w.progress.done.length && !(await confirmDialog(`Write ${of.label}’s walkthrough again?`, `You get new steps and exercises in place of these, and where you’d got to (${w.progress.done.length} of ${w.steps.length} steps done) goes.`, { confirmText: 'Write it again' }))) return false
+  try {
+    await api.courses.writeWalkthrough({ weekId: of.id, ...(of.topicId ? { topicId: of.topicId } : {}), instructions })
+    useStore.getState().bump()
+    return true
+  } catch (e) {
+    toast(errorText(e), 'bad')
+    return false
+  }
+}
+
 /**
  * Write a quick review of written topics, saved alongside the notes they
  * already have: those stay as they are (and stay shown), the recall cards are
@@ -116,7 +208,7 @@ export async function writeQuickReview(topics: Topic[], name: string): Promise<b
   if (!topics.length) return false
   const redo = topics.filter((t) => t.levels.includes('quick')).length
   const r = await askWrite(`Quick review of ${name}`, {
-    message: `Just the main ideas, in a few short sections: a topic takes about a third of the time. Minor details, extra examples and side points are left out. It’s saved alongside the notes you have: they stay as they are, the recall cards are reused, and you can switch between them on the week page.${redo ? ` ${redo === topics.length ? 'Its quick review is' : `${redo} of them already have a quick review, which is`} written again.` : ''} Publishing or sharing the week includes both.`,
+    message: `Just the main ideas, in a few short sections: a topic takes about a third of the time, or the time you give below. Minor details, extra examples and side points are left out. It’s cut down from the standard or in-depth notes you have rather than written from the files again, so it uses far less of your limit. It’s saved alongside them: they stay as they are, the recall cards are reused, and you can switch between them on the week page.${redo ? ` ${redo === topics.length ? 'Its quick review is' : `${redo} of them already have a quick review, which is`} written again.` : ''} Publishing or sharing the week includes both.`,
     levels: ['quick'],
     multi: false,
     written: topics.length === 1 ? topics[0].levels : [],
@@ -124,7 +216,7 @@ export async function writeQuickReview(topics: Topic[], name: string): Promise<b
   })
   if (!r) return false
   try {
-    await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions, keepShown: true })
+    await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions, keepShown: true, minutes: r.minutes })
     useStore.getState().bump()
     return true
   } catch (e) {

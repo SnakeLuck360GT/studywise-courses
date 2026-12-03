@@ -1,0 +1,118 @@
+import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import JSZip from 'jszip'
+
+// The end-of-course test: pick the kinds of question and give examples (typed and a .md file),
+// Claude plans it, you change the plan, it's written, and you take it (an essay marked by Claude).
+
+let app: ElectronApplication
+let win: Page
+let dir: string
+const shots = process.env.COURSE_TEST_SHOTS
+
+async function studyweek(): Promise<Buffer> {
+  const courseId = randomUUID()
+  const weekId = randomUUID()
+  const headings = ['Photons carry energy', 'The work function', 'Threshold frequency']
+  const content = {
+    title: 'Light as particles',
+    goal: 'Why light behaves like particles',
+    sections: headings.map((heading) => ({ heading, notes: `Notes about ${heading.toLowerCase()}.`, figure: null, questions: [] })),
+    check: []
+  }
+  const plan = { id: 'w1t1', title: content.title, goal: content.goal, sections: headings, needs: [], sources: [] }
+  const week = { id: weekId, course_id: courseId, position: 0, label: 'Week 1', status: 'ready', error: null, outline: null }
+  const topic = { id: randomUUID(), course_id: courseId, week_id: weekId, key: 'w1t1', position: 0, plan: JSON.stringify(plan), status: 'ready', error: null, content: JSON.stringify(content), level: 'standard', versions: '{}', progress: '{}', written_with: '{}' }
+  const zip = new JSZip()
+  zip.file('week.json', JSON.stringify({ app: 'studywise-courses', kind: 'week', format: 1, exportedAt: new Date().toISOString(), course: { name: 'Optics 101', module: '', level: '' }, week, files: [], topics: [topic], cards: [] }))
+  return zip.generateAsync({ type: 'nodebuffer' })
+}
+
+const shot = async (name: string) => {
+  if (shots) await win.screenshot({ path: join(shots, `${name}.png`), fullPage: true })
+}
+
+test.beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'sw-e2e-coursetest-'))
+  const env = { ...process.env, AI_MOCK: '1', STUDYWISE_DATA_DIR: dir } as Record<string, string>
+  delete env.ELECTRON_RUN_AS_NODE
+  app = await electron.launch({ args: ['.'], env })
+  win = await app.firstWindow()
+  await win.setViewportSize({ width: 1280, height: 860 })
+})
+
+test.afterAll(async () => {
+  await app?.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('set up, plan, change the plan, write and take an end-of-course test', async () => {
+  await expect(win.getByRole('heading', { name: 'Welcome to Studywise.' })).toBeVisible()
+  for (let i = 0; i < 4; i++) {
+    await win.getByRole('button', { name: /^(Continue|Skip for now)$/ }).click()
+    await win.waitForTimeout(300)
+  }
+  await win.getByRole('button', { name: 'Start', exact: true }).click()
+  const file = join(dir, 'optics.studyweek')
+  writeFileSync(file, await studyweek())
+  await win.evaluate((f) => (globalThis as unknown as { studywise: { courses: { importWeek: (i: { file: string; courseId: null }) => Promise<unknown> } } }).studywise.courses.importWeek({ file: f, courseId: null }), file)
+
+  const nav = win.getByRole('navigation')
+  await nav.getByRole('link', { name: 'Courses', exact: true }).or(nav.getByRole('button', { name: 'Courses', exact: true })).first().click()
+  await win.getByText('Optics 101').first().click()
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Optics 101')
+
+  // The course page offers it.
+  await win.getByRole('button', { name: 'Set up a test…' }).click()
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('End-of-course test')
+
+  // Both kinds: 4 multiple choice and 1 essay.
+  await win.getByLabel(/Essay questions/).check()
+  const counts = win.getByRole('spinbutton')
+  await counts.nth(0).fill('4')
+  await counts.nth(1).fill('1')
+  await win.getByPlaceholder(/Paste example questions here/).fill('1. Explain why X happens. [4 marks]')
+  await win.locator('input[type=file]').setInputFiles({ name: 'past-paper.md', mimeType: 'text/markdown', buffer: Buffer.from('# 2023 paper\n\nWhich of these is a photon? A. … B. … C. … D. …') })
+  await expect(win.getByText('past-paper.md')).toBeVisible()
+  await shot('1-setup')
+
+  await win.getByRole('button', { name: 'Plan the test' }).click()
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Check the plan', { timeout: 20000 })
+  await expect(win.getByText('4 multiple choice', { exact: true })).toBeVisible()
+  await expect(win.getByLabel('What it asks')).toHaveCount(5)
+  await shot('2-plan')
+
+  // Change it: drop the first question, and reword the essay.
+  await win.getByRole('button', { name: 'Remove' }).first().click()
+  await expect(win.getByLabel('What it asks')).toHaveCount(4)
+  await win.getByLabel('What it asks').last().fill('Explain why brighter red light frees no electrons')
+  await win.getByRole('button', { name: 'Write the test' }).click()
+
+  // Written: take it.
+  await expect(win.getByRole('button', { name: /Start the test/ })).toBeVisible({ timeout: 20000 })
+  await expect(win.getByText(/3 multiple choice and 1 essay · 7 marks/)).toBeVisible()
+  await shot('3-intro')
+  await win.getByRole('button', { name: /Start the test/ }).click()
+  for (let i = 0; i < 3; i++) {
+    // Picking an option answers it.
+    await win.getByText('One photon with enough energy').click()
+    await expect(win.getByRole('button', { name: /Continue/ })).toBeVisible()
+    await win.getByRole('button', { name: /Continue/ }).click()
+  }
+  await expect(win.getByText('Explain why brighter red light frees no electrons')).toBeVisible()
+  await win.getByPlaceholder(/Write your answer/).fill('One photon frees one electron, and red photons have too little energy each, so brightness does not help.')
+  await shot('4-essay')
+  await win.getByRole('button', { name: /Hand it in/ }).click()
+  await expect(win.getByText(/\/ 4 marks/).first()).toBeVisible({ timeout: 20000 })
+  await shot('5-essay-marked')
+  await win.getByRole('button', { name: /See your score/ }).click()
+  await expect(win.getByText(/\/7 marks/)).toBeVisible()
+  await shot('6-summary')
+
+  // Back on the course page, it shows the best score.
+  await win.getByRole('button', { name: /Back to the course/ }).click()
+  await expect(win.getByText(/Best \d+\/7 marks/)).toBeVisible()
+})

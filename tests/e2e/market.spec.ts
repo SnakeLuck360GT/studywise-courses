@@ -29,7 +29,7 @@ const week = (id: string, label: string) => ({
 })
 const course = {
   id: 'mc', name: 'Fake 101', module: '', level: '', authors: ['alex'], weekCount: 3, topicCount: 3, cardCount: 0, models: [], downloads: 0,
-  updatedAt: '2026-01-01', mine: false, weeks: [week('r1', 'Week 1'), week('r2', 'Week 2'), week('r5', 'Week 5')]
+  updatedAt: '2026-01-01', mine: false, noContent: [12], weeks: [week('r1', 'Week 1'), week('r2', 'Week 2'), week('r5', 'Week 5')]
 }
 
 test.beforeAll(async () => {
@@ -86,6 +86,9 @@ test('download a marketplace course into the remembered course, weeks in order',
 
   // Marketplace (in the top bar) → the course.
   await toMarket()
+  // Its card says which weeks nobody has published (not reading week, or week 12, which has no content).
+  await expect(main().locator('[data-missing-weeks]')).toHaveText('Missing weeks 3, 4, 7–11')
+  if (process.env.MARKET_SHOT) await win.screenshot({ path: process.env.MARKET_SHOT })
   await main().getByRole('heading', { name: 'Fake 101' }).click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Fake 101')
 

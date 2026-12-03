@@ -312,6 +312,27 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE weeks ADD COLUMN learnt INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE weeks ADD COLUMN revised INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE weeks ADD COLUMN confidence INTEGER;
+  `,
+  /* 19: a course can have an end-of-course test (multiple choice and essays, JSON), and one being set up or planned */ `
+  ALTER TABLE courses ADD COLUMN test TEXT;
+  ALTER TABLE courses ADD COLUMN test_draft TEXT;
+  `,
+  /* 20: coding walkthroughs: a coding course has a language (null: not a coding course; '': work it out from the slides), and a week can have a walkthrough (JSON) */ `
+  ALTER TABLE courses ADD COLUMN code_lang TEXT;
+  ALTER TABLE weeks ADD COLUMN walkthrough TEXT;
+  `,
+  /* 21: which code add-ons are downloaded, by device. Never synced: a row only counts on the device it names, so a library restored or moved to another one doesn't claim downloads it hasn't got. */ `
+  CREATE TABLE code_addons (
+    device_id TEXT NOT NULL,
+    addon TEXT NOT NULL,
+    version TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    installed_at TEXT NOT NULL,
+    PRIMARY KEY (device_id, addon)
+  );
+  `,
+  /* 22: a topic can have a coding walkthrough of its own (JSON), separate from its week's */ `
+  ALTER TABLE topics ADD COLUMN walkthrough TEXT;
   `
 ]
 

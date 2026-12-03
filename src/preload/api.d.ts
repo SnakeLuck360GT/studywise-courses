@@ -1,6 +1,7 @@
 import type { StudywiseApi } from '../main/ipc'
 import type { JobInfo, ClaudeStatus, UsageLimits, LinkStatus, CloudStatus } from '../shared/types'
 import type { UpdateStatus } from '../shared/update'
+import type { CodeAddonId } from '../shared/codeAddons'
 import type { MakeNudge, WeekRequest } from '../shared/market'
 
 export type StudywiseEvent =
@@ -24,6 +25,8 @@ export type StudywiseEvent =
   /** Weeks you asked or voted for on the marketplace are done: offer to add them. */
   | { type: 'market:ready'; requests: WeekRequest[] }
   | { type: 'market:nudge'; nudge: MakeNudge }
+  /** A code add-on is downloading (0–1). */
+  | { type: 'code:install'; addon: CodeAddonId; fraction: number }
 
 declare global {
   interface Window {

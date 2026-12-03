@@ -30,6 +30,10 @@ export type Route =
   | { name: 'topic'; id: string; section?: number; test?: boolean }
   /** A week's end-of-week test (multiple choice). */
   | { name: 'weektest'; courseId: string; weekId: string }
+  /** A course's end-of-course test: set it up, plan it, change the plan, write it, take it. */
+  | { name: 'coursetest'; courseId: string }
+  /** A week's coding walkthrough (with topicId, one topic's): explain, show, then you try. */
+  | { name: 'walkthrough'; courseId: string; weekId: string; topicId?: string }
   /** The course marketplace; with courseId, one course's weeks. */
   | { name: 'market'; courseId?: string }
 
@@ -93,6 +97,8 @@ interface State {
   rail: boolean
   toggleRail: () => void
   focus: boolean
+  /** Taking the end-of-course test: on the phone it fills the screen (setting it up doesn't). */
+  testing: boolean
   toggleFocus: () => void
   dropFiles: string[] | null
   setDropFiles: (f: string[] | null) => void
@@ -180,6 +186,7 @@ export const useStore = create<State>((set, get) => ({
   rail: true,
   toggleRail: () => set({ rail: !get().rail }),
   focus: false,
+  testing: false,
   toggleFocus: () => set({ focus: !get().focus }),
   dropFiles: null,
   setDropFiles: (f) => set({ dropFiles: f }),
