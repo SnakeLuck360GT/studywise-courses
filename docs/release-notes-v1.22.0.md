@@ -22,10 +22,8 @@
 
 ## Download
 
-Mac: download `Studywise-Courses.dmg`, open it and drag Studywise Courses into Applications. If macOS blocks it, go to System Settings → Privacy & Security and click Open Anyway.
+Windows: if you have 1.8.3 or later, Studywise offers this update by itself: it downloads in the background and installs when you restart. Otherwise, download `Studywise-Courses-Setup.exe` and run it. If Windows warns you, click More info, then Run anyway.
 
-Windows: if you have 1.8.3 or later, Studywise offers this update by itself. Otherwise, download `Studywise-Courses-Setup.exe` and run it. If Windows warns you, click More info, then Run anyway.
-
-Android: if you have 1.20.0 or later, Studywise offers this update by itself. Otherwise, download `Studywise-android.apk` and open it. If you have 1.19.0 or earlier, sync first, uninstall Studywise, then install this one.
+There's no Mac or Android download in this release; they follow in a later one. Your phone keeps syncing with the computer in the meantime, and your profile appears on it once its app is updated.
 
 Your courses, decks and progress stay. Topics you'd already finished count towards your profile the first time you open this version. The app isn't signed.
