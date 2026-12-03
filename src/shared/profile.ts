@@ -394,3 +394,21 @@ export interface Leaderboard {
   /** Coins you got just now for topping last week. */
   claimed: number
 }
+
+/** The Stats tab: your profile over time. */
+export interface ProfileStatsView {
+  /** The last 12 weeks, oldest first (ISO weeks, UTC, like the leaderboard). */
+  weeks: { week: string; start: string; xp: number; reviews: number; seconds: number }[]
+  xpBySource: { topic: number; week: number; deck: number }
+  coinsBySource: { week: number; deck: number; login: number; level: number; achievement: number; weekly: number }
+  coinsSpent: number
+  eggsBought: number
+  bestWeek: { week: string; start: string; xp: number } | null
+  bestDay: { day: string; xp: number } | null
+  /** Days with any studying: a review, time studied, or opening the app. */
+  daysActive: number
+  /** When you reached each level, newest first. */
+  levels: { level: number; at: string }[]
+  /** Your first dated reward. */
+  since: string | null
+}

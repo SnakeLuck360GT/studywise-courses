@@ -170,6 +170,7 @@ export const CHANNELS = [
   'deadlines.removeTask',
   'deadlines.clearDoneTasks',
   'profile.get',
+  'profile.stats',
   'profile.checkIn',
   'profile.deckDone',
   'profile.setPrefs',

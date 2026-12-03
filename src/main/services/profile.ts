@@ -30,6 +30,7 @@ import {
   levelOf,
   loginCoins,
   speciesOf,
+  weekKey,
   weekStart,
   type Egg,
   type EggKind,
@@ -39,6 +40,7 @@ import {
   type ProfilePrefs,
   type ProfileState,
   type ProfileStats,
+  type ProfileStatsView,
   type Rarity
 } from '@shared/profile'
 
@@ -473,4 +475,74 @@ export function setPrefs(patch: Partial<Omit<ProfilePrefs, 'marketName'>>): Prof
 export function rememberName(name: string | null): void {
   const p = getPrefs()
   if (p.marketName !== name) savePrefs({ ...p, marketName: name })
+}
+
+/** Everything the Stats tab shows: the last 12 weeks, where XP and coins came from, records and level dates. */
+export function getStats(now = new Date()): ProfileStatsView {
+  const d = getDb()
+  const WEEK = 7 * 86_400_000
+  const thisWeek = weekStart(now).getTime()
+  const starts = Array.from({ length: 12 }, (_, i) => thisWeek - (11 - i) * WEEK)
+  const bucket = (ms: number) => {
+    const i = Math.floor((ms - starts[0]) / WEEK)
+    return i >= 0 && i < 12 ? i : -1
+  }
+  const weeks = starts.map((ms) => ({ week: weekKey(new Date(ms)), start: new Date(ms).toISOString(), xp: 0, reviews: 0, seconds: 0 }))
+  const from = new Date(starts[0]).toISOString()
+  for (const r of d.prepare('SELECT xp, at FROM profile_events WHERE at >= ? AND xp > 0').all(from) as { xp: number; at: string }[]) {
+    const i = bucket(Date.parse(r.at))
+    if (i >= 0) weeks[i].xp += r.xp
+  }
+  for (const r of d.prepare('SELECT at FROM review_log WHERE at >= ?').all(from) as { at: string }[]) {
+    const i = bucket(Date.parse(r.at))
+    if (i >= 0) weeks[i].reviews++
+  }
+  // Time studied is kept by local day: counted in the week its midday falls in.
+  for (const r of d.prepare('SELECT day, SUM(seconds) s FROM study_time GROUP BY day').all() as { day: string; s: number }[]) {
+    const i = bucket(Date.parse(`${r.day}T12:00:00Z`))
+    if (i >= 0) weeks[i].seconds += r.s
+  }
+
+  const bySource = (kind: string, col: 'xp' | 'coins') => sum(`SELECT SUM(${col}) n FROM profile_events WHERE kind = ? AND ${col} > 0`, kind)
+
+  // Records, from every dated reward (not the undated catch-up ones).
+  const dated = d.prepare('SELECT xp, at FROM profile_events WHERE at > ? AND xp > 0').all(UNDATED) as { xp: number; at: string }[]
+  const perWeek = new Map<string, number>()
+  const perDay = new Map<string, number>()
+  for (const r of dated) {
+    const t = new Date(r.at)
+    const ws = weekStart(t).toISOString()
+    perWeek.set(ws, (perWeek.get(ws) ?? 0) + r.xp)
+    perDay.set(localDay(t), (perDay.get(localDay(t)) ?? 0) + r.xp)
+  }
+  const top = (m: Map<string, number>) => [...m].reduce<[string, number] | null>((best, e) => (!best || e[1] > best[1] ? e : best), null)
+  const bw = top(perWeek)
+  const bd = top(perDay)
+
+  const active = new Set<string>()
+  for (const r of d.prepare('SELECT at FROM review_log').all() as { at: string }[]) active.add(localDay(new Date(r.at)))
+  for (const r of d.prepare('SELECT day FROM study_time WHERE seconds >= 60').all() as { day: string }[]) active.add(r.day)
+  for (const day of loginDays()) active.add(day)
+
+  return {
+    weeks,
+    xpBySource: { topic: bySource('topic', 'xp'), week: bySource('week', 'xp'), deck: bySource('deck', 'xp') },
+    coinsBySource: {
+      week: bySource('week', 'coins'),
+      deck: bySource('deck', 'coins'),
+      login: bySource('login', 'coins'),
+      level: bySource('level', 'coins'),
+      achievement: bySource('achievement', 'coins'),
+      weekly: bySource('weekly', 'coins')
+    },
+    coinsSpent: -sum("SELECT SUM(coins) n FROM profile_events WHERE kind = 'buy'"),
+    eggsBought: sum("SELECT COUNT(*) n FROM profile_events WHERE kind = 'buy'"),
+    bestWeek: bw ? { week: weekKey(new Date(bw[0])), start: bw[0], xp: bw[1] } : null,
+    bestDay: bd ? { day: bd[0], xp: bd[1] } : null,
+    daysActive: active.size,
+    levels: (d.prepare("SELECT id, at FROM profile_events WHERE kind = 'level' ORDER BY at DESC, id DESC").all() as { id: string; at: string }[])
+      .map((r) => ({ level: Number(r.id.slice('level:'.length)), at: r.at }))
+      .sort((a, b) => b.level - a.level),
+    since: (d.prepare('SELECT MIN(at) n FROM profile_events WHERE at > ?').get(UNDATED) as { n: string | null }).n
+  }
 }

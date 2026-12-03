@@ -813,6 +813,8 @@ export const handlers = {
   /** Your profile: picture, name, experience, coins, pets, achievements and the leaderboards. */
   profile: {
     get: h(none, () => profile.getState()),
+    /** The Stats tab: the last 12 weeks, where XP and coins came from, records, level dates. */
+    stats: h(none, () => profile.getStats()),
     /** Opening the app: today's login coins, and anything owed. */
     checkIn: h(none, () => profile.checkIn()),
     /** Got through a whole flashcard review. */

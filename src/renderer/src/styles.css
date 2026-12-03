@@ -1078,3 +1078,7 @@ h1, h2, h3 {
   .egg-shake, .egg-crack, .egg-top-off, .egg-bottom-fade, .hatch-jump, .hatch-burst, .hatch-rays, .hatch-confetti { animation: none !important; }
   .egg-crack { stroke-dashoffset: 0; }
 }
+
+/* A pet you haven't found yet, in the collection: just its outline. */
+.pet-unknown { filter: brightness(0) opacity(0.16); }
+:root.dark .pet-unknown { filter: brightness(0) invert(1) opacity(0.14); }

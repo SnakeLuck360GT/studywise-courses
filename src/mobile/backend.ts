@@ -160,6 +160,7 @@ const local: Record<string, Fn> = {
   'deadlines.clearDoneTasks': () => deadlines.clearDoneTasks(),
   // Your profile runs on the phone's copy (it syncs); the leaderboard and your name come from the computer.
   'profile.get': () => profile.getState(),
+  'profile.stats': () => profile.getStats(),
   'profile.checkIn': () => profile.checkIn(),
   'profile.deckDone': (i: { key: string; name: string; reviewed: number }) => profile.deckDone(i.key, i.name, i.reviewed),
   'profile.setPrefs': (i: Parameters<typeof profile.setPrefs>[0]) => profile.setPrefs(i),

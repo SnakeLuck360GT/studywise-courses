@@ -3,7 +3,7 @@
 // styles), the shop, achievements and the leaderboards.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Award, Check, Crown, Flame, Lock, Package, Pencil, ShoppingBag, Sparkles, Trophy, Upload, User } from 'lucide-react'
+import { Award, BarChart3, Check, Crown, Flame, Lock, Package, Pencil, ShoppingBag, Sparkles, Trophy, Upload, User } from 'lucide-react'
 import {
   ACHIEVEMENTS,
   AVATARS,
@@ -32,11 +32,13 @@ import { api, errorText } from '../lib/api'
 import { Button, Card, Empty, Input, Modal, ProgressBar, Segmented, Spinner, Toggle, cx } from '../components/ui'
 import { Avatar, Banner, Coin, RarityPill, StyledName, RARITY_TONE } from '../components/ProfileBits'
 import { PetArt, EggArt } from '../components/PetArt'
+import { ProfileStatsTab } from '../components/ProfileStats'
 
 type Tab = NonNullable<Extract<Route, { name: 'profile' }>['tab']>
 
 const TABS: { value: Tab; label: ReactNode }[] = [
   { value: 'overview', label: <span className="flex items-center gap-1.5"><User className="size-3.5" />Overview</span> },
+  { value: 'stats', label: <span className="flex items-center gap-1.5"><BarChart3 className="size-3.5" />Stats</span> },
   { value: 'inventory', label: <span className="flex items-center gap-1.5"><Package className="size-3.5" />Inventory</span> },
   { value: 'shop', label: <span className="flex items-center gap-1.5"><ShoppingBag className="size-3.5" />Shop</span> },
   { value: 'achievements', label: <span className="flex items-center gap-1.5"><Award className="size-3.5" />Achievements</span> },
@@ -84,6 +86,7 @@ export function ProfilePage({ tab = 'overview' }: { tab?: Tab }) {
       )}
       <div key={shown} className="page-in mt-5">
         {shown === 'overview' && <Overview st={st} onPick={() => setPicking(true)} />}
+        {shown === 'stats' && <ProfileStatsTab st={st} />}
         {shown === 'inventory' && <Inventory st={st} name={name} onPick={() => setPicking(true)} />}
         {shown === 'shop' && <Shop st={st} />}
         {shown === 'achievements' && <Achievements st={st} />}

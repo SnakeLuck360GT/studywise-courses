@@ -180,3 +180,29 @@ describe('prefs', () => {
     expect(profile.getState().xp).toBe(xp + XP.topic + XP.week)
   })
 })
+
+describe('stats', () => {
+  it('buckets the last 12 weeks and adds up where XP and coins came from', () => {
+    const d = db.getDb()
+    const now = new Date()
+    const ws = weekStart(now).getTime()
+    const at = (ms: number) => new Date(ms).toISOString()
+    d.prepare("INSERT INTO profile_events (id, kind, label, xp, coins, at) VALUES ('stat:a', 'topic', '', 40, 0, ?)").run(at(ws - 7 * 86_400_000 + 3600_000))
+    d.prepare("INSERT INTO profile_events (id, kind, label, xp, coins, at) VALUES ('stat:old', 'topic', '', 999, 0, ?)").run(at(ws - 20 * 7 * 86_400_000))
+    profile.checkIn() // pays the levels that XP reached
+    const before = profile.getStats(now)
+    expect(before.weeks).toHaveLength(12)
+    expect(before.weeks[11].start).toBe(at(ws))
+    expect(before.weeks[11].week).toBe(weekKey(now))
+    // Last week has the 40 (and the 20-weeks-ago one is outside the chart).
+    expect(before.weeks[10].xp).toBeGreaterThanOrEqual(40)
+    expect(before.weeks.reduce((a, w) => a + w.xp, 0)).toBeLessThan(profile.getState().xp)
+    const st = profile.getState()
+    expect(before.xpBySource.topic + before.xpBySource.week + before.xpBySource.deck).toBe(st.xp)
+    const earned = Object.values(before.coinsBySource).reduce((a, b) => a + b, 0)
+    expect(earned - before.coinsSpent).toBe(st.coins)
+    expect(before.levels[0].level).toBe(st.level)
+    expect(before.bestWeek?.xp).toBeGreaterThanOrEqual(before.weeks[11].xp)
+    expect(before.daysActive).toBeGreaterThan(0)
+  })
+})
