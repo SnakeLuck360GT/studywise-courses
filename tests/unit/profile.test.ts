@@ -75,11 +75,30 @@ describe('earning', () => {
     const first = profile.checkIn()
     expect(first.caughtUp?.xp).toBe(XP.topic + XP.week)
     expect(first.gains.some((g) => g.kind === 'login')).toBe(true)
-    // Caught-up rewards don't count towards this week's leaderboard.
+    // A caught-up topic with no study date doesn't count towards this week's leaderboard.
     expect(profile.getState().weekXp).toBe(0)
     const again = profile.checkIn()
     expect(again.caughtUp).toBeNull()
     expect(again.gains.some((g) => g.kind === 'login')).toBe(false)
+  })
+
+  it('dates caught-up topics by when they were studied, so this week’s count this week', () => {
+    const d = db.getDb()
+    addWeek('wr', ['recent', 'ancient'])
+    const progress = (at: string) => JSON.stringify({ done: true, lastStudied: at })
+    const thisWeek = new Date(Math.max(weekStart(new Date()).getTime(), Date.now() - 3600_000)).toISOString()
+    d.prepare("UPDATE topics SET progress = ? WHERE id = 'recent'").run(progress(thisWeek))
+    d.prepare("UPDATE topics SET progress = ? WHERE id = 'ancient'").run(progress('2025-03-01T10:00:00.000Z'))
+    // As a version that dated every caught-up reward 2000-01-01 left them.
+    for (const [id, kind, xp] of [['topic:recent', 'topic', XP.topic], ['topic:ancient', 'topic', XP.topic], ['week:wr', 'week', XP.week]] as const)
+      d.prepare("INSERT INTO profile_events (id, kind, label, xp, coins, at) VALUES (?, ?, '', ?, 0, '2000-01-01T00:00:00.000Z')").run(id, kind, xp)
+    const before = profile.getState().weekXp
+    profile.checkIn()
+    const at = (id: string) => (d.prepare('SELECT at FROM profile_events WHERE id = ?').get(id) as { at: string }).at
+    expect(at('topic:recent')).toBe(thisWeek)
+    expect(at('topic:ancient')).toBe('2025-03-01T10:00:00.000Z')
+    expect(at('week:wr')).toBe(thisWeek)
+    expect(profile.getState().weekXp).toBe(before + XP.topic + XP.week)
   })
 
   it('pays for a topic once, and for a week when every topic is done', () => {
@@ -94,7 +113,7 @@ describe('earning', () => {
     s = profile.getState()
     expect(s.xp).toBe(before.xp + 2 * XP.topic + XP.week)
     expect(s.recent.some((e) => e.id === 'week:w1' && e.coins === COINS.week)).toBe(true)
-    expect(s.weekXp).toBe(2 * XP.topic + XP.week)
+    expect(s.weekXp).toBe(before.weekXp + 2 * XP.topic + XP.week)
     // Level ups pay coins.
     expect(s.level).toBeGreaterThanOrEqual(3)
     expect(s.recent.find((e) => e.id === 'level:2')?.coins).toBe(levelCoins(2))

@@ -343,6 +343,39 @@ export function deckDone(key: string, name: string, cardsReviewed: number): { ga
   return { gains: tell([g, ...settle()]) }
 }
 
+/** When a caught-up reward has no date yet: before any real one. */
+const UNDATED = '2000-01-01T00:00:00.000Z'
+
+/**
+ * Gives caught-up rewards (topics and weeks finished before profiles existed)
+ * the time you actually finished them: a topic's last study, a week's latest
+ * topic. So a topic finished earlier this week counts towards this week's
+ * leaderboard, and older ones go in their own weeks. Ones with no time stay
+ * undated. Safe to run every launch: it only touches undated rewards.
+ */
+function datePastRewards(): void {
+  const d = getDb()
+  const undated = d.prepare("SELECT id, kind FROM profile_events WHERE at = ? AND kind IN ('topic', 'week')").all(UNDATED) as { id: string; kind: 'topic' | 'week' }[]
+  if (!undated.length) return
+  const studied = (t: TopicRow) => {
+    try {
+      const at = JSON.parse(t.progress || '{}').lastStudied
+      return typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? at : null
+    } catch {
+      return null
+    }
+  }
+  const set = d.prepare('UPDATE profile_events SET at = ? WHERE id = ?')
+  d.transaction(() => {
+    for (const e of undated) {
+      const ref = e.id.slice(e.kind.length + 1)
+      const rows = d.prepare(`SELECT id, week_id, plan, progress FROM topics WHERE ${e.kind === 'topic' ? 'id' : 'week_id'} = ?`).all(ref) as TopicRow[]
+      const times = rows.map(studied).filter((x): x is string => !!x).sort()
+      if (times.length) set.run(times[times.length - 1], e.id)
+    }
+  })()
+}
+
 /**
  * Opening the app: today's login coins, and anything owed. The first time on
  * a device it also catches up on topics and weeks finished before profiles
@@ -352,14 +385,15 @@ export function checkIn(): { gains: ProfileGain[]; caughtUp: { xp: number; coins
   if (!on()) return { gains: [], caughtUp: null }
   let caughtUp: { xp: number; coins: number } | null = null
   if (!getSetting<boolean>(CAUGHT_UP_SETTING, false)) {
-    // Stamped as earlier than any login, so it doesn't fill this week's leaderboard.
+    // Dated when you actually finished them (see datePastRewards), not now, so old work doesn't fill this week's leaderboard.
     const back = topicRewards()
-    getDb().prepare("UPDATE profile_events SET at = '2000-01-01T00:00:00.000Z' WHERE kind IN ('topic', 'week') AND at >= ?").run(new Date(Date.now() - 60_000).toISOString())
+    getDb().prepare(`UPDATE profile_events SET at = '${UNDATED}' WHERE kind IN ('topic', 'week') AND at >= ?`).run(new Date(Date.now() - 60_000).toISOString())
     const more = settle()
     setSetting(CAUGHT_UP_SETTING, true)
     const all = [...back, ...more]
     if (all.length) caughtUp = { xp: all.reduce((n, g) => n + g.xp, 0), coins: all.reduce((n, g) => n + g.coins, 0) }
   }
+  datePastRewards()
   const today = localDay(new Date())
   const { streak } = streaks(today)
   const run = loginDays().includes(dayBefore(today)) ? streak + 1 : 1
