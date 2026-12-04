@@ -31,7 +31,7 @@ test('refactor a deck with a request and apply the changes you keep', async () =
     await win.waitForTimeout(300)
   }
   await win.evaluate(async () => {
-    const sw = (window as unknown as { studywise: { decks: { create: (i: unknown) => Promise<{ id: string }> }; cards: { create: (i: unknown) => Promise<unknown> } } }).studywise
+    const sw = (globalThis as unknown as { studywise: { decks: { create: (i: unknown) => Promise<{ id: string }> }; cards: { create: (i: unknown) => Promise<unknown> } } }).studywise
     const deck = await sw.decks.create({ name: 'Photoelectric' })
     await sw.cards.create({
       cards: [
@@ -67,7 +67,7 @@ test('refactor a deck with a request and apply the changes you keep', async () =
   await expect(win.getByText('Refactored Photoelectric: 1 edited, 1 added')).toBeVisible()
 
   const fronts = await win.evaluate(async () => {
-    const sw = (window as unknown as { studywise: { decks: { list: () => Promise<{ id: string; name: string }[]> }; cards: { list: (i: unknown) => Promise<{ front: string }[]> } } }).studywise
+    const sw = (globalThis as unknown as { studywise: { decks: { list: () => Promise<{ id: string; name: string }[]> }; cards: { list: (i: unknown) => Promise<{ front: string }[]> } } }).studywise
     const deck = (await sw.decks.list()).find((d) => d.name === 'Photoelectric')!
     return (await sw.cards.list({ deckId: deck.id })).map((c) => c.front)
   })
