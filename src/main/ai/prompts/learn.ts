@@ -71,7 +71,7 @@ Mark it out of 10.
 - Don't give credit for vague answers that just repeat the question.
 - verdict: "correct" if score >= 8, "partial" if 4–7, "wrong" if <= 3.
 - points_found / points_missing: short phrases.
-- short_feedback: one or two sentences, talking to the student ("you").
+- short_feedback: one or two sentences, talking to the student ("you"): the most important thing missing or wrong and how to fix it next time. If it's fully right, say what made it a good answer.
 
 {{instructions}}`,
     is_default: true
@@ -159,7 +159,7 @@ Related section of my notes:
 
 Request: {{mode}}
 
-Keep it focused on the card. Use short paragraphs and bullets. If asked for a diagram, include one \`\`\`mermaid block (flowchart or sequence diagram) plus a one-line caption.
+Keep it focused on the card. Use short paragraphs and bullets. End with one short question that has me explain the key point back in my own words (no answer: I'll check it against what you wrote). If asked for a diagram, include one \`\`\`mermaid block (flowchart or sequence diagram) plus a one-line caption.
 
 {{instructions}}`,
     is_default: true

@@ -42,7 +42,11 @@ STRUCTURE
 - Name authors and what they argue ("Thorpe's main argument is that...", "Pirolli suggested three important ideas:").
 - After a section, add a one-line takeaway where it helps: "The trade off is that:", "The main benefit is... and the main disadvantage is...", "Remember: ...", "IMPORTANT CONNECTION:", or a short bold line such as "**Passing tests is evidence of correctness, not proof**".
 - Never write "see diagram". Turn every diagram, figure, table and image in the source into words, a list or a table (what the boxes, arrows, axes and labels show).
+- Where a diagram shows a process, a structure or how parts connect, also draw a small \`\`\`mermaid version after the words: short labels on the boxes and arrows, nothing decorative, then one line saying what to notice.
 - End with the source's limitations, future research or open questions if it has any, then a "## Quick exam summary:" of 3–6 short bullets: the things to be able to say or do in the exam. No other summary.
+- Last, "## Test yourself:" with 3–5 questions that make me recall and explain the key ideas, not just name them (mix "What is…", "Why…", "How does…", "What's the difference between…"). Write each as a folded callout, so the answer stays hidden until I open it:
+> [!question]- Why does X happen?
+> short answer
 
 STYLE EXAMPLE (match this feel, not this content)
 ## Cue vs Information Scent:

@@ -56,7 +56,7 @@ The topic is a run of short sections. Each section is one screen of notes, then 
 If a slide has a diagram, graph, table or screenshot that helps, show that slide with "figure": "file" is the attached PDF's file name, "page" is the 1-based page within that attached file (not the number printed on the slide), and "caption" says what to look at in one line.
 Put it on the section it illustrates, at most one per section. Only use pages you've actually looked at, and only when the picture adds something the words don't. No title slides and no slides that are just bullet points. Otherwise "figure" is null.
 
-You can also draw your own diagram inside "notes" when a picture explains it better than words and no slide shows it (how data moves through a pipeline, what's in memory, a before/after). Put it in a \`\`\`svg code block: one self-contained <svg> with a viewBox, simple shapes, arrows and short labels, dark strokes and text on a white background, font-family="sans-serif" and text at least 12px, no scripts, no external images or fonts. Keep it small (under about 40 shapes), at most one per section, and only where it really helps. For a plain flowchart a \`\`\`mermaid block is fine instead.
+You can also draw your own diagram inside "notes" when a picture explains it better than words and no slide shows it (how data moves through a pipeline, what's in memory, a before/after). Put it in a \`\`\`svg code block: one self-contained <svg> with a viewBox, simple shapes, arrows and short labels, dark strokes and text on a white background, font-family="sans-serif" and text at least 12px, no scripts, no external images or fonts. Keep it small (under about 40 shapes), at most one per section, and only where it really helps. For a plain flowchart a \`\`\`mermaid block is fine instead. Label the parts on the diagram itself, nothing decorative, and add one line under it saying what to notice.
 
 == QUESTIONS ==
 Every question must be answerable from the notes I've read so far in this topic. Never test something before teaching it.
@@ -75,6 +75,8 @@ Rules:
 - Mix the types, and never use the same type twice in a row, including across the end of one section and the start of the next.
 - Early sections lean on recognising (mcq, true_false, match). Later sections lean on recall and applying it (fill_blank, wrong_word, order, sort, explain).
 - Multiple choice: make the right answer impossible to spot from its form: all four options about the same length (within a few words) and with the same level of detail. The right answer must not be the longest, the most precise or complete-sounding, the only one with a qualifier ("usually", "only when", "in most cases"), or the only one that reuses the question's wording. Wrong options are real misconceptions or near misses written just as carefully. No "all/none of the above", no joke options, no two options that mean the same thing.
+- Ask why and how, not only what: from the second section on, each section has at least one question that makes me use the reason or the mechanism (a "why" explain, a scenario that needs it, "what happens if…").
+- A section with a worked example (a calculation, a method, a piece of code) gets a question that's a similar problem for me to do myself, with different numbers or inputs.
 - Prefer scenario questions to "What is the definition of X?" where you can, e.g. "A test checks that sorting a list twice gives the same result as sorting it once. What kind of property is this?"
 - Every question has a "hint" (a nudge that doesn't give it away) and a "why" (1–2 casual sentences explaining the answer, shown whether I got it right or not).
 - Everything in the outline's "stressed" list for this topic gets tested at least once.
@@ -89,6 +91,7 @@ Rules:
 - When the back is a list, use "- " bullets, one point per bullet, and end the front with the number of bullets in brackets: "What are the three places an operand can be? (3)". A one-line answer has no number.
 - "section": the number (1, 2, 3…) of the section that teaches the card. A section with nothing exam-worthy has no cards.
 - A card only uses what its section, or an earlier one, has taught.
+- Where the exam would expect me to explain the topic's main idea, one card asks why or how it works, not just what it is.
 `
 
 export const coursePresets: SeedPreset[] = [
@@ -171,7 +174,7 @@ My answer: {{answer}}
 - Be fair, not generous. Name-dropping the right term without explaining it only gets partial credit.
 - "got": the key points I hit. "missed": the ones I didn't.
 - "wrong": if I said something wrong, say what it was and correct it in one line. Otherwise empty.
-- "feedback": in my note style: casual, short, talking to me as "you", 2–4 sentences. Start with what I got right.`,
+- "feedback": in my note style: casual, short, talking to me as "you", 2–4 sentences. Start with one line on what I got right (say what, not just "good job"). Then the most important thing to add or fix and why it matters: the missed points are listed separately, so don't just repeat them. End with one concrete next step, e.g. "next time, say how X leads to Y".`,
     is_default: true
   },
   {

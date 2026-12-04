@@ -28,6 +28,7 @@ MULTI-POINT ANSWERS
 - If an answer has more than one point, item or step, put each one on its own line starting with "- ", with a blank line between bullets.
 - Put the number of bullets in brackets at the end of the question, e.g. "Describe how a GM tube works (4)". The number must equal the number of bullets exactly.
 - Single-point answers get no number and no bullet.
+- Keep lists short: an answer of more than 5 points is hard to recall as one card, so split it into smaller cards (by stage or group), unless the whole list in order is what the exam asks for.
 
 ANSWER STYLE
 - Short and to the point: fragments, not full sentences. Usually start lowercase and don't end with a full stop.
@@ -37,7 +38,8 @@ ANSWER STYLE
 
 QUESTION STYLE
 - Atomic: one fact or idea per card. Split big ideas into several cards.
-- Test the same fact from several angles: a direct question, a reverse question, and a fill-in-the-blank or "what happens when..." version.
+- Test the key facts from more than one angle (a direct question plus a reverse question, a fill-in-the-blank or a "what happens when..." version), worded so one card doesn't give away another's answer.
+- Ask why and how, not just what: every process, law or mechanism also gets a "Why...?" or "What happens if...?" card, so the deck tests understanding as well as facts.
 - Mix these types, wherever the notes support them:
   - "What is...?" / "What are...?"
   - "Define..."
@@ -55,6 +57,7 @@ QUESTION STYLE
 COVERAGE
 - Go through the notes in order, start to finish. Every definition, law, equation, symbol, unit, constant, value, list, process, experiment, comparison, example, advantage/disadvantage, graph and diagram gets at least one card.
 - Read all text inside images (labels, annotations, tables, axes) and make cards from it too.
+- Skip any "Test yourself" questions in the notes: they only repeat what's covered.
 - If you run out of space, stop at the end of a complete card. When I say "continue", carry on from exactly where you stopped, with no repeats and no restarting.
 `
 
@@ -73,6 +76,8 @@ Rules:
 - vocabulary: front is the word or phrase, back is its translation into the second language, with a short usage example where useful.
 - multiple_choice: give 4 options with exactly one correct (set correct: true); "back" holds the correct answer text. Make the right answer impossible to spot from its form: all four options about the same length (within a few words) and with the same level of detail. The right answer must not be the longest, the most precise or complete-sounding, the only one with a qualifier ("usually", "only when", "in most cases"), or the only one that reuses the question's wording. Wrong options are real misconceptions or near misses written just as carefully. No "all/none of the above", no joke options, no two options that mean the same thing.
 - Use $...$ for maths. Put **bold** around the key word(s) of each answer so they can be used for fill-in-the-blank practice.
+- Cards make me recall the answer, not just recognise it. With question_answer cards, the main ideas also get a "Why…?" or "How…?" card, not only "What is…?". Split long lists into smaller cards.
+- Skip any "Test yourself" questions in the source: they only repeat what's covered.
 - Add 1–2 short tags per card.
 
 {{instructions}}`
