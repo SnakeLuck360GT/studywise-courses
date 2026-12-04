@@ -26,6 +26,7 @@ import {
   aOrAn,
   hatch,
   isUnlocked,
+  isUploadedPicture,
   levelCoins,
   levelOf,
   loginCoins,
@@ -503,7 +504,8 @@ export function setPrefs(patch: Partial<Omit<ProfilePrefs, 'marketName'>>): Prof
   const next = { ...cur, ...patch }
   const s = stats()
   const earned = earnedIds()
-  if (patch.banner !== undefined) {
+  // A banner you uploaded is yours to wear at any level, like an uploaded picture.
+  if (patch.banner !== undefined && !isUploadedPicture(patch.banner)) {
     const b = BANNERS.find((x) => x.id === patch.banner)
     if (!b) throw new Error('There’s no banner called that.')
     if (!isUnlocked(b, s.level, earned)) throw new Error(b.achievement ? 'Earn its achievement to unlock that banner.' : `That banner unlocks at level ${b.level}.`)
@@ -516,7 +518,7 @@ export function setPrefs(patch: Partial<Omit<ProfilePrefs, 'marketName'>>): Prof
   const ownsPet = (id: string) => !!getDb().prepare("SELECT 1 FROM profile_items WHERE id = ? AND kind = 'pet'").get(id)
   if (patch.avatar !== undefined) {
     const a = patch.avatar
-    const ok = AVATARS.some((x) => x.id === a) || (a.startsWith('pet:') && ownsPet(a.slice(4))) || /^studywise-file:\/\/attachments\/[\w.-]+$/.test(a)
+    const ok = AVATARS.some((x) => x.id === a) || (a.startsWith('pet:') && ownsPet(a.slice(4))) || isUploadedPicture(a)
     if (!ok) throw new Error('That picture can’t be used.')
   }
   if (patch.activePet !== undefined && patch.activePet !== null && !ownsPet(patch.activePet)) throw new Error('That pet isn’t yours.')

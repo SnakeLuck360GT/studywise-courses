@@ -5,12 +5,13 @@
 //
 // A picture you uploaded goes up to the server too (up to 5 MB), so others see
 // it on the leaderboards; pick a built-in one or leave the leaderboards and
-// it's taken down again.
+// it's taken down again. A banner you uploaded stays on your devices: the
+// server only knows the built-in ones, so the leaderboards show Plain for it.
 
 import { readFileSync, existsSync } from 'node:fs'
 import { join, basename, extname } from 'node:path'
 import { marketAuth, request, send, json, test, mine, MarketError } from './market'
-import { AVATARS, MAX_PICTURE_BYTES, weekKey, weekStart, type Leaderboard, type LeaderboardPerson, type PlayerProfile, type PublicStats } from '@shared/profile'
+import { AVATARS, MAX_PICTURE_BYTES, publicBanner, weekKey, weekStart, type Leaderboard, type LeaderboardPerson, type PlayerProfile, type PublicStats } from '@shared/profile'
 import { claimWeekly, getPrefs, getState, getStats, payDownloads, rememberName, xpBetween } from './profile'
 import { getSetting, setSetting } from '../db/repo'
 import { getDb } from '../db'
@@ -87,7 +88,7 @@ function payload(uploaded: boolean) {
     // This week and last, so a week that ended before you synced still counts.
     weeks: { [weekKey(now)]: s.weekXp, [weekKey(lastStart)]: xpBetween(lastStart, thisStart) },
     avatar: uploaded ? 'upload' : publicAvatar(s.prefs.avatar),
-    banner: s.prefs.banner,
+    banner: publicBanner(s.prefs.banner),
     nameStyle: s.prefs.nameStyle,
     pet: pet ? { species: pet.species, rarity: pet.rarity } : null,
     stats: publicStats()
