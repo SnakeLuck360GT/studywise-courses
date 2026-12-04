@@ -25,7 +25,7 @@ import { TASK_INFO, TASKS, MODEL_ALIASES, EFFORT_LEVELS, OLLAMA_EFFORT_LEVELS, o
 import { OllamaModelOptions, useOllamaModels } from '../components/OllamaModels'
 import { DEFAULT_THRESHOLDS } from '@shared/types'
 import { useStore, toast } from '../lib/store'
-import { IS_MOBILE } from '../lib/platform'
+import { IS_MOBILE, IS_SITE } from '../lib/platform'
 import { api, errorText } from '../lib/api'
 import { useCommands, runCommand } from '../lib/commands'
 import { confirmDialog, chooseDialog, askText } from '../lib/dialogs'
@@ -216,12 +216,16 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
                   <MenuItem onClick={() => (close(), go({ name: 'flashcards', deckId: id, mode: 'wrong' }))}>
                     Review cards you got wrong
                   </MenuItem>
-                  <MenuItem kbd="gen.cards" onClick={() => (close(), runCommand('gen.cards'))}>
-                    Generate cards with AI
-                  </MenuItem>
-                  <MenuItem onClick={() => (close(), setRefactorOpen(true))}>
-                    Refactor deck with AI…
-                  </MenuItem>
+                  {!IS_SITE && (
+                    <MenuItem kbd="gen.cards" onClick={() => (close(), runCommand('gen.cards'))}>
+                      Generate cards with AI
+                    </MenuItem>
+                  )}
+                  {!IS_SITE && (
+                    <MenuItem onClick={() => (close(), setRefactorOpen(true))}>
+                      Refactor deck with AI…
+                    </MenuItem>
+                  )}
                   <MenuItem kbd="io.importCards" onClick={() => (close(), importInto())}>
                     Import cards (.txt .xlsx .csv .json .apkg)
                   </MenuItem>
@@ -327,13 +331,15 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
         )}
         {cards.length === 0 ? (
           <Empty title="This deck is empty">
-            Add cards by hand, import a StudySmarter export, or let AI make them from your notes or a PDF.
+            {IS_SITE ? 'Add cards by hand here, or make them in the app.' : 'Add cards by hand, import a StudySmarter export, or let AI make them from your notes or a PDF.'}
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <Button variant="primary" onClick={() => runCommand('gen.cards')}>
-                Generate with AI
-              </Button>
+              {!IS_SITE && (
+                <Button variant="primary" onClick={() => runCommand('gen.cards')}>
+                  Generate with AI
+                </Button>
+              )}
               <Button onClick={() => runCommand('card.new')}>Add a card</Button>
-              <Button onClick={importInto}>Import</Button>
+              {!IS_SITE && <Button onClick={importInto}>Import</Button>}
             </div>
           </Empty>
         ) : (

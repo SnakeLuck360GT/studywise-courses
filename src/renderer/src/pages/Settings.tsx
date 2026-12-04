@@ -24,7 +24,7 @@ import { DesktopPhoneTab, MobileSyncTab } from '../components/PhoneSync'
 import { PhoneAiTab } from '../components/PhoneAi'
 import { MarketSetup } from '../components/MarketSetup'
 import { ProfileSettings } from '../components/ProfileBits'
-import { IS_MOBILE, mobile } from '../lib/platform'
+import { IS_MOBILE, IS_SITE, mobile } from '../lib/platform'
 import { DEFAULT_VOICE_PROMPT, VOICE_MODELS, modelHasTags, type VoiceOption, type VoiceStatus } from '@shared/voice'
 import { setVoiceStatus, speak, stopVoice, useSpeaking } from '../lib/voice'
 import { HOME_PANEL_SETTING, type HomePanel } from '@shared/deadlines'
@@ -61,7 +61,7 @@ const MOBILE_TABS = [
   { id: 'sync', label: 'Sync', icon: Laptop },
   { id: 'jobs', label: 'Jobs', icon: ListChecks }
 ] as const
-const TABS: readonly { id: string; label: string; icon: typeof Gear }[] = IS_MOBILE ? MOBILE_TABS : DESKTOP_TABS
+const TABS: readonly { id: string; label: string; icon: typeof Gear }[] = IS_SITE ? MOBILE_TABS.filter((t) => t.id !== 'phoneai') : IS_MOBILE ? MOBILE_TABS : DESKTOP_TABS
 
 export function Settings({ tab = 'general' }: { tab?: string }) {
   const go = useStore((s) => s.go)
@@ -314,10 +314,14 @@ function General() {
         <p className="text-[0.92rem] text-muted">
           Studywise {info?.version} {IS_MOBILE ? (mobile().platform === 'ios' ? '· iPhone' : mobile().platform === 'android' ? '· Android' : '· Web') : `· Electron ${info?.electron}`} {info?.mock && <Pill tone="warn">AI_MOCK on</Pill>}
         </p>
-        <UpdateCheck />
+        {!IS_SITE && <UpdateCheck />}
+        {IS_SITE ? (
+          <p className="text-[0.92rem] text-muted">The website has your courses, flashcards and notes from the app, without AI. Making courses and cards, Explain and marking written answers are in the Studywise app.</p>
+        ) : (
         <p className="text-[0.92rem] text-muted">
           {IS_MOBILE && 'On the phone, AI features run on your paired computer, or study features with Ollama on the phone (Settings → AI). '}AI features run through the Claude Code CLI on this computer with your own Claude subscription, or through Ollama if you switch to it under AI provider. Studywise never sees your Claude login. Use is subject to each provider’s terms.
         </p>
+        )}
       </Card>
     </div>
   )
@@ -565,9 +569,13 @@ function PhoneLibrary() {
   return (
     <Card className="flex flex-col gap-3">
       <h3 className="flex items-center gap-2 text-lg font-semibold">
-        <Archive className="size-5" /> On this phone
+        <Archive className="size-5" /> {IS_SITE ? 'In this browser' : 'On this phone'}
       </h3>
-      <p className="text-[0.9rem] text-muted">Your library is stored on the phone so you can study offline, and syncs with your computer. If something looks wrong, clear the phone’s copy: it comes back from the computer on the next sync. Changes not synced yet are lost.</p>
+      <p className="text-[0.9rem] text-muted">
+        {IS_SITE
+          ? 'Your library is kept in this browser so it opens fast, and syncs with your account. If something looks wrong, clear this copy: it comes back on the next sync. Changes not synced yet are lost.'
+          : 'Your library is stored on the phone so you can study offline, and syncs with your computer. If something looks wrong, clear the phone’s copy: it comes back from the computer on the next sync. Changes not synced yet are lost.'}
+      </p>
       <div>
         <Button
           variant="ghost"

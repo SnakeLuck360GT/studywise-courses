@@ -3,7 +3,7 @@ import { Smartphone, Laptop, RefreshCw, Trash2, Wifi, WifiOff, CheckCircle2, Ale
 import type { CloudInfo, CloudStatus, LinkStatus, SyncStatus } from '@shared/types'
 import type { PhoneSyncStatus } from '@shared/mobile'
 import { api, errorText, onEvent } from '../lib/api'
-import { mobile } from '../lib/platform'
+import { mobile, IS_SITE } from '../lib/platform'
 import { toast, useStore } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
 import { Button, Card, Field, Input, Pill, Toggle, Spinner, cx } from './ui'
@@ -554,6 +554,19 @@ function PhoneCloudCard({ s }: { s: PhoneSyncStatus }) {
           >
             <RefreshCw className="size-4" /> Sync now
           </Button>
+          {IS_SITE ? (
+            <Button
+              variant="ghost"
+              onClick={async () => {
+                if (await confirmDialog('Sign out?', 'Your library is removed from this browser. Everything that has synced stays in your account; changes that haven’t synced yet are lost.', { confirmText: 'Sign out', danger: true })) {
+                  await mobile().sync.stopCloud()
+                  await mobile().resetLibrary()
+                }
+              }}
+            >
+              Sign out
+            </Button>
+          ) : (
           <Button
             variant="ghost"
             onClick={async () => {
@@ -562,8 +575,13 @@ function PhoneCloudCard({ s }: { s: PhoneSyncStatus }) {
           >
             Stop using the cloud
           </Button>
+          )}
         </div>
-        <p className="text-[0.85rem] text-muted">Your changes go up whenever you’re online, from anywhere, and come down to your computers. Studying works offline as always.</p>
+        <p className="text-[0.85rem] text-muted">
+          {IS_SITE
+            ? 'Your progress goes up as you study and comes down to the app on your computer and phone. On a shared computer, sign out when you’re done.'
+            : 'Your changes go up whenever you’re online, from anywhere, and come down to your computers. Studying works offline as always.'}
+        </p>
       </Card>
     )
   return (
@@ -598,12 +616,67 @@ function PhoneCloudCard({ s }: { s: PhoneSyncStatus }) {
   )
 }
 
+/** The website: sign in with your Studywise account (the marketplace one), and it syncs through it. */
+export function SiteSignIn({ onDone }: { onDone?: () => void }) {
+  const [name, setName] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    setBusy(true)
+    try {
+      await mobile().sync.signIn({ name, password })
+      toast('Signed in. Your library is coming down.', 'good')
+      useStore.getState().bump()
+      onDone?.()
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card className="flex flex-col gap-4">
+      <h3 className="flex items-center gap-2 text-lg font-semibold">
+        <Cloud className="size-5" /> Sign in
+      </h3>
+      <p className="text-[0.9rem] text-muted">
+        With your Studywise account, the one you use for the marketplace and cloud sync. In the app, turn on cloud sync (Settings → Devices) so your courses and decks are there to come down.
+      </p>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <Field label="Username">
+          <Input autoComplete="username" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Password">
+          <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        <Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !password}>
+          Sign in
+        </Button>
+      </form>
+      <p className="text-[0.85rem] text-muted">
+        No account? Make one at{' '}
+        <a className="underline" href="https://courses.davidxie.dev/signup" target="_blank" rel="noreferrer">
+          courses.davidxie.dev
+        </a>
+        .
+      </p>
+    </Card>
+  )
+}
+
 export function MobileSyncTab() {
   const s = usePhoneSync()
   const [address, setAddress] = useState('')
   const [code, setCode] = useState('')
   const [pairing, setPairing] = useState(false)
   if (!s) return null
+  if (IS_SITE) return s.cloud.on ? <PhoneCloudCard s={s} /> : <SiteSignIn />
 
   const pair = async () => {
     setPairing(true)

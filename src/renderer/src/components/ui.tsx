@@ -1,5 +1,5 @@
 import { createContext, forwardRef, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, type SelectHTMLAttributes } from 'react'
-import { IS_MOBILE } from '../lib/platform'
+import { IS_MOBILE, PHONE_UI } from '../lib/platform'
 import { createPortal } from 'react-dom'
 import { X, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
@@ -60,8 +60,8 @@ export const Button = forwardRef<
 })
 
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
-  // No keyboard on the phone.
-  if (IS_MOBILE) return null
+  // No keyboard on the phone (the website on a wide screen has one).
+  if (PHONE_UI) return null
   if (typeof children === 'string') children = keyLabel(children)
   return (
     <kbd className={cx('inline-flex items-center rounded-md border border-current/20 px-1.5 py-px font-mono text-[0.7rem] font-medium leading-4 opacity-80', className)}>

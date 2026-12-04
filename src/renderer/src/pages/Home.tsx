@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keyLabel } from '@shared/keymap'
+import { IS_SITE } from '../lib/platform'
 import type { Deck, Card, HomeStats } from '@shared/types'
 import { useStore } from '../lib/store'
 import { api } from '../lib/api'
@@ -139,17 +140,21 @@ export function Home() {
           )}
           <div className="mt-7 flex flex-wrap items-center gap-2">
             {decks.length === 0 ? (
-              <Button variant="primary" size="lg" onClick={() => runCommand('gen.cards')}>
-                Generate flashcards
-              </Button>
+              !IS_SITE && (
+                <Button variant="primary" size="lg" onClick={() => runCommand('gen.cards')}>
+                  Generate flashcards
+                </Button>
+              )
             ) : (
               <Button variant="primary" size="lg" onClick={startReview}>
                 {due > 0 ? 'Start reviewing' : 'Start Learn'} {!resumable && <Kbd className="ml-1 border-white/30 text-white/80">↩</Kbd>}
               </Button>
             )}
-            <Button size="lg" variant="ghost" onClick={() => runCommand('gen.notes')}>
-              Generate notes
-            </Button>
+            {!IS_SITE && (
+              <Button size="lg" variant="ghost" onClick={() => runCommand('gen.notes')}>
+                Generate notes
+              </Button>
+            )}
             <Button size="lg" variant="ghost" onClick={() => runCommand('deck.new')}>
               New deck
             </Button>

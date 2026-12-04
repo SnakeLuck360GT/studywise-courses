@@ -11,7 +11,7 @@ import { useStudySession } from '../lib/lastSession'
 import { chooseReviewAll, loadReviewAll, saveReviewAll } from '../lib/reviewAll'
 import { clearWrong, unclearWrong } from '../lib/wrongCards'
 import { useProfile } from '../lib/profile'
-import { IS_MOBILE } from '../lib/platform'
+import { IS_SITE, PHONE_UI } from '../lib/platform'
 import { api, errorText } from '../lib/api'
 import { useCommands } from '../lib/commands'
 import { Button, Kbd, ProgressBar, cx } from '../components/ui'
@@ -491,7 +491,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
                       </ul>
                     )}
                     <div className="mt-auto pt-6 text-center text-[0.85rem] text-muted">
-                      {IS_MOBILE ? (
+                      {PHONE_UI ? (
                         'Tap to flip'
                       ) : (
                         <>
@@ -540,11 +540,12 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
                     )}
                   >
                     <span className="text-[1rem] leading-tight">{x.label}</span>
-                    {IS_MOBILE ? <x.Icon className="size-4 opacity-70" strokeWidth={2.6} /> : <span className="text-[0.8rem] tabular leading-none opacity-70">{x.key}</span>}
+                    {PHONE_UI ? <x.Icon className="size-4 opacity-70" strokeWidth={2.6} /> : <span className="text-[0.8rem] tabular leading-none opacity-70">{x.key}</span>}
                   </button>
                 ))}
               </div>
               <div className="mt-3 flex justify-center gap-2">
+                {!IS_SITE && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -558,6 +559,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
                 >
                   <MessageCircleQuestion className="size-4" /> Explain <Kbd>⌘E</Kbd>
                 </Button>
+                )}
                 <Button size="sm" variant="ghost" className="text-muted hover:text-ink" onClick={() => setEditing({ ...card })}>
                   <Pencil className="size-4" /> Edit <Kbd>E</Kbd>
                 </Button>

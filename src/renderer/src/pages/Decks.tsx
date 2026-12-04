@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keyLabel } from '@shared/keymap'
+import { IS_SITE } from '../lib/platform'
 import { Folder as FolderIcon, FolderPlus, Layers, MoreHorizontal, Search, Trash2, Pencil, ChevronRight } from 'lucide-react'
 import type { Deck, Folder } from '@shared/types'
 import { useStore, toast } from '../lib/store'
@@ -117,9 +118,11 @@ export function Decks({ folderId }: { folderId: string | null }) {
           title={folder?.name ?? 'Decks'}
           actions={
             <>
-              <Button onClick={() => runCommand('io.importDeck')} kbd="io.importDeck">
-                Import
-              </Button>
+              {!IS_SITE && (
+                <Button onClick={() => runCommand('io.importDeck')} kbd="io.importDeck">
+                  Import
+                </Button>
+              )}
               <Button variant="primary" onClick={() => runCommand('deck.new')}>
                 New deck
               </Button>
@@ -160,12 +163,14 @@ export function Decks({ folderId }: { folderId: string | null }) {
         </div>
         {shown.length === 0 ? (
           <Empty title={decks.length ? 'No decks match' : 'No decks yet'}>
-            {decks.length ? 'Try another filter.' : 'Create a deck, import a StudySmarter export, or drop a PDF to generate flashcards with AI.'}
+            {decks.length ? 'Try another filter.' : IS_SITE ? 'Decks you make in the app show up here once you’ve signed in. You can also make one here.' : 'Create a deck, import a StudySmarter export, or drop a PDF to generate flashcards with AI.'}
             {!decks.length && (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Button variant="primary" onClick={() => runCommand('gen.cards')}>
-                  Generate with AI
-                </Button>
+                {!IS_SITE && (
+                  <Button variant="primary" onClick={() => runCommand('gen.cards')}>
+                    Generate with AI
+                  </Button>
+                )}
                 <Button onClick={() => runCommand('deck.new')}>New deck</Button>
               </div>
             )}

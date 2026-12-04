@@ -29,9 +29,19 @@ export interface PhoneSyncStatus {
   cloud: { on: boolean; server: string | null; lastSync: string | null }
 }
 
+/** On the website, a screen this narrow gets the phone's layout (tab bar at the bottom). */
+export const SITE_PHONE_QUERY = '(max-width: 760px)'
+
+/** What the website says when you try something that needs AI. */
+export const SITE_NO_AI = 'AI features are in the Studywise app. The website is for studying what you already have: courses, flashcards and notes.'
+
 export interface MobileApi {
   platform: 'android' | 'ios' | 'web'
+  /** The website (studywise.davidxie.dev): syncs through the cloud only, and has no AI. */
+  site: boolean
   sync: {
+    /** The website: sign in with your account on the server it's served from, and sync through it. */
+    signIn(input: { name: string; password: string }): Promise<PhoneSyncStatus>
     status(): Promise<PhoneSyncStatus>
     /** Pair with a computer: its address (host or host:port) and the code it shows. */
     pair(input: { address: string; code: string }): Promise<PhoneSyncStatus>

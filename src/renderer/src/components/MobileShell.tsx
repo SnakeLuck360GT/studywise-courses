@@ -4,12 +4,12 @@
 import { useState } from 'react'
 import { ArrowLeft, House, GraduationCap, ListChecks, Layers, NotebookPen, Settings, Cloud, CloudOff, RefreshCw, Laptop, ArrowRight } from 'lucide-react'
 import { useStore, type Route } from '../lib/store'
-import { mobile } from '../lib/platform'
+import { mobile, IS_SITE } from '../lib/platform'
 import { cx, Button } from './ui'
 import { Logo } from './GooNav'
 import { OfflineButton } from './Offline'
 import { ProfileButton, PetLane } from './ProfileBits'
-import { usePhoneSync, MobileSyncTab } from './PhoneSync'
+import { usePhoneSync, MobileSyncTab, SiteSignIn } from './PhoneSync'
 import { api } from '../lib/api'
 
 const TABS: { label: string; route: Route; match: Route['name'][]; icon: typeof House }[] = [
@@ -64,30 +64,34 @@ export function MobileTopBar() {
         <div className="min-w-0 shrink truncate text-[1.02rem] font-semibold tracking-[-0.01em]">{route.name === 'home' ? 'Studywise' : back ? '' : TITLES[route.name]}</div>
         <PetLane className="min-w-0 flex-1" />
         <ProfileButton size={30} />
-        <OfflineButton mobile />
+        {!IS_SITE && <OfflineButton mobile />}
         {sync && <SyncChip />}
       </div>
     </header>
   )
 }
 
-function SyncChip() {
+/** Sync state at the top: tap to sync now, or to connect (sign in, on the website) when there's nothing to sync with. */
+export function SyncChip() {
   const s = usePhoneSync()
   const go = useStore((st) => st.go)
   if (!s) return null
   const open = () => go({ name: 'settings', tab: 'sync' })
-  if (!s.paired)
+  if (!s.paired && !s.cloud.on)
     return (
-      <button onClick={open} className="flex h-9 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-[0.85rem] font-semibold text-accent active:scale-95">
-        <Laptop className="size-4" /> Connect
+      <button onClick={open} className="no-drag flex h-9 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-[0.85rem] font-semibold text-accent active:scale-95">
+        {IS_SITE ? <Cloud className="size-4" /> : <Laptop className="size-4" />} {IS_SITE ? 'Sign in' : 'Connect'}
       </button>
     )
-  const Icon = s.state === 'syncing' ? RefreshCw : s.online ? Cloud : CloudOff
+  // Through the cloud, fine means the last sync worked; with the computer, that it answered.
+  const ok = s.cloud.on ? !s.error : s.online
+  const Icon = s.state === 'syncing' ? RefreshCw : ok ? Cloud : CloudOff
   return (
     <button
-      onClick={() => (s.online ? void mobile().sync.now() : open())}
-      aria-label={s.state === 'syncing' ? 'Syncing' : s.online ? 'Synced. Tap to sync now' : 'Can’t reach your computer'}
-      className={cx('relative grid size-11 place-items-center rounded-full active:bg-surface-2', s.online ? 'text-muted' : 'text-warn')}
+      onClick={() => (ok ? void mobile().sync.now() : open())}
+      aria-label={s.state === 'syncing' ? 'Syncing' : ok ? 'Synced. Tap to sync now' : s.cloud.on ? 'Not synced' : 'Can’t reach your computer'}
+      title={s.state === 'syncing' ? 'Syncing' : ok ? 'Synced. Click to sync now' : (s.error ?? 'Not synced')}
+      className={cx('no-drag relative grid size-11 place-items-center rounded-full active:bg-surface-2', ok ? 'text-muted' : 'text-warn')}
     >
       <Icon className={cx('size-[20px]', s.state === 'syncing' && 'animate-spin')} />
       {s.pending > 0 && s.state !== 'syncing' && <span className="absolute top-2 right-2 size-2 rounded-full bg-accent" />}
@@ -124,7 +128,7 @@ export function MobileTabBar() {
   )
 }
 
-/** First run on the phone: what it is, then connect to the computer (or skip). */
+/** First run on the phone: what it is, then connect to the computer (or skip). On the website: sign in. */
 export function MobileOnboarding({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0)
   const sync = usePhoneSync()
@@ -132,6 +136,7 @@ export function MobileOnboarding({ onDone }: { onDone: () => void }) {
     void api.settings.set({ key: 'onboarding.done', value: true })
     onDone()
   }
+  if (IS_SITE) return <SiteOnboarding onDone={finish} />
   return (
     <div className="fade-in fixed inset-0 z-[90] flex flex-col overflow-y-auto bg-bg px-6 pt-[max(48px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
       {step === 0 ? (
@@ -161,6 +166,26 @@ export function MobileOnboarding({ onDone }: { onDone: () => void }) {
           </Button>
         </div>
       )}
+    </div>
+  )
+}
+
+function SiteOnboarding({ onDone }: { onDone: () => void }) {
+  return (
+    <div className="fade-in fixed inset-0 z-[90] overflow-y-auto bg-bg px-6 py-[max(40px,env(safe-area-inset-top))]">
+      <div className="pop-in mx-auto flex min-h-full max-w-[460px] flex-col justify-center gap-6">
+        <div>
+          <Logo size={56} />
+          <h1 className="mt-6 text-[2rem] leading-[1.1] font-semibold tracking-[-0.03em]">Studywise, on any device.</h1>
+          <p className="mt-3 text-[1.02rem] leading-relaxed text-muted">
+            Your courses, flashcards and notes from the app, in your browser. Review cards and work through your courses here; your progress syncs back to the app. Making courses and cards, and anything with AI, is in the app.
+          </p>
+        </div>
+        <SiteSignIn onDone={onDone} />
+        <Button variant="ghost" onClick={onDone}>
+          Look around first
+        </Button>
+      </div>
     </div>
   )
 }

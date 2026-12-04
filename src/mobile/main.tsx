@@ -7,15 +7,20 @@ import { installBackend, startUpdates } from './backend'
 import { startAutoSync } from './phoneSync'
 import { persistStorage } from './idb'
 import { setupNative } from './native'
+import { SITE_PHONE_QUERY } from '@shared/mobile'
 
 async function boot() {
-  document.documentElement.classList.add('is-mobile', 'is-win')
+  // The website on a wide screen looks like the desktop app; on a narrow one, like the phone app.
+  const phoneLayout = !__SITE__ || matchMedia(SITE_PHONE_QUERY).matches
+  document.documentElement.classList.toggle('is-mobile', phoneLayout)
+  document.documentElement.classList.add('is-win')
+  if (__SITE__) document.documentElement.classList.add('is-site')
   persistStorage()
   await initMobileDb()
   installBackend()
   setupNative()
   startAutoSync()
-  startUpdates()
+  if (!__SITE__) startUpdates()
   // The app reads window.studywise when its modules load, so import it now.
   const [{ StrictMode, createElement }, { createRoot }, { App }] = await Promise.all([import('react'), import('react-dom/client'), import('../renderer/src/App')])
   createRoot(document.getElementById('root')!).render(createElement(StrictMode, null, createElement(App)))

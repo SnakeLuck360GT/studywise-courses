@@ -96,6 +96,11 @@ export function onStatus(fn: (s: PhoneSyncStatus) => void): () => void {
 
 function deviceName(): string {
   const ua = navigator.userAgent
+  if (__SITE__) {
+    const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'a browser'
+    const os = /iPad|iPhone/.test(ua) ? 'iPhone or iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : ''
+    return `Website · ${browser}${os ? ` on ${os}` : ''}`
+  }
   if (/iPad/.test(ua)) return 'iPad'
   if (/iPhone/.test(ua)) return 'iPhone'
   const m = /Android [\d.]+; ([^;)]+?)(?: Build|\))/.exec(ua)
@@ -118,6 +123,27 @@ export async function pair(address: string, code: string): Promise<PhoneSyncStat
   const s = await syncNow()
   if (s.error) throw new Error(s.error)
   return s
+}
+
+/**
+ * The website: sign in to the server it's served from (the same accounts as
+ * the marketplace), make an API key for this browser, and sync through it.
+ * The password only goes to the server; the key is kept like the phone's.
+ */
+export async function signIn(name: string, password: string): Promise<PhoneSyncStatus> {
+  if (!name.trim() || !password) throw new Error('Type your username and password.')
+  const post = async (path: string, body: unknown) => {
+    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' }).catch(() => {
+      throw new Error('Can’t reach the server. Check your connection and try again.')
+    })
+    const data = (await res.json().catch(() => ({}))) as { error?: string; key?: string }
+    if (!res.ok) throw new Error(data.error ?? `The server said no (${res.status}).`)
+    return data
+  }
+  await post('/api/login', { name: name.trim(), password })
+  const { key } = await post('/api/keys', { label: deviceName() })
+  if (!key) throw new Error('The server didn’t make a key. Try again.')
+  return useCloud({ url: location.origin, key })
 }
 
 /**
@@ -241,6 +267,7 @@ export async function androidUpdate(): Promise<AndroidRelease | null> {
 
 /** Files picked on the phone, sent to the computer: their paths there, to use like ones picked on it. */
 export async function pickForComputer(kind: PhoneFileKind, multiple = true): Promise<string[]> {
+  if (__SITE__) throw new Error('Adding files is done in the Studywise app on your computer.')
   const c = makeClient()
   if (!c) throw new Error('Adding files needs your computer. Pair with it in Settings → Sync.')
   const files = await choosePhoneFiles([...PHONE_FILE_EXT[kind]], multiple)

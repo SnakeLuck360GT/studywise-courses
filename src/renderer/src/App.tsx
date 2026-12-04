@@ -42,7 +42,7 @@ import { ReadyCard } from './components/ReadyCard'
 import { MakeNudgeCard } from './components/MakeNudgeCard'
 import { CoursePage } from './pages/Course'
 import { WeekPage } from './pages/Week'
-import { IS_MOBILE } from './lib/platform'
+import { IS_MOBILE, PHONE_UI } from './lib/platform'
 import { offerCloudSync } from './components/PhoneSync'
 import { MobileTopBar, MobileTabBar, MobileOnboarding, STUDY_ROUTES } from './components/MobileShell'
 import { startProfile, onProfileGains } from './lib/profile'
@@ -431,17 +431,17 @@ export function App() {
   const pageKey = route.name === 'notes' ? 'notes' : `${route.name}:${(route as { id?: string; deckId?: string }).id ?? (route as { deckId?: string }).deckId ?? ''}`
 
   const testing = useStore((s) => s.testing)
-  const studying = IS_MOBILE && (testing || STUDY_ROUTES.includes(route.name))
+  const studying = PHONE_UI && (testing || STUDY_ROUTES.includes(route.name))
   return (
     <div className="flex h-full flex-col">
-      {IS_MOBILE ? !studying && <MobileTopBar /> : !focus && <GooNav />}
-      {IS_MOBILE && studying && <div className="mobile-safe-top shrink-0" />}
+      {PHONE_UI ? !studying && <MobileTopBar /> : !focus && <GooNav />}
+      {PHONE_UI && studying && <div className="mobile-safe-top shrink-0" />}
       {!IS_MOBILE && focus && <div className="drag h-9 shrink-0" />}
       {!IS_MOBILE && <SetupBanner />}
       {!studying && <UpdateBanner />}
       {!studying && <AnnouncementBanner />}
       <main className="relative min-h-0 flex-1">
-        <div key={pageKey} className={cx('page-in absolute inset-0 overflow-y-auto', !IS_MOBILE && '[scrollbar-gutter:stable_both-edges]')}>
+        <div key={pageKey} className={cx('page-in absolute inset-0 overflow-y-auto', !PHONE_UI && '[scrollbar-gutter:stable_both-edges]')}>
           {!ready ? (
             <div className="grid h-full place-items-center">
               <Spinner className="size-6 text-muted" />
@@ -453,8 +453,8 @@ export function App() {
           )}
         </div>
       </main>
-      {IS_MOBILE && !studying && <MobileTabBar />}
-      {IS_MOBILE && studying && <div className="mobile-safe-bottom shrink-0" />}
+      {PHONE_UI && !studying && <MobileTabBar />}
+      {PHONE_UI && studying && <div className="mobile-safe-bottom shrink-0" />}
       <ExplainPanel />
       <GenerateCardsModal />
       <GenerateNotesModal />
@@ -462,7 +462,7 @@ export function App() {
       <JobDock />
       {/* A week you asked for on the marketplace is done: add it. */}
       {/* Cards at the bottom of the window: a week you asked for is ready; a week of your course to make before your limit resets. */}
-      <div className={cx('pointer-events-none fixed left-1/2 z-40 flex w-[min(820px,calc(100%-2rem))] -translate-x-1/2 flex-col gap-3', IS_MOBILE ? (studying ? 'hidden' : 'bottom-[calc(var(--tab-h)+12px)]') : 'bottom-5')}>
+      <div className={cx('pointer-events-none fixed left-1/2 z-40 flex w-[min(820px,calc(100%-2rem))] -translate-x-1/2 flex-col gap-3', PHONE_UI ? (studying ? 'hidden' : 'bottom-[calc(var(--tab-h)+12px)]') : 'bottom-5')}>
         <MakeNudgeCard />
         <ReadyCard />
       </div>
@@ -903,7 +903,7 @@ function Toasts() {
     <div
       className={cx(
         'pointer-events-none fixed right-4 left-4 z-[80] flex flex-col items-center gap-2',
-        top ? 'top-[calc(var(--nav-h)+12px)]' : IS_MOBILE ? 'bottom-[calc(var(--tab-h)+12px)]' : 'bottom-4 sm:left-auto sm:items-end'
+        top ? 'top-[calc(var(--nav-h)+12px)]' : PHONE_UI ? 'bottom-[calc(var(--tab-h)+12px)]' : 'bottom-4 sm:left-auto sm:items-end'
       )}
     >
       {toasts.map((t) => (

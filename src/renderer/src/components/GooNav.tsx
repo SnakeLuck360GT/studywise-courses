@@ -8,11 +8,13 @@ import { UsageMeter } from './UsageMeter'
 import { OfflineButton } from './Offline'
 import { ProfileButton, PetBuddy } from './ProfileBits'
 import { useProfile } from '../lib/profile'
+import { IS_SITE } from '../lib/platform'
+import { SyncChip } from './MobileShell'
 
 // Top navigation. Hovering a link sends three soft blobs after it at slightly
 // different speeds; an SVG goo filter (in index.html) melts them together.
 
-const LINKS: { label: string; route: Route; match: Route['name'][]; key: string }[] = [
+const ALL_LINKS: { label: string; route: Route; match: Route['name'][]; key: string }[] = [
   { label: 'Home', route: { name: 'home' }, match: ['home'], key: '⌘1' },
   { label: 'Courses', route: { name: 'courses' }, match: ['courses', 'course', 'week', 'topic', 'weektest', 'coursetest', 'cram', 'walkthrough'], key: 'g c' },
   { label: 'Decks', route: { name: 'decks' }, match: ['decks', 'deck', 'flashcards', 'learn'], key: '⌘2' },
@@ -20,6 +22,8 @@ const LINKS: { label: string; route: Route; match: Route['name'][]; key: string 
   { label: 'Marketplace', route: { name: 'market' }, match: ['market'], key: 'g k' },
   { label: 'Settings', route: { name: 'settings' }, match: ['settings'], key: '⌘,' }
 ]
+// The website has no marketplace (it's at courses.davidxie.dev, and browsing it here would need your computer).
+const LINKS = IS_SITE ? ALL_LINKS.filter((l) => l.route.name !== 'market') : ALL_LINKS
 
 const P = 24
 
@@ -224,9 +228,10 @@ export function GooNav() {
         <div className="flex-1" />
 
         <div ref={toolsRef} className="flex shrink-0 items-center gap-3">
-        <OfflineButton />
-        <UsageMeter />
+        {!IS_SITE && <OfflineButton />}
+        {!IS_SITE && <UsageMeter />}
         <ProfileButton />
+        {IS_SITE && <SyncChip />}
         <button
           onClick={() => runCommand('palette')}
           className="no-drag hidden h-8 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[0.85rem] text-muted transition-colors hover:text-ink sm:flex"
@@ -235,6 +240,7 @@ export function GooNav() {
           <span className="hidden xl:inline">Search</span>
           <Kbd>{keyLabel("⌘K")}</Kbd>
         </button>
+        {!IS_SITE && (
         <button
           onClick={() => runCommand('gen.cards')}
           className="no-drag inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[0.85rem] font-medium text-accent-ink transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98]"
@@ -243,6 +249,7 @@ export function GooNav() {
           <Plus className="size-4" />
           <span className="hidden sm:inline">Generate</span>
         </button>
+        )}
         {fit.collapsed && (
           <button ref={menuBtnRef} className="menu-btn no-drag" aria-label="Menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             <span className="menu-bar menu-bar-1" />

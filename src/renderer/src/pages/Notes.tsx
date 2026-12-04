@@ -38,7 +38,7 @@ import {
 import type { Note, Folder, CustomAction } from '@shared/types'
 import { NOTE_TYPES } from '@shared/types'
 import { useStore, toast } from '../lib/store'
-import { IS_MOBILE } from '../lib/platform'
+import { IS_MOBILE, IS_SITE } from '../lib/platform'
 import { api, onEvent, streamCall, errorText } from '../lib/api'
 import { folderPath, folderTree, withSubfolders } from '../lib/collapsed'
 import { useCommands, runCommand } from '../lib/commands'
@@ -464,12 +464,16 @@ export function Notes({ noteId }: { noteId: string | null }) {
             >
               <Plus className="size-4" /> New note
             </Button>
-            <Button size="sm" onClick={() => runCommand('gen.notes')} title={keyLabel('Generate notes with AI (⇧⌘G)')}>
-              <Sparkles className="size-4" /> AI
-            </Button>
-            <Button size="icon" variant="ghost" onClick={() => runCommand('io.importNotes')} title={keyLabel('Import Markdown / Notion (⌥⌘I)')}>
-              <Upload className="size-4" />
-            </Button>
+            {!IS_SITE && (
+              <Button size="sm" onClick={() => runCommand('gen.notes')} title={keyLabel('Generate notes with AI (⇧⌘G)')}>
+                <Sparkles className="size-4" /> AI
+              </Button>
+            )}
+            {!IS_SITE && (
+              <Button size="icon" variant="ghost" onClick={() => runCommand('io.importNotes')} title={keyLabel('Import Markdown / Notion (⌥⌘I)')}>
+                <Upload className="size-4" />
+              </Button>
+            )}
           </div>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
@@ -532,9 +536,11 @@ export function Notes({ noteId }: { noteId: string | null }) {
             <Empty title="No notes yet">
               Write notes by hand, import Markdown or a Notion export, or drop a PDF to have AI write structured notes in your style.
               <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Button variant="primary" onClick={() => runCommand('gen.notes')}>
-                  Generate with AI
-                </Button>
+                {!IS_SITE && (
+                  <Button variant="primary" onClick={() => runCommand('gen.notes')}>
+                    Generate with AI
+                  </Button>
+                )}
                 <Button onClick={() => void newNote()}>New note</Button>
               </div>
             </Empty>
@@ -712,7 +718,7 @@ function FolderView({
                 <Button variant="primary" onClick={onNewNote}>
                   New note
                 </Button>
-                <Button onClick={() => runCommand('gen.notes')}>Generate with AI</Button>
+                {!IS_SITE && <Button onClick={() => runCommand('gen.notes')}>Generate with AI</Button>}
               </div>
             </Empty>
           )
@@ -919,9 +925,11 @@ function NoteEditor({ id, writingJobId, folders, onChanged, onOpenFolder }: { id
               { value: 'preview', label: <Eye className="size-4" /> }
             ]}
           />
-          <Button size="sm" variant="primary" onClick={cardsFromNote} title={keyLabel("Generate flashcards from this note (⇧⌥⌘G)")}>
-            Make flashcards
-          </Button>
+          {!IS_SITE && (
+            <Button size="sm" variant="primary" onClick={cardsFromNote} title={keyLabel('Generate flashcards from this note (⇧⌥⌘G)')}>
+              Make flashcards
+            </Button>
+          )}
           <Menu
             trigger={(t) => (
               <Button size="icon" variant="ghost" onClick={t} aria-label="Note menu">

@@ -4,6 +4,8 @@ import type { ReviewAllOrder } from '@shared/reviewAll'
 import type { ExplainOpen } from '../components/ExplainPanel'
 import type { PreviewCardT } from '../components/GenerateCards'
 import { OFFLINE_SETTING } from '@shared/offline'
+import { SITE_NO_AI } from '@shared/mobile'
+import { IS_SITE } from './platform'
 import { api } from './api'
 
 export type Route =
@@ -117,7 +119,7 @@ interface State {
   setOffline: (on: boolean, opts?: { save?: boolean; quiet?: boolean }) => void
 }
 
-const OFFLINE_HINT = 'Offline mode is on, so AI features are off. Turn it off with Offline at the top.'
+const OFFLINE_HINT = IS_SITE ? SITE_NO_AI : 'Offline mode is on, so AI features are off. Turn it off with Offline at the top.'
 
 let toastSeq = 0
 

@@ -1,0 +1,42 @@
+# The website (npm run web:build → out/web), at studywise.davidxie.dev.
+# scripts/deploy-web.sh copies the build to /var/www/studywise-web and this
+# file to /etc/caddy/sites/studywise-web.caddy. Caddy gets the certificate.
+#
+# /api/* goes to studywise-server (the marketplace and cloud sync, the same
+# process as courses.davidxie.dev), so the site signs in and syncs on its own
+# origin: no cross-site requests, and the session cookie stays on this host.
+studywise.davidxie.dev {
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self' blob:; frame-src https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	handle /api/* {
+		# Course files and pictures going up with cloud sync.
+		request_body {
+			max_size 310MB
+		}
+		reverse_proxy 127.0.0.1:3005 {
+			transport http {
+				read_timeout 15m
+				write_timeout 15m
+			}
+		}
+	}
+
+	handle {
+		root * /var/www/studywise-web
+		# Built files have a hash in their name, so they never change.
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header Cache-Control "no-cache"
+		# Every page is the app's own route, so anything else is the app.
+		try_files {path} /index.html
+		encode zstd gzip
+		file_server
+	}
+}

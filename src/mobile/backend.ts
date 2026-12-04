@@ -25,6 +25,8 @@ import * as code from './codeRun'
 import type { CodeAddonId, RunRequest } from '@shared/codeAddons'
 import { choosePhoneFiles } from './pickFiles'
 import { isOffline, OfflineError } from '../main/offline'
+import { OFFLINE_SETTING } from '@shared/offline'
+import { SITE_NO_AI } from '@shared/mobile'
 import type { LearnAnswer, LearnQuestion } from '@shared/questions'
 import type { WeekTrack } from '@shared/course'
 
@@ -68,6 +70,8 @@ const local: Record<string, Fn> = {
   'settings.all': () => Object.fromEntries(Object.entries(repo.allSettings()).filter(([k]) => !k.startsWith('secret.') && !k.startsWith('phone.'))),
   'settings.set': (i: { key: string; value: unknown }) => {
     if (!/^[\w.]+$/.test(i.key) || i.key.startsWith('secret.') || i.key.startsWith('phone.')) throw new Error('reserved key')
+    // The website has no AI, so it stays in offline mode (studying with questions marked without AI).
+    if (__SITE__ && i.key === OFFLINE_SETTING) return true
     repo.setSetting(i.key, i.value)
     return true
   },
@@ -290,6 +294,7 @@ const AI_CHANNELS = new Set([
 const phoneAi = phoneAiChannels((ev) => emit(ev))
 
 async function call(channel: string, input: unknown): Promise<unknown> {
+  if (__SITE__ && AI_CHANNELS.has(channel)) throw new Error(SITE_NO_AI)
   if (isOffline()) {
     const off = offlineLocal[channel]
     if (off) return await (off as (i: unknown) => unknown)(input)
@@ -300,6 +305,8 @@ async function call(channel: string, input: unknown): Promise<unknown> {
   const fn = local[channel]
   if (fn) return await (fn as (i: unknown) => unknown)(input)
   for (const [prefix, msg] of Object.entries(NEEDS)) if (channel.startsWith(prefix)) throw new Error(msg)
+  // The website can't reach your computer.
+  if (__SITE__) throw new Error('That’s done in the Studywise app on your computer.')
   return phone.remote(channel, input)
 }
 
@@ -318,9 +325,12 @@ export function installBackend(): void {
     },
     pathForFile: () => ''
   }
+  if (__SITE__) repo.setSetting(OFFLINE_SETTING, true)
   const mobileApi: MobileApi = {
     platform: PLATFORM,
+    site: __SITE__,
     sync: {
+      signIn: (i) => phone.signIn(i.name, i.password),
       status: async () => phone.status(),
       pair: (i) => phone.pair(i.address, i.code),
       unpair: () => phone.unpair(),
@@ -342,7 +352,7 @@ export function installBackend(): void {
       test: () => testPhoneAi()
     }
   }
-  // Ollama on the phone, if it was left on, is what AI calls here use.
-  configurePhoneAi({})
+  // Ollama on the phone, if it was left on, is what AI calls here use (not on the website).
+  if (!__SITE__) configurePhoneAi({})
   window.studywiseMobile = mobileApi
 }
