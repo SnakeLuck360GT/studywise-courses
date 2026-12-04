@@ -23,6 +23,13 @@ import type { CardFormat } from '@shared/types'
 
 const ON_SETTING = 'phoneAi.on'
 
+/**
+ * Sent with every Ollama request from the app. Without one, Android sends
+ * "Dalvik/2.1.0 …", which ollama.com's firewall turns away with a 403 before
+ * it looks at the key.
+ */
+export const PHONE_USER_AGENT = `Studywise/${__APP_VERSION__} (${Capacitor.getPlatform()})`
+
 // Native HTTP in the app: the WebView would refuse ollama.com (CORS) and plain http:// servers.
 // It can't stream, so a reply arrives whole.
 if (Capacitor.isNativePlatform()) {
@@ -30,7 +37,7 @@ if (Capacitor.isNativePlatform()) {
     const req = CapacitorHttp.request({
       method: init.method ?? 'GET',
       url,
-      headers: init.headers,
+      headers: { ...init.headers, 'User-Agent': PHONE_USER_AGENT },
       data: init.body ? JSON.parse(init.body) : undefined,
       responseType: 'text',
       connectTimeout: 15_000,

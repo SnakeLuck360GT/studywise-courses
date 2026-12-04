@@ -125,10 +125,13 @@ async function modelHasVision(model: string): Promise<boolean> {
 
 async function httpError(res: Response, url: string): Promise<string> {
   let detail = ''
+  // Ollama answers in JSON; a web page instead means something in front of it (a firewall, a proxy) answered.
+  let fromOllama = false
   try {
     const t = await res.text()
     try {
       detail = (JSON.parse(t) as { error?: string }).error ?? t
+      fromOllama = true
     } catch {
       detail = t
     }
@@ -136,6 +139,8 @@ async function httpError(res: Response, url: string): Promise<string> {
     /* ignore */
   }
   detail = detail.trim().slice(0, 400)
+  if (res.status === 403 && !fromOllama)
+    return `${isCloudUrl(url) ? 'ollama.com' : 'The server'} turned the request away (403) before checking the API key, so the key may be fine. Try again later, or from another network.`
   if (res.status === 401 || res.status === 403)
     return isCloudUrl(url) ? 'Ollama rejected the API key. Check it in Settings → AI provider (create one at ollama.com/settings/keys).' : `Ollama refused the request (${res.status}). ${detail}`
   if (res.status === 404) return `Ollama doesn't have that model${detail ? `: ${detail}` : ''}. Pick another in Settings → Models${isCloudUrl(url) ? '' : ', or pull it with `ollama pull`'}.`

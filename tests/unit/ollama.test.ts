@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net'
 import { openDb, closeDb } from '../../src/main/db'
 import * as repo from '../../src/main/db/repo'
 import { seedPresets } from '../../src/main/ai/presets'
-import { runOllama, visibleText, thinkFor, listOllamaModels, setOllamaKey, getOllamaKey, ollamaStatus } from '../../src/main/ai/ollama'
+import { runOllama, visibleText, thinkFor, listOllamaModels, setOllamaKey, getOllamaKey, ollamaStatus, setOllamaFetch } from '../../src/main/ai/ollama'
 import { modelFor, resolveModel, setActiveProvider, setGlobalModel } from '../../src/main/ai/models'
 import { runAI } from '../../src/main/ai'
 
@@ -202,6 +202,55 @@ describe('model list and choice', () => {
     } finally {
       setActiveProvider('claude')
       if (mock) process.env.AI_MOCK = mock
+    }
+  })
+})
+
+describe('when the key is rejected, or the request never reaches Ollama', () => {
+  const answer = (status: number, body: string) => setOllamaFetch(async () => new Response(body, { status }))
+  const restore = () => setOllamaFetch((url, init) => fetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal }))
+
+  it('a 401 from Ollama Cloud is a key problem', async () => {
+    repo.setSetting('ollama.baseUrl', 'https://ollama.com')
+    setOllamaKey('bad-key')
+    answer(401, JSON.stringify({ error: 'Unauthorized' }))
+    try {
+      await expect(runOllama({ prompt: 'hi', model: 'gpt-oss:120b', timeoutMs: 5000 })).rejects.toThrow(/rejected the API key/)
+    } finally {
+      restore()
+      setOllamaKey(null)
+    }
+  })
+
+  it('a 403 web page (a firewall) isn’t blamed on the key', async () => {
+    repo.setSetting('ollama.baseUrl', 'https://ollama.com')
+    setOllamaKey('good-key')
+    answer(403, '<!doctype html><title>403</title>')
+    try {
+      const e = (await runOllama({ prompt: 'hi', model: 'gpt-oss:120b', timeoutMs: 5000 }).catch((x) => x)) as Error
+      expect(e.message).toMatch(/turned the request away \(403\) before checking the API key/)
+      expect(e.message).not.toMatch(/rejected the API key/)
+    } finally {
+      restore()
+      setOllamaKey(null)
+    }
+  })
+
+  it('a swapped-in fetch (the phone’s native HTTP) gets the key, and its reply is read', async () => {
+    repo.setSetting('ollama.baseUrl', 'https://ollama.com')
+    setOllamaKey('  sk-phone-key \n')
+    const seen: Record<string, string>[] = []
+    setOllamaFetch(async (_url, init) => {
+      seen.push(init.headers)
+      return new Response(chunks('Hello ', 'there').map((c) => JSON.stringify(c)).join('\n') + '\n', { status: 200 })
+    })
+    try {
+      const r = await runOllama({ prompt: 'hi', model: 'gpt-oss:120b', timeoutMs: 5000 })
+      expect(r.text).toBe('Hello there')
+      expect(seen[0].Authorization).toBe('Bearer sk-phone-key')
+    } finally {
+      restore()
+      setOllamaKey(null)
     }
   })
 })
