@@ -6,10 +6,12 @@ import { api, errorText, onEvent } from '../lib/api'
 import { IS_MOBILE, IS_SITE, mobile } from '../lib/platform'
 import { Button } from './ui'
 
-// The marketplace server's terms of use. Connected to it (the marketplace on a
-// computer, cloud sync on a phone, or signed in on the website) without having
-// accepted the current version, the whole app waits behind this until you agree,
-// or disconnect from it. The server refuses everything else until then anyway.
+// The marketplace server's terms of use. They're off until the server's admin
+// switches them on (studywise-server: Admin → Settings); until then this never
+// shows. Then, connected to it (the marketplace on a computer, cloud sync on a
+// phone, or signed in on the website) without having accepted the current version,
+// the whole app waits behind this until you agree, or disconnect from it. The
+// server refuses everything else until then anyway.
 
 const useTerms = create<{ terms: MarketTerms | null }>(() => ({ terms: null }))
 

@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // The marketplace's terms of use, against the real studywise-server (next to this
-// repo, as ../studywise-server): connected with an account that hasn't accepted
-// them, the whole app waits behind them, keyboard shortcuts too, until you agree
-// or disconnect.
+// repo, as ../studywise-server): off until an admin switches them on; then, connected
+// with an account that hasn't accepted them, the whole app waits behind them,
+// keyboard shortcuts too, until you agree or disconnect.
 
 const SERVER = join(__dirname, '../../../studywise-server')
 test.skip(!existsSync(join(SERVER, 'server.js')), 'needs ../studywise-server')
@@ -26,6 +26,13 @@ const forget = () => {
   const file = join(data, 'db.json')
   const d = JSON.parse(readFileSync(file, 'utf8'))
   delete d.users.find((u: { name: string }) => u.name === 'gatetest').termsAccepted
+  writeFileSync(file, JSON.stringify(d))
+}
+/** Admin → Settings → Terms of use (the server reads its file on every request). */
+const requireTerms = (on: boolean) => {
+  const file = join(data, 'db.json')
+  const d = JSON.parse(readFileSync(file, 'utf8'))
+  d.settings = { ...(d.settings ?? {}), requireTerms: on }
   writeFileSync(file, JSON.stringify(d))
 }
 const accepted = () => JSON.parse(readFileSync(join(data, 'db.json'), 'utf8')).users.find((u: { name: string }) => u.name === 'gatetest').termsAccepted
@@ -55,7 +62,7 @@ test.afterAll(async () => {
   rmSync(data, { recursive: true, force: true })
 })
 
-test('connected without having accepted the terms: the app waits behind them until you agree or disconnect', async () => {
+test('terms switched on and not accepted: the app waits behind them until you agree or disconnect; switched off, nothing', async () => {
   await expect(win.getByRole('heading', { name: 'Welcome to Studywise.' })).toBeVisible()
   for (let i = 0; i < 12; i++) {
     const start = win.getByRole('button', { name: 'Start', exact: true })
@@ -71,6 +78,13 @@ test('connected without having accepted the terms: the app waits behind them unt
   // Connecting works (who you are is allowed), and then the terms are asked for.
   const who = await win.evaluate(async ([u, k]) => (globalThis as unknown as { studywise: { market: { configure: (i: unknown) => Promise<{ user: string }> } } }).studywise.market.configure({ url: u, key: k }), [url, key] as const)
   expect(who.user).toBe('gatetest')
+  // Off (the server's default): nothing in the way, even never having accepted them.
+  await win.reload()
+  await expect(win.getByRole('navigation').first()).toBeVisible()
+  await win.waitForTimeout(1500)
+  await expect(gate).toHaveCount(0)
+  // An admin switches them on: the app waits behind them.
+  requireTerms(true)
   await win.reload()
   await expect(gate).toBeVisible()
   await expect(gate.getByRole('button', { name: 'Read the terms of use' })).toBeVisible()
