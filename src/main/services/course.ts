@@ -75,7 +75,6 @@ import {
   COURSE_TEST_LEVEL_INFO,
   COURSE_TEST_MAX,
   courseTestCounts,
-  courseTestExamples,
   courseTestMarks,
   isCourseTestKind,
   type AiCourseTest,
@@ -105,6 +104,8 @@ import { sameCourse } from '@shared/market'
 import { weekNumber } from '@shared/course'
 import { assertCanMerge, planMerge } from './contentCombine'
 import type { Walkthrough } from '@shared/walkthrough'
+import type { Cram } from '@shared/cram'
+import { adoptSetupExamples, examplesForAI, hasExamples } from './examples'
 
 // A course is a run of weeks. Each week has its own files; its topics are
 // planned from those files only, knowing what earlier weeks already cover.
@@ -120,7 +121,14 @@ const WHOLE_PDF_PAGES = 40
 // Rows
 
 type CourseRow = Course & { note_folder_id?: string | null }
-type RawCourseRow = Omit<CourseRow, 'private' | 'focus' | 'test' | 'test_draft' | 'code_lang'> & { private: number; focus?: string | null; test?: string | null; test_draft?: string | null; code_lang?: string | null }
+type RawCourseRow = Omit<CourseRow, 'private' | 'focus' | 'test' | 'test_draft' | 'cram' | 'code_lang'> & {
+  private: number
+  focus?: string | null
+  test?: string | null
+  test_draft?: string | null
+  cram?: string | null
+  code_lang?: string | null
+}
 type WeekRow = Omit<Week, 'recall_off' | 'private' | 'test' | 'walkthrough' | 'error_at' | 'priority' | 'learnt' | 'revised' | 'confidence'> & {
   error_at?: string | null
   outline: string | null
@@ -218,6 +226,7 @@ const toCourseRow = (r: RawCourseRow): CourseRow => ({
   focus: json<string[]>(r.focus ?? null, []).filter(isCourseFocus),
   test: json<CourseTest | null>(r.test ?? null, null),
   test_draft: json<CourseTestDraft | null>(r.test_draft ?? null, null),
+  cram: json<Cram | null>(r.cram ?? null, null),
   code_lang: r.code_lang ?? null
 })
 
@@ -1728,8 +1737,13 @@ function setCourseTest(courseId: string, patch: { test?: CourseTest | null; test
   getDb().prepare(`UPDATE courses SET ${sets.join(', ')} WHERE id = @id`).run({ ...vals, id: courseId })
 }
 
-/** A setup with everything in range: known kinds, counts within limits, only this course's weeks. */
-export function cleanCourseTestSetup(courseId: string, s: CourseTestSetup): CourseTestSetup {
+/**
+ * A setup with everything in range: known kinds, counts within limits, only
+ * this course's weeks. Example questions in it move to the course's examples
+ * (kept with the course for its test and cram papers).
+ */
+export function cleanCourseTestSetup(courseId: string, setup: CourseTestSetup): CourseTestSetup {
+  const s = adoptSetupExamples(courseId, setup)
   const weekIds = new Set((getDb().prepare('SELECT id FROM weeks WHERE course_id = ?').all(courseId) as { id: string }[]).map((w) => w.id))
   const kinds = [...new Set(s.kinds.filter(isCourseTestKind))]
   const counts = courseTestCounts({ ...s, kinds })
@@ -1738,13 +1752,12 @@ export function cleanCourseTestSetup(courseId: string, s: CourseTestSetup): Cour
     kinds,
     mcqCount: kinds.includes('mcq') ? counts.mcq : s.mcqCount,
     essayCount: kinds.includes('essay') ? counts.essay : s.essayCount,
-    weekIds: s.weekIds.filter((id) => weekIds.has(id)),
-    exampleFiles: s.exampleFiles.filter((f) => f.text.trim())
+    weekIds: s.weekIds.filter((id) => weekIds.has(id))
   }
 }
 
 /** The topics an end-of-course test covers: every topic of the weeks picked (every week when none are). */
-function courseTestTopics(courseId: string, setup: CourseTestSetup): { week: Week; topics: Topic[] }[] {
+export function courseTestTopics(courseId: string, setup: Pick<CourseTestSetup, 'weekIds'>): { week: Week; topics: Topic[] }[] {
   const c = getCourse(courseId)
   const picked = setup.weekIds.length ? c.weeks.filter((w) => setup.weekIds.includes(w.id)) : c.weeks
   return picked.filter((w) => w.topics.length).map((w) => ({ week: w, topics: w.topics }))
@@ -1764,8 +1777,8 @@ function cleanPlan(plan: CourseTestPlan): CourseTestPlan {
   return { style: { mcq: plan.style.mcq.trim(), essay: plan.style.essay.trim() }, questions, planned_at: plan.planned_at || now() }
 }
 
-const testDifficulty = (s: CourseTestSetup) =>
-  s.difficulty === 'examples' && !courseTestExamples(s) ? `${COURSE_TEST_LEVEL_INFO.medium.label}. ${COURSE_TEST_LEVEL_INFO.medium.about}` : `${COURSE_TEST_LEVEL_INFO[s.difficulty].label}. ${COURSE_TEST_LEVEL_INFO[s.difficulty].about}`
+export const testDifficulty = (courseId: string, s: Pick<CourseTestSetup, 'difficulty' | 'examples' | 'exampleFiles'>) =>
+  s.difficulty === 'examples' && !hasExamples(courseId, s) ? `${COURSE_TEST_LEVEL_INFO.medium.label}. ${COURSE_TEST_LEVEL_INFO.medium.about}` : `${COURSE_TEST_LEVEL_INFO[s.difficulty].label}. ${COURSE_TEST_LEVEL_INFO[s.difficulty].about}`
 
 /**
  * Plan an end-of-course test: what each question will test, and how each kind
@@ -1798,7 +1811,7 @@ export async function planCourseTest(courseId: string, setupIn: CourseTestSetup,
           .join('\n')}`
     )
     .join('\n\n')
-  const examples = courseTestExamples(setup)
+  const examples = examplesForAI(courseId, setup)
   const r = await runAI<AiCourseTestPlan>({
     task: 'course_test_plan',
     vars: {
@@ -1807,13 +1820,14 @@ export async function planCourseTest(courseId: string, setupIn: CourseTestSetup,
       topics,
       kinds: setup.kinds.filter((k) => counts[k] > 0).map((k) => (k === 'mcq' ? 'multiple choice' : 'essay')).join(' and '),
       counts: [counts.mcq ? `${counts.mcq} multiple choice` : '', counts.essay ? `${counts.essay} essay` : ''].filter(Boolean).join(', '),
-      difficulty: testDifficulty(setup),
-      examples: examples || '(None: write them exam-style.)',
+      difficulty: testDifficulty(courseId, setup),
+      examples: examples.text || '(None: write them exam-style.)',
       instructions: priorityInstructions(setup.instructions)
     },
+    files: examples.files.length ? examples.files : undefined,
     deckId: ensureWeekDeck(weeks[0].week.id),
     signal: ctx.signal
-  })
+  }).finally(examples.done)
   live({ stage: 'Checking the plan…', percent: 0.95 })
   const titles = new Map(weeks.flatMap((w) => w.topics).map((t) => [(t.content?.title ?? t.plan.title).toLowerCase(), t.content?.title ?? t.plan.title]))
   const items = r.data.questions
@@ -1831,7 +1845,7 @@ export async function planCourseTest(courseId: string, setupIn: CourseTestSetup,
 }
 
 /** The course's notes for writing the test, sharing one call's worth of text between its topics. */
-async function courseTestSource(weeks: { week: Week; topics: Topic[] }[], courseId: string): Promise<string> {
+export async function courseTestSource(weeks: { week: Week; topics: Topic[] }[], courseId: string): Promise<string> {
   const topics = weeks.flatMap((w) => w.topics.map((t) => ({ week: w.week, t })))
   const written = topics.filter((x) => x.t.content)
   // Nothing written yet: the weeks' files stand in.
@@ -1882,6 +1896,7 @@ export async function writeCourseTest(courseId: string, draft: CourseTestDraft, 
     .join('\n')
 
   live({ stage: 'Sending it to Claude…', percent: 0.08, log: [`${plan.questions.length} questions planned`] })
+  const examples = examplesForAI(courseId, setup)
   const r = await runAI<AiCourseTest>({
     task: 'course_test_write',
     vars: {
@@ -1889,14 +1904,15 @@ export async function writeCourseTest(courseId: string, draft: CourseTestDraft, 
       level: course.level,
       plan: planText,
       style,
-      difficulty: testDifficulty(setup),
-      examples: courseTestExamples(setup) || '(None: write them exam-style.)',
+      difficulty: testDifficulty(courseId, setup),
+      examples: examples.text || '(None: write them exam-style.)',
       source_text: source,
       instructions: priorityInstructions(setup.instructions)
     },
+    files: examples.files.length ? examples.files : undefined,
     deckId: ensureWeekDeck(weeks[0].week.id),
     signal: ctx.signal
-  })
+  }).finally(examples.done)
   live({ stage: 'Checking the questions…', percent: 0.97 })
   const questions = courseTestQuestions(r.data)
   if (!questions.length) throw new Error('Claude didn’t write any usable questions. Try again.')

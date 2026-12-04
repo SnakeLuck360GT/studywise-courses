@@ -36,7 +36,9 @@ export const SYNC_TABLES: SyncTable[] = [
   { name: 'synced_settings', pk: ['key', 'item'], since: 14 },
   // Your profile: what you've earned and spent (ids name the reason, so the same reward on two devices is one row), and your eggs and pets.
   { name: 'profile_events', pk: ['id'], since: 23 },
-  { name: 'profile_items', pk: ['id'], since: 23 }
+  { name: 'profile_items', pk: ['id'], since: 23 },
+  // Example questions kept with a course (for its test and cram papers); screenshots are data URLs, so they sync like any row.
+  { name: 'course_examples', pk: ['id'], since: 25 }
 ]
 
 /**

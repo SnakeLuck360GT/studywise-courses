@@ -11,6 +11,8 @@ import * as repo from '../main/db/repo'
 import { getDb } from '../main/db'
 import { wipeDb } from './db'
 import * as course from '../main/services/course'
+import * as cram from '../main/services/cram'
+import * as examples from '../main/services/examples'
 import * as walk from '../main/services/walkthrough'
 import * as learn from '../main/services/learn'
 import * as deadlines from '../main/services/deadlines'
@@ -138,6 +140,16 @@ const local: Record<string, Fn> = {
   'courses.saveCourseTestDraft': (i: { courseId: string; draft: Parameters<typeof course.saveCourseTestDraft>[1] }) => course.saveCourseTestDraft(i.courseId, i.draft),
   'courses.courseTestScore': (i: { courseId: string; score: number; total: number }) => course.saveCourseTestScore(i.courseId, i.score, i.total),
   'courses.deleteCourseTest': (i: { courseId: string }) => course.deleteCourseTest(i.courseId),
+  'courses.examples': (i: { courseId: string }) => examples.listExamples(i.courseId),
+  'courses.addExamples': (i: { courseId: string; items: Parameters<typeof examples.addExamples>[1] }) => examples.addExamples(i.courseId, i.items),
+  'courses.removeExample': (i: { id: string }) => examples.removeExample(i.id),
+  'courses.setTypedExamples': (i: { courseId: string; text: string }) => examples.setTypedExamples(i.courseId, i.text),
+  'courses.cram': (i: { courseId: string }) => cram.getCram(i.courseId),
+  'courses.saveCramSetup': (i: { courseId: string; setup: Parameters<typeof cram.saveCramSetup>[1] }) => cram.saveCramSetup(i.courseId, i.setup),
+  'courses.makeCramPlan': (i: { courseId: string; setup: Parameters<typeof cram.makeCramPlan>[1] }) => cram.makeCramPlan(i.courseId, i.setup),
+  'courses.clearCramPlan': (i: { courseId: string }) => cram.clearCramPlan(i.courseId),
+  'courses.cramResult': (i: { courseId: string; paperId: string; result: Parameters<typeof cram.saveCramResult>[2] }) => cram.saveCramResult(i.courseId, i.paperId, i.result),
+  'courses.deleteCramPaper': (i: { courseId: string; paperId: string }) => cram.deleteCramPaper(i.courseId, i.paperId),
   'courses.walkProgress': (i: { weekId: string; topicId?: string; progress: { step: number; done: number[] } }) => walk.saveWalkProgress(i.weekId, i.progress, i.topicId),
   'courses.deleteWalkthrough': (i: { weekId: string; topicId?: string }) => walk.deleteWalkthrough(i.weekId, i.topicId),
   // Code add-ons are the phone's own.
@@ -250,6 +262,7 @@ const AI_CHANNELS = new Set([
   'courses.writeWeekTest',
   'courses.planCourseTest',
   'courses.writeCourseTest',
+  'courses.writeCramPaper',
   'courses.writeWalkthrough',
   'courses.reviewCode',
   'courses.addNotes',

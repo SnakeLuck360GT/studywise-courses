@@ -4,6 +4,7 @@ import type { BlankSegment } from './blanks'
 import type { LearnQuestion, LearnAnswer, Mark } from './questions'
 import type { Thresholds } from './types'
 import type { Walkthrough } from './walkthrough'
+import type { Cram } from './cram'
 
 // Courses: an outline of topics, each topic a run of short sections
 // (notes, then a few questions), a topic check at the end, and recall cards.
@@ -715,6 +716,8 @@ export interface Course {
   test: CourseTest | null
   /** An end-of-course test being set up or planned (kept after writing, to start the next one from). */
   test_draft: CourseTestDraft | null
+  /** Cram mode: its setup, the plan until the exam, and the papers you've done. */
+  cram: Cram | null
   /** A coding course: the language its code is in ('' when Claude works it out from the slides). Null: not a coding course, so no walkthroughs. */
   code_lang: string | null
   created_at: string

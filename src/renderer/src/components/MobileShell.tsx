@@ -14,7 +14,7 @@ import { api } from '../lib/api'
 
 const TABS: { label: string; route: Route; match: Route['name'][]; icon: typeof House }[] = [
   { label: 'Home', route: { name: 'home' }, match: ['home'], icon: House },
-  { label: 'Courses', route: { name: 'courses' }, match: ['courses', 'course', 'week', 'topic', 'weektest', 'coursetest', 'walkthrough', 'market'], icon: GraduationCap },
+  { label: 'Courses', route: { name: 'courses' }, match: ['courses', 'course', 'week', 'topic', 'weektest', 'coursetest', 'cram', 'walkthrough', 'market'], icon: GraduationCap },
   { label: 'Tracker', route: { name: 'tracker' }, match: ['tracker'], icon: ListChecks },
   { label: 'Decks', route: { name: 'decks' }, match: ['decks', 'deck', 'flashcards', 'learn'], icon: Layers },
   { label: 'Notes', route: { name: 'notes' }, match: ['notes'], icon: NotebookPen },

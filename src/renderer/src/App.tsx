@@ -51,6 +51,7 @@ const Learn = lazy(() => import('./pages/Learn').then((m) => ({ default: m.Learn
 const TopicPage = lazy(() => import('./pages/Topic').then((m) => ({ default: m.TopicPage })))
 const WeekTestPage = lazy(() => import('./pages/WeekTest').then((m) => ({ default: m.WeekTestPage })))
 const CourseTestPage = lazy(() => import('./pages/CourseTest').then((m) => ({ default: m.CourseTestPage })))
+const CramPage = lazy(() => import('./pages/Cram').then((m) => ({ default: m.CramPage })))
 const WalkthroughPage = lazy(() => import('./pages/Walkthrough').then((m) => ({ default: m.WalkthroughPage })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
 const ProfilePage = lazy(() => import('./pages/Profile').then((m) => ({ default: m.ProfilePage })))
@@ -177,6 +178,12 @@ export function App() {
             const n = (j.result as { questions?: number } | null)?.questions
             const name = j.title.replace(/^(Plan test|Course test): /, '')
             if (first) toast(j.kind === 'course_test_plan' ? `${name}: test planned${n ? ` (${n} questions)` : ''}. Have a look and change anything before it’s written.` : `${name}: end-of-course test ready${n ? ` (${n} questions)` : ''}`, 'good', st.route.name === 'coursetest' ? undefined : { label: 'Open', run: () => st.go({ name: 'coursetest', courseId: String(j.meta?.courseId ?? '') }) })
+          }
+          if (j.kind === 'course_cram') {
+            if (j.status !== 'done' || first) st.bump()
+            const n = (j.result as { questions?: number } | null)?.questions
+            const courseId = String(j.meta?.courseId ?? '')
+            if (first) toast(`${j.title.replace(/^Cram paper: /, '')}: your paper is ready${n ? ` (${n} questions)` : ''}`, 'good', st.route.name === 'cram' ? undefined : { label: 'Open', run: () => st.go({ name: 'cram', courseId }) })
           }
           if (j.kind === 'course_walkthrough') {
             if (j.status !== 'done' || first) st.bump()
@@ -524,6 +531,8 @@ function Page({ route }: { route: Route }) {
       return <WeekTestPage key={route.weekId} courseId={route.courseId} weekId={route.weekId} />
     case 'coursetest':
       return <CourseTestPage key={route.courseId} courseId={route.courseId} />
+    case 'cram':
+      return <CramPage key={route.courseId} courseId={route.courseId} />
     case 'walkthrough':
       return <WalkthroughPage key={route.topicId ?? route.weekId} courseId={route.courseId} weekId={route.weekId} topicId={route.topicId} />
     case 'topic':

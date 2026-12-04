@@ -85,7 +85,7 @@ export function flushAfterCelebrations(): void {
 }
 
 /** Pages where you're in the middle of studying: a level-up or a hatch waits until you finish or leave. */
-const STUDY_PAGES = new Set(['flashcards', 'learn', 'topic', 'weektest', 'coursetest', 'walkthrough'])
+const STUDY_PAGES = new Set(['flashcards', 'learn', 'topic', 'weektest', 'coursetest', 'cram', 'walkthrough'])
 export const studyingNow = (route: { name: string }, pause: boolean) => STUDY_PAGES.has(route.name) && !pause
 
 /** Something was earned (from the main process): say so, and refresh. */

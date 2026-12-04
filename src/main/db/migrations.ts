@@ -359,6 +359,20 @@ export const MIGRATIONS: string[] = [
   `,
   /* 24: FSRS keeps each card's stability (days until the chance of remembering it falls to 90%); 0 until FSRS has scheduled it */ `
   ALTER TABLE review_state ADD COLUMN stability REAL NOT NULL DEFAULT 0;
+  `,
+  /* 25: cram mode (the course's past papers and plan), and example questions kept with the course (text, or screenshots as data URLs) */ `
+  ALTER TABLE courses ADD COLUMN cram TEXT;
+  CREATE TABLE course_examples (
+    id TEXT PRIMARY KEY,
+    course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX course_examples_course ON course_examples(course_id, position);
+  ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 25))}
   `
 ]
 

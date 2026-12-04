@@ -5,7 +5,6 @@ import {
   ArrowUp,
   Brain,
   CheckCircle2,
-  FileText,
   GraduationCap,
   Lightbulb,
   Plus,
@@ -14,7 +13,6 @@ import {
   Sparkles,
   Trash2,
   Trophy,
-  Upload,
   X,
   XCircle
 } from 'lucide-react'
@@ -55,9 +53,7 @@ import { Button, Dots, Field, Input, Kbd, Pill, Select, Textarea, cx } from '../
 import { CourseQuestionView } from '../learn/CourseQuestions'
 import { SUBMIT_EVENT } from '../learn/Questions'
 import { runningJob } from './Week'
-
-/** Files of example questions you can upload. */
-const EXAMPLE_EXT = ['.md', '.markdown', '.txt']
+import { ExampleBank } from '../components/ExampleBank'
 
 type View = 'auto' | 'setup' | 'plan'
 
@@ -252,7 +248,8 @@ function SetupForm({
   const counts = courseTestCounts(setup)
   const weeksOk = weeks.length > 0 && (all || setup.weekIds.some((id) => weeks.some((w) => w.id === id)))
   const ready = (counts.mcq > 0 || counts.essay > 0) && weeksOk
-  const hasExamples = !!setup.examples.trim() || setup.exampleFiles.length > 0
+  const [exampleCount, setExampleCount] = useState(0)
+  const hasExamples = exampleCount > 0 || !!setup.examples.trim() || setup.exampleFiles.length > 0
 
   const toggleKind = (k: CourseTestKind) => set({ kinds: setup.kinds.includes(k) ? setup.kinds.filter((x) => x !== k) : COURSE_TEST_KINDS.filter((x) => x === k || setup.kinds.includes(x)) })
   const toggleWeek = (id: string) => {
@@ -317,9 +314,9 @@ function SetupForm({
       <section>
         <h2 className="mb-1 text-[1.05rem] font-semibold tracking-tight">Example questions</h2>
         <p className="mb-3 text-[0.88rem] text-muted">
-          Past-paper or practice questions, ideally of each kind you picked. The test copies how they’re written: the wording, layout, number of options, how marks are shown. Not what they’re about: every question comes from your course.
+          Past-paper or practice questions, ideally of each kind you picked: paste them, or add screenshots of real papers. The test copies how they’re written: the wording, layout, number of options, how marks are shown. Not what they’re about: every question comes from your course. Cram mode uses the same examples.
         </p>
-        <ExamplesInput setup={setup} onChange={onChange} />
+        <ExampleBank courseId={c.id} onCount={setExampleCount} />
       </section>
 
       <section>
@@ -382,81 +379,6 @@ function SetupForm({
             : 'Pick at least one kind of question.'}
         </span>
       </div>
-    </div>
-  )
-}
-
-/** Example questions: type or paste them, or upload .md files (or drop them on the box). */
-function ExamplesInput({ setup, onChange }: { setup: CourseTestSetup; onChange: (s: CourseTestSetup) => void }) {
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [over, setOver] = useState(false)
-  const addFiles = async (list: FileList | File[]) => {
-    const files = [...list]
-    const ok = files.filter((f) => EXAMPLE_EXT.some((x) => f.name.toLowerCase().endsWith(x)))
-    if (ok.length < files.length) toast('Only Markdown (.md) or text files can be used for examples.', 'bad')
-    if (!ok.length) return
-    const read = await Promise.all(ok.map(async (f) => ({ name: f.name, text: await f.text() })))
-    const kept = setup.exampleFiles.filter((f) => !read.some((r) => r.name === f.name))
-    onChange({ ...setup, exampleFiles: [...kept, ...read.filter((r) => r.text.trim())].slice(0, 30) })
-  }
-  return (
-    <div
-      className={cx('flex flex-col gap-3 rounded-xl border-2 border-dashed p-3 transition-colors', over ? 'border-accent bg-accent-soft/30' : 'border-transparent')}
-      onDragOver={(e) => {
-        if (![...e.dataTransfer.items].some((i) => i.kind === 'file')) return
-        e.preventDefault()
-        setOver(true)
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        if (!e.dataTransfer.files.length) return
-        e.preventDefault()
-        setOver(false)
-        void addFiles(e.dataTransfer.files)
-      }}
-    >
-      <Textarea
-        rows={8}
-        value={setup.examples}
-        onChange={(e) => onChange({ ...setup, examples: e.target.value })}
-        placeholder={'Paste example questions here, e.g.\n\n1. Which of the following best describes the work function?\n   A. … B. … C. … D. …\n\n2. Explain why increasing the intensity of light below the threshold frequency does not release electrons. [4 marks]'}
-        className="font-mono text-[0.88rem]"
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
-          <Upload className="size-4" /> Upload .md files
-        </Button>
-        {!IS_MOBILE && <span className="text-[0.82rem] text-muted">or drop them here</span>}
-        <input
-          ref={fileRef}
-          type="file"
-          multiple
-          accept={EXAMPLE_EXT.join(',')}
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files) void addFiles(e.target.files)
-            e.target.value = ''
-          }}
-        />
-      </div>
-      {setup.exampleFiles.length > 0 && (
-        <ul className="flex flex-wrap gap-2">
-          {setup.exampleFiles.map((f) => (
-            <li key={f.name} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface py-1 pr-1 pl-2.5 text-[0.86rem]">
-              <FileText className="size-3.5 text-muted" />
-              <span className="max-w-[16rem] truncate font-medium">{f.name}</span>
-              <span className="text-[0.78rem] text-muted">{f.text.length.toLocaleString()} chars</span>
-              <button
-                className="rounded p-0.5 text-muted hover:bg-surface-2 hover:text-bad"
-                onClick={() => onChange({ ...setup, exampleFiles: setup.exampleFiles.filter((x) => x.name !== f.name) })}
-                aria-label={`Remove ${f.name}`}
-              >
-                <X className="size-3.5" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   )
 }

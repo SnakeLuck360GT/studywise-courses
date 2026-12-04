@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap } from 'lucide-react'
+import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, Timer } from 'lucide-react'
 import { looksLikeCoding, mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { declinedMarketWeek, marketMatches, offerMarketWeek, publishAllToMarket, setCourseVisibility } from '../lib/market'
@@ -11,7 +11,7 @@ import { api, errorText } from '../lib/api'
 import { askText, confirmDialog } from '../lib/dialogs'
 import { Shell, PageTitle } from '../components/Shell'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
-import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle } from '../components/ui'
+import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle, cx } from '../components/ui'
 import { FileDrop } from './Courses'
 import { runningJob } from './Week'
 import { DeckSettings } from './Deck'
@@ -132,6 +132,11 @@ export function CoursePage({ id }: { id: string }) {
                         End-of-course test…
                       </MenuItem>
                     )}
+                    {topics.length > 0 && (
+                      <MenuItem icon={<Timer className="size-4" />} onClick={() => (close(), go({ name: 'cram', courseId: c.id }))}>
+                        Cram mode…
+                      </MenuItem>
+                    )}
                     <MenuItem icon={<CalendarDays className="size-4" />} onClick={() => (close(), setExamOpen(true))}>
                       {c.exam_date ? 'Change exam date…' : 'Set exam date…'}
                     </MenuItem>
@@ -237,6 +242,7 @@ export function CoursePage({ id }: { id: string }) {
       </button>
 
       {topics.length > 0 && <CourseTestCard c={c} />}
+      {topics.length > 0 && <CramCard c={c} />}
 
       {aiDeck && <DeckSettings deck={aiDeck} courseId={c.id} onClose={() => setAiDeck(null)} onSaved={() => setAiDeck(null)} />}
       {trimAll && (
@@ -346,6 +352,50 @@ function CourseTestCard({ c }: { c: CourseFull }) {
       )}
     </section>
   )
+}
+
+/** Cram mode: timed past papers in your examples' style. Shows how it's going, and where today's paper stands. */
+function CramCard({ c }: { c: CourseFull }) {
+  const go = useStore((s) => s.go)
+  const jobs = useStore((s) => s.jobs)
+  const open = () => go({ name: 'cram', courseId: c.id })
+  const writing = runningJob(jobs, 'course_cram', 'courseId', c.id)
+  const done = (c.cram?.papers ?? []).filter((p) => p.result)
+  const last = done.at(-1)?.result
+  const waiting = (c.cram?.papers ?? []).some((p) => !p.result)
+  const plan = c.cram?.setup.mode === 'plan' ? c.cram.plan : null
+  const t = isoToday()
+  const planLeft = plan ? plan.days.filter((d) => d.date >= t).length : 0
+  return (
+    <section className="mt-8">
+      <h2 className="mb-3 text-[1.1rem] font-semibold tracking-tight">Cram mode</h2>
+      <div className={cx('flex flex-wrap items-center gap-3 rounded-xl px-5 py-4', writing || done.length || waiting ? 'border border-line bg-surface' : 'border border-dashed border-line')}>
+        <Timer className={cx('size-5', writing ? 'text-accent' : 'text-muted')} />
+        <div className="min-w-0 flex-1 text-[0.9rem]">
+          {writing ? (
+            <span className="font-semibold">Writing your paper…</span>
+          ) : done.length ? (
+            <>
+              <div className="font-semibold">
+                {done.length} paper{done.length === 1 ? '' : 's'} done · last {Math.round((last!.score / Math.max(1, last!.total)) * 100)}%
+              </div>
+              <div className="text-muted">{plan && planLeft ? `${planLeft} day${planLeft === 1 ? '' : 's'} left in your plan.` : waiting ? 'A paper is ready for you.' : 'Each new paper leans on what you got wrong.'}</div>
+            </>
+          ) : (
+            <span className="text-muted">The past-paper method: say how much time you have, get a timed paper in the style of your past papers (add screenshots), mark it, go over the mistakes.</span>
+          )}
+        </div>
+        <Button size="sm" variant={waiting && !writing ? 'primary' : 'soft'} onClick={open}>
+          {writing ? 'Open' : waiting ? 'Start the paper' : done.length ? 'Cram again' : 'Start cramming…'}
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+const isoToday = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 /** The course's note to the AI and what kind of course it is, shown on the course page so you know what every prompt is told. */

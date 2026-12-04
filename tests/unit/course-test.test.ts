@@ -57,7 +57,10 @@ describe('end-of-course test (mock AI)', () => {
     const s = setup({ kinds: ['mcq', 'essay'], mcqCount: 5, essayCount: 2, examples: 'Explain why X happens. [4 marks]' })
     expect((await svc.planCourseTest(course.id, s, ctx())).questions).toBe(7)
     const draft = svc.getCourse(course.id).test_draft!
-    expect(draft.setup.examples).toBe(s.examples)
+    // The examples move to the course (kept for its test and cram papers), out of the setup.
+    expect(draft.setup.examples).toBe('')
+    const { listExamples } = await import('../../src/main/services/examples')
+    expect(listExamples(course.id).map((e) => e.data)).toEqual([s.examples])
     expect(draft.plan!.questions.filter((q) => q.kind === 'mcq')).toHaveLength(5)
     expect(draft.plan!.questions.filter((q) => q.kind === 'essay')).toHaveLength(2)
     // It saw the examples, and topics come back as the course's titles.

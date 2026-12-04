@@ -19,6 +19,9 @@ import * as learn from './services/learn'
 import * as updates from './updater'
 import * as explain from './services/explain'
 import * as course from './services/course'
+import * as cram from './services/cram'
+import * as examples from './services/examples'
+import { CRAM_DAYS_MAX, CRAM_MINUTES, MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT } from '@shared/cram'
 import * as noteOrder from './services/noteOrder'
 import * as weekShare from './services/weekShare'
 import * as market from './services/market'
@@ -99,6 +102,25 @@ const courseTestPlan = z.object({
   planned_at: z.string()
 })
 const courseTestDraft = z.object({ setup: courseTestSetup, plan: courseTestPlan.nullable() })
+/** An example question source to keep with a course: text, or a screenshot as a data URL. */
+const exampleItem = z.object({ kind: z.enum(['text', 'image']), name: z.string().max(300), data: z.string().max(MAX_EXAMPLE_IMAGE_CHARS) })
+const cramSetup = z.object({
+  weekIds: z.array(id).max(200),
+  mode: z.enum(['now', 'plan']),
+  minutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max),
+  days: z.number().int().min(1).max(CRAM_DAYS_MAX),
+  dailyMinutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max),
+  kinds: z.array(z.enum(COURSE_TEST_KINDS)).min(1).max(2),
+  difficulty: z.enum(COURSE_TEST_LEVELS),
+  instructions: z.string().max(4000)
+})
+const cramResult = z.object({
+  score: z.number().min(0),
+  total: z.number().min(0),
+  at: z.string(),
+  seconds: z.number().min(0),
+  answers: z.array(z.object({ got: z.number().min(0), of: z.number().min(0), answer: z.string().max(20_000), feedback: z.string().max(4000) })).max(COURSE_TEST_MAX.mcq + COURSE_TEST_MAX.essay)
+})
 /** Marketplace courses to download, each into one of your courses (null: a new one). */
 const addCourses = z.object({
   targets: z.array(z.object({ marketCourseId: id, courseId: z.string().nullable() })).min(1).max(500),
@@ -550,6 +572,22 @@ export const handlers = {
     }),
     courseTestScore: h(z.object({ courseId: id, score: z.number().min(0), total: z.number().int().min(1) }), (i) => course.saveCourseTestScore(i.courseId, i.score, i.total)),
     deleteCourseTest: h(z.object({ courseId: id }), (i) => course.deleteCourseTest(i.courseId)),
+    /** Example questions kept with the course (text, files and screenshots), for its test and cram papers. */
+    examples: h(z.object({ courseId: id }), (i) => examples.listExamples(i.courseId)),
+    addExamples: h(z.object({ courseId: id, items: z.array(exampleItem).min(1).max(MAX_EXAMPLE_IMAGES + 30) }), (i) => examples.addExamples(i.courseId, i.items)),
+    removeExample: h(z.object({ id }), (i) => examples.removeExample(i.id)),
+    setTypedExamples: h(z.object({ courseId: id, text: z.string().max(MAX_EXAMPLE_TEXT) }), (i) => examples.setTypedExamples(i.courseId, i.text)),
+    /** Cram mode: timed past papers, one sitting or a paper a day until the exam. */
+    cram: h(z.object({ courseId: id }), (i) => cram.getCram(i.courseId)),
+    saveCramSetup: h(z.object({ courseId: id, setup: cramSetup }), (i) => cram.saveCramSetup(i.courseId, i.setup)),
+    makeCramPlan: h(z.object({ courseId: id, setup: cramSetup }), (i) => cram.makeCramPlan(i.courseId, i.setup)),
+    clearCramPlan: h(z.object({ courseId: id }), (i) => cram.clearCramPlan(i.courseId)),
+    writeCramPaper: h(z.object({ courseId: id, minutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() }), (i) => {
+      const c = course.getCourse(i.courseId)
+      return startJob('course_cram', `Cram paper: ${c.name}`, (ctx) => cram.writeCramPaper(i.courseId, { minutes: i.minutes, day: i.day }, ctx))
+    }),
+    cramResult: h(z.object({ courseId: id, paperId: id, result: cramResult }), (i) => cram.saveCramResult(i.courseId, i.paperId, i.result)),
+    deleteCramPaper: h(z.object({ courseId: id, paperId: id }), (i) => cram.deleteCramPaper(i.courseId, i.paperId)),
     /** Write (or write again) a week's coding walkthrough: explain, show, then you try. */
     writeWalkthrough: h(z.object({ weekId: id, topicId: id.optional(), instructions: z.string().max(4000).default('') }), (i) => {
       const c = course.getCourse(course.getCourseIdForWeek(i.weekId))

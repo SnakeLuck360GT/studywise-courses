@@ -1,0 +1,946 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, Clock, Flame, GraduationCap, ListChecks, RotateCcw, Sparkles, Timer, Trash2, X, XCircle } from 'lucide-react'
+import {
+  COURSE_TEST_KINDS,
+  COURSE_TEST_KIND_INFO,
+  COURSE_TEST_LEVELS,
+  COURSE_TEST_LEVEL_INFO,
+  courseTestMarks,
+  sortWeeks,
+  type CourseFull,
+  type CourseTestKind,
+  type CourseTestQuestion
+} from '@shared/course'
+import {
+  CRAM_DAYS_MAX,
+  CRAM_MINUTES,
+  cleanCramSetup,
+  clampMinutes,
+  daysUntil,
+  paperShape,
+  shapeText,
+  today,
+  topicScores,
+  type Cram,
+  type CramAnswer,
+  type CramPaper,
+  type CramSetup
+} from '@shared/cram'
+import type { Mark } from '@shared/questions'
+import { useStore, toast } from '../lib/store'
+import { api, errorText } from '../lib/api'
+import { confirmDialog } from '../lib/dialogs'
+import { IS_MOBILE } from '../lib/platform'
+import { Markdown } from '../components/Markdown'
+import { Shell, PageTitle } from '../components/Shell'
+import { JobLive } from '../components/JobLive'
+import { ExampleBank } from '../components/ExampleBank'
+import { Button, Dots, Field, Input, Kbd, Pill, Segmented, Select, Textarea, cx } from '../components/ui'
+import { runningJob } from './Week'
+
+const QUICK_MINUTES = [20, 30, 45, 60, 90, 120]
+
+const pct = (got: number, of: number) => Math.round((got / Math.max(1, of)) * 100)
+const fmtDay = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+}
+const fmtClock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`
+const fmtTook = (s: number) => (s < 60 ? `${s}s` : `${Math.round(s / 60)} min`)
+
+type View = { name: 'home' } | { name: 'take'; paperId: string } | { name: 'review'; paperId: string }
+
+/**
+ * Cram mode: the past-paper method. Say how long you have (this sitting, or
+ * minutes a day until the exam); Claude writes a paper that fits, in your
+ * examples' style; you do it against the clock from memory, hand it in, and go
+ * over every mistake. Each new paper leans on what you got wrong.
+ */
+export function CramPage({ courseId }: { courseId: string }) {
+  const go = useStore((s) => s.go)
+  const version = useStore((s) => s.version)
+  const jobs = useStore((s) => s.jobs)
+  const [c, setC] = useState<CourseFull | null>(null)
+  const [cram, setCram] = useState<Cram | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [view, setView] = useState<View>({ name: 'home' })
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const writing = runningJob(jobs, 'course_cram', 'courseId', courseId)
+
+  useEffect(() => {
+    Promise.all([api.courses.get({ id: courseId }), api.courses.cram({ courseId })])
+      .then(([course, cr]) => {
+        setC(course)
+        setCram((cur) => {
+          // First load: days default to the days left until the exam, when it's set.
+          if (!cur && !course.cram) {
+            const left = daysUntil(course.exam_date)
+            return { ...cr, setup: { ...cr.setup, days: left ? Math.min(CRAM_DAYS_MAX, left) : cr.setup.days } }
+          }
+          // Keep the setup you're changing; papers and the plan come from the saved copy.
+          return cur && saveTimer.current ? { ...cr, setup: cur.setup } : cr
+        })
+      })
+      .catch((e) => setError(errorText(e)))
+  }, [courseId, version])
+  useEffect(() => () => void (saveTimer.current && clearTimeout(saveTimer.current)), [])
+
+  const leave = () => go({ name: 'course', id: courseId })
+  if (error)
+    return (
+      <Shell>
+        <p className="text-muted">{error}</p>
+      </Shell>
+    )
+  if (!c || !cram) return null
+
+  const setSetup = (patch: Partial<CramSetup>) => {
+    const setup = cleanCramSetup({ ...cram.setup, ...patch })
+    setCram({ ...cram, setup })
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null
+      void api.courses.saveCramSetup({ courseId, setup }).catch(() => {})
+    }, 600)
+  }
+  const flush = async () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    setCram(await api.courses.saveCramSetup({ courseId, setup: cram.setup }))
+  }
+  const write = async (minutes: number, day: string | null) => {
+    try {
+      await flush()
+      await api.courses.writeCramPaper({ courseId, minutes, day })
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
+  }
+
+  const paper = view.name !== 'home' ? cram.papers.find((p) => p.id === view.paperId) : undefined
+  if (view.name === 'take' && paper)
+    return (
+      <PaperRunner
+        key={paper.id}
+        c={c}
+        paper={paper}
+        onLeave={() => setView({ name: 'home' })}
+        onDone={(next) => {
+          setCram(next)
+          useStore.getState().bump()
+          setView({ name: 'review', paperId: paper.id })
+        }}
+      />
+    )
+  if (view.name === 'review' && paper?.result)
+    return (
+      <Shell>
+        <PageTitle
+          eyebrow={
+            <button className="hover:text-ink" onClick={() => setView({ name: 'home' })}>
+              {c.name} · cram
+            </button>
+          }
+          title="Go over it"
+        >
+          The past-paper method: for each mistake, read the right answer, then cover it and say or write it yourself from memory. That’s where the marks come from next time.
+        </PageTitle>
+        <PaperReview paper={paper} onBack={() => setView({ name: 'home' })} />
+      </Shell>
+    )
+
+  return (
+    <Shell>
+      <PageTitle
+        eyebrow={
+          <button className="hover:text-ink" onClick={leave}>
+            {c.name}
+          </button>
+        }
+        title="Cram mode"
+      >
+        The past-paper method: do a whole paper against the clock, from memory, then mark it and go over every mistake. Say how much time you have; each new paper leans on what you got wrong.
+      </PageTitle>
+      <CramHome
+        c={c}
+        cram={cram}
+        writing={writing ? <WritingCard job={writing} /> : null}
+        busy={!!writing}
+        onSetup={setSetup}
+        onWrite={(m, d) => void write(m, d)}
+        onTake={(id) => setView({ name: 'take', paperId: id })}
+        onReview={(id) => setView({ name: 'review', paperId: id })}
+        onPlan={async () => {
+          if (saveTimer.current) clearTimeout(saveTimer.current)
+          saveTimer.current = null
+          setCram(await api.courses.makeCramPlan({ courseId, setup: cram.setup }))
+        }}
+        onClearPlan={async () => setCram(await api.courses.clearCramPlan({ courseId }))}
+        onDelete={async (id) => {
+          if (!(await confirmDialog('Delete this paper?', 'Its questions and your marks go.', { confirmText: 'Delete', danger: true }))) return
+          setCram(await api.courses.deleteCramPaper({ courseId, paperId: id }))
+        }}
+      />
+    </Shell>
+  )
+}
+
+function WritingCard({ job }: { job: Parameters<typeof JobLive>[0]['job'] }) {
+  return (
+    <div className="rounded-xl border border-accent/30 bg-accent-soft/40 p-5">
+      <div className="flex items-center gap-2 font-semibold">
+        <Flame className="size-4 text-accent" /> Writing your paper <Dots />
+      </div>
+      <p className="mt-1 text-[0.9rem] text-muted">Claude is reading your examples and the course notes, and writing a paper that fits your time. You can leave this page; it keeps going.</p>
+      <div className="mt-4">
+        <JobLive job={job} />
+      </div>
+      <Button className="mt-4" size="sm" variant="ghost" onClick={() => void api.jobs.cancel({ id: job.id })}>
+        Cancel
+      </Button>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Home: set up, the plan, papers done, weak topics
+
+function CramHome({
+  c,
+  cram,
+  writing,
+  busy,
+  onSetup,
+  onWrite,
+  onTake,
+  onReview,
+  onPlan,
+  onClearPlan,
+  onDelete
+}: {
+  c: CourseFull
+  cram: Cram
+  writing: ReactNode
+  busy: boolean
+  onSetup: (p: Partial<CramSetup>) => void
+  onWrite: (minutes: number, day: string | null) => void
+  onTake: (paperId: string) => void
+  onReview: (paperId: string) => void
+  onPlan: () => void
+  onClearPlan: () => void
+  onDelete: (paperId: string) => void
+}) {
+  const s = cram.setup
+  const weeks = sortWeeks(c.weeks).filter((w) => w.topics.length)
+  const all = !s.weekIds.length
+  const weeksOk = weeks.length > 0 && (all || s.weekIds.some((id) => weeks.some((w) => w.id === id)))
+  const [examples, setExamples] = useState(0)
+  const toggleWeek = (id: string) => {
+    const on = all ? weeks.map((w) => w.id) : s.weekIds
+    const next = on.includes(id) ? on.filter((x) => x !== id) : [...on, id]
+    onSetup({ weekIds: next.length === weeks.length ? [] : next })
+  }
+  const toggleKind = (k: CourseTestKind) => {
+    const next = s.kinds.includes(k) ? s.kinds.filter((x) => x !== k) : COURSE_TEST_KINDS.filter((x) => x === k || s.kinds.includes(x))
+    if (next.length) onSetup({ kinds: next })
+  }
+  const ready = cram.papers.filter((p) => !p.result && (!p.day || p.day >= today())).at(-1)
+  const done = cram.papers.filter((p) => p.result)
+  const weak = useMemo(() => topicScores(done), [done])
+  const left = daysUntil(c.exam_date)
+
+  return (
+    <div className="flex flex-col gap-7 pb-10">
+      {writing}
+      {!writing && ready && (
+        <div className="pop-in flex flex-wrap items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft/40 px-5 py-4">
+          <Timer className="size-5 text-accent" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold">Your paper is ready{ready.day && ready.day !== today() ? ` (for ${fmtDay(ready.day)})` : ''}</div>
+            <div className="text-[0.88rem] text-muted">
+              {ready.questions.length} questions · {ready.questions.reduce((n, q) => n + courseTestMarks(q), 0)} marks · {ready.answerMinutes} minutes on the clock
+            </div>
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => onDelete(ready.id)}>
+            Throw it away
+          </Button>
+          <Button variant="primary" onClick={() => onTake(ready.id)}>
+            Start the paper <ArrowRight className="size-4" />
+          </Button>
+        </div>
+      )}
+
+      <section>
+        <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">How much time have you got?</h2>
+        <Segmented
+          value={s.mode}
+          onChange={(mode) => onSetup({ mode })}
+          options={[
+            { value: 'now', label: 'This sitting' },
+            { value: 'plan', label: 'Until the exam' }
+          ]}
+        />
+        {s.mode === 'now' ? (
+          <div className="mt-4 flex flex-col gap-3">
+            <MinutesPicker value={s.minutes} onChange={(minutes) => onSetup({ minutes })} />
+            <ShapeLine minutes={s.minutes} kinds={s.kinds} />
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-3 text-[0.92rem]">
+              <label className="flex items-center gap-2">
+                Days
+                <Input
+                  type="number"
+                  min={1}
+                  max={CRAM_DAYS_MAX}
+                  value={s.days}
+                  onChange={(e) => onSetup({ days: Number(e.target.value) })}
+                  className="h-8 w-20"
+                  aria-label="Days until the exam"
+                />
+              </label>
+              <span className="text-muted">
+                {left != null && left > 0
+                  ? `Your exam is in ${left} day${left === 1 ? '' : 's'} (${fmtDay(c.exam_date!)}).`
+                  : 'Set an exam date on the course page and this fills itself in.'}
+              </span>
+              {left != null && left > 0 && left !== s.days && left <= CRAM_DAYS_MAX && (
+                <Button size="sm" variant="ghost" onClick={() => onSetup({ days: left })}>
+                  Use {left}
+                </Button>
+              )}
+            </div>
+            <div className="text-[0.92rem]">Minutes a day</div>
+            <MinutesPicker value={s.dailyMinutes} onChange={(dailyMinutes) => onSetup({ dailyMinutes })} />
+            <ShapeLine minutes={s.dailyMinutes} kinds={s.kinds} each />
+          </div>
+        )}
+      </section>
+
+      {s.mode === 'plan' && cram.plan && (
+        <PlanDays cram={cram} busy={busy} onWrite={onWrite} onTake={onTake} onReview={onReview} onRemake={onPlan} onClear={onClearPlan} />
+      )}
+
+      <section>
+        <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">Kinds of question</h2>
+        <div className="flex flex-wrap gap-2">
+          {COURSE_TEST_KINDS.map((k) => {
+            const on = s.kinds.includes(k)
+            return (
+              <button
+                key={k}
+                onClick={() => toggleKind(k)}
+                aria-pressed={on}
+                title={COURSE_TEST_KIND_INFO[k].about}
+                className={cx('rounded-full border px-3 py-1 text-[0.88rem] font-medium transition-colors', on ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface text-muted hover:text-ink')}
+              >
+                {COURSE_TEST_KIND_INFO[k].label}
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">Weeks it covers</h2>
+        {weeks.length ? (
+          <div className="flex flex-wrap gap-2">
+            {weeks.map((w) => {
+              const on = all || s.weekIds.includes(w.id)
+              return (
+                <button
+                  key={w.id}
+                  onClick={() => toggleWeek(w.id)}
+                  aria-pressed={on}
+                  className={cx('rounded-full border px-3 py-1 text-[0.88rem] font-medium transition-colors', on ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface text-muted hover:text-ink')}
+                >
+                  {w.label}
+                  <span className="ml-1.5 text-[0.78rem] opacity-70">{w.topics.length}</span>
+                </button>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="text-[0.9rem] text-muted">Plan some weeks first: papers are made from their topics.</p>
+        )}
+        {!weeksOk && weeks.length > 0 && <p className="mt-2 text-[0.85rem] text-bad">Pick at least one week.</p>}
+      </section>
+
+      <section>
+        <h2 className="mb-1 text-[1.05rem] font-semibold tracking-tight">Past paper questions to copy</h2>
+        <p className="mb-3 text-[0.88rem] text-muted">
+          Screenshots of real past papers work best. Papers copy their style (command words, layout, how marks are shown) but every question comes from your course. Shared with the end-of-course test.
+        </p>
+        <ExampleBank courseId={c.id} onCount={setExamples} />
+      </section>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="How hard">
+          <Select value={s.difficulty} onChange={(e) => onSetup({ difficulty: e.target.value as CramSetup['difficulty'] })}>
+            {COURSE_TEST_LEVELS.map((l) => (
+              <option key={l} value={l}>
+                {COURSE_TEST_LEVEL_INFO[l].label}
+                {l === 'examples' && !examples ? ' (medium until you add some)' : ''}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Anything else? (optional)">
+          <Textarea rows={1} value={s.instructions} onChange={(e) => onSetup({ instructions: e.target.value })} placeholder="e.g. More calculation questions. Essays should link two topics." />
+        </Field>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
+        {s.mode === 'now' ? (
+          <>
+            <Button variant="primary" size="lg" disabled={!weeksOk || busy} onClick={() => onWrite(s.minutes, null)}>
+              <Sparkles className="size-4" /> Write a {clampMinutes(s.minutes)}-minute paper
+            </Button>
+            <span className="text-[0.86rem] text-muted">One AI call with the course’s notes{examples ? ' and your examples' : ''}. Then the clock starts when you’re ready.</span>
+          </>
+        ) : (
+          <>
+            <Button variant={cram.plan ? 'outline' : 'primary'} size="lg" disabled={!weeksOk} onClick={onPlan}>
+              <CalendarDays className="size-4" /> {cram.plan ? 'Make the plan again' : 'Make my plan'}
+            </Button>
+            <span className="text-[0.86rem] text-muted">
+              A {clampMinutes(s.dailyMinutes)}-minute paper a day for {s.days} day{s.days === 1 ? '' : 's'}. Each day’s paper is written when you start it, so it can target what you got wrong the day before.
+            </span>
+          </>
+        )}
+      </div>
+
+      {weak.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">Your topics, weakest first</h2>
+          <ul className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface p-4">
+            {weak.slice(0, 12).map((t) => {
+              const p = pct(t.got, t.of)
+              return (
+                <li key={t.topic} className="flex items-center gap-3 text-[0.92rem]">
+                  <span className="min-w-0 flex-1 truncate">{t.topic}</span>
+                  <span className="h-1.5 w-24 overflow-hidden rounded-full bg-surface-2">
+                    <span className={cx('block h-full rounded-full', p >= 70 ? 'bg-good' : p >= 40 ? 'bg-warn' : 'bg-bad')} style={{ width: `${p}%` }} />
+                  </span>
+                  <span className="w-20 text-right tabular text-muted">
+                    {t.got}/{t.of}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          <p className="mt-2 text-[0.82rem] text-muted">The next paper asks most about the ones at the top.</p>
+        </section>
+      )}
+
+      {done.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">Papers you’ve done</h2>
+          <ul className="flex flex-col gap-2">
+            {[...done].reverse().map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+                <span className={cx('w-14 text-[1.1rem] font-semibold tabular', pct(p.result!.score, p.result!.total) >= 70 ? 'text-good' : pct(p.result!.score, p.result!.total) >= 40 ? 'text-warn' : 'text-bad')}>
+                  {pct(p.result!.score, p.result!.total)}%
+                </span>
+                <span className="min-w-0 flex-1 text-[0.9rem]">
+                  <span className="font-medium">{new Date(p.result!.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+                  <span className="text-muted">
+                    {' '}
+                    · {p.result!.score}/{p.result!.total} marks · {p.minutes} min sitting · took {fmtTook(p.result!.seconds)}
+                  </span>
+                </span>
+                <Button size="sm" variant="soft" onClick={() => onReview(p.id)}>
+                  <ListChecks className="size-4" /> Go over it
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onDelete(p.id)} aria-label="Delete this paper">
+                  <Trash2 className="size-4" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function MinutesPicker({ value, onChange }: { value: number; onChange: (m: number) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {QUICK_MINUTES.map((m) => (
+        <button
+          key={m}
+          onClick={() => onChange(m)}
+          aria-pressed={value === m}
+          className={cx('rounded-full border px-3 py-1 text-[0.88rem] font-medium tabular transition-colors', value === m ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface text-muted hover:text-ink')}
+        >
+          {m < 60 ? `${m} min` : `${m / 60} h`}
+        </button>
+      ))}
+      <label className="flex items-center gap-2 text-[0.88rem] text-muted">
+        or
+        <Input
+          type="number"
+          min={CRAM_MINUTES.min}
+          max={CRAM_MINUTES.max}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="h-8 w-20"
+          aria-label="Minutes"
+        />
+        min
+      </label>
+    </div>
+  )
+}
+
+function ShapeLine({ minutes, kinds, each }: { minutes: number; kinds: CourseTestKind[]; each?: boolean }) {
+  const s = paperShape(minutes, kinds)
+  return (
+    <p className="flex items-start gap-2 text-[0.88rem] text-muted">
+      <Clock className="mt-0.5 size-4 shrink-0" />
+      <span>
+        {each ? 'Each day: ' : ''}
+        <span className="font-medium text-ink">{shapeText(s)}</span>, {s.answerMinutes} minutes on the clock (about a mark a minute), then {s.reviewMinutes} minutes to mark it and go over your mistakes.
+      </span>
+    </p>
+  )
+}
+
+function PlanDays({
+  cram,
+  busy,
+  onWrite,
+  onTake,
+  onReview,
+  onRemake,
+  onClear
+}: {
+  cram: Cram
+  busy: boolean
+  onWrite: (minutes: number, day: string | null) => void
+  onTake: (paperId: string) => void
+  onReview: (paperId: string) => void
+  onRemake: () => void
+  onClear: () => void
+}) {
+  const t = today()
+  const days = cram.plan!.days
+  const byDay = (d: string) => {
+    const ps = cram.papers.filter((p) => p.day === d)
+    return { done: ps.filter((p) => p.result).at(-1), open: ps.filter((p) => !p.result).at(-1) }
+  }
+  const doneCount = days.filter((d) => byDay(d.date).done).length
+  const over = days.length && days[days.length - 1].date < t
+  return (
+    <section>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h2 className="flex-1 text-[1.05rem] font-semibold tracking-tight">
+          Your plan <span className="text-[0.88rem] font-normal text-muted">· {doneCount} of {days.length} done</span>
+        </h2>
+        <Button size="sm" variant="ghost" onClick={onRemake}>
+          <RotateCcw className="size-4" /> Start it again from today
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onClear}>
+          <X className="size-4" /> Clear
+        </Button>
+      </div>
+      {over ? <p className="mb-2 text-[0.88rem] text-muted">This plan has finished. Make a new one, or do a one-off paper.</p> : null}
+      <ol className="flex flex-col gap-1.5">
+        {days.map((d, i) => {
+          const { done, open } = byDay(d.date)
+          const isToday = d.date === t
+          const past = d.date < t
+          return (
+            <li
+              key={d.date}
+              className={cx('flex flex-wrap items-center gap-3 rounded-xl border px-4 py-2.5', isToday ? 'border-accent bg-accent-soft/30' : 'border-line bg-surface', past && !done && 'opacity-60')}
+            >
+              <span className="w-14 text-[0.8rem] font-semibold text-muted">Day {i + 1}</span>
+              <span className="min-w-0 flex-1 text-[0.92rem]">
+                <span className="font-medium">{isToday ? 'Today' : fmtDay(d.date)}</span>
+                <span className="text-muted"> · {d.minutes} min</span>
+              </span>
+              {done ? (
+                <>
+                  <Pill tone={pct(done.result!.score, done.result!.total) >= 70 ? 'good' : pct(done.result!.score, done.result!.total) >= 40 ? 'warn' : 'bad'}>
+                    {pct(done.result!.score, done.result!.total)}%
+                  </Pill>
+                  <Button size="sm" variant="ghost" onClick={() => onReview(done.id)}>
+                    Go over it
+                  </Button>
+                </>
+              ) : open && (isToday || !past) ? (
+                <Button size="sm" variant="primary" onClick={() => onTake(open.id)}>
+                  Start <ArrowRight className="size-4" />
+                </Button>
+              ) : isToday ? (
+                <Button size="sm" variant="primary" disabled={busy} onClick={() => onWrite(d.minutes, d.date)}>
+                  <Sparkles className="size-4" /> Write today’s paper
+                </Button>
+              ) : past ? (
+                <span className="text-[0.82rem] text-muted">Missed</span>
+              ) : (
+                <span className="text-[0.82rem] text-muted">To come</span>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Taking a paper: exam conditions, nothing marked until you hand it in
+
+type Given = number | string
+
+function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: CramPaper; onLeave: () => void; onDone: (cram: Cram) => void }) {
+  useEffect(() => {
+    useStore.setState({ testing: true })
+    return () => useStore.setState({ testing: false })
+  }, [])
+  const qs = paper.questions
+  const [started, setStarted] = useState<number | null>(null)
+  const [at, setAt] = useState(0)
+  const [given, setGiven] = useState<Record<number, Given>>({})
+  const [now, setNow] = useState(Date.now())
+  const [marking, setMarking] = useState<{ done: number; of: number } | null>(null)
+  const limit = paper.answerMinutes * 60
+  const elapsed = started ? Math.floor((now - started) / 1000) : 0
+  const remaining = limit - elapsed
+  const outOf = qs.reduce((n, q) => n + courseTestMarks(q), 0)
+  const answered = qs.filter((_, i) => given[i] !== undefined && given[i] !== '').length
+  const handedIn = useRef(false)
+
+  useEffect(() => {
+    if (!started || marking) return
+    const t = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(t)
+  }, [started, marking])
+
+  const handIn = async (timeUp = false) => {
+    if (handedIn.current) return
+    if (!timeUp && answered < qs.length && !(await confirmDialog('Hand it in?', `You’ve answered ${answered} of ${qs.length}. Ones you’ve left get no marks.`, { confirmText: 'Hand it in' }))) return
+    handedIn.current = true
+    if (timeUp) toast('Time’s up. Handing it in.', 'info')
+    const seconds = Math.min(limit, Math.floor((Date.now() - (started ?? Date.now())) / 1000))
+    const essays = qs.map((q, i) => ({ q, i })).filter((x) => x.q.type === 'explain' && typeof given[x.i] === 'string' && (given[x.i] as string).trim())
+    setMarking({ done: 0, of: essays.length })
+    const marks: Record<number, Mark | null> = {}
+    // Essays are marked two at a time.
+    let next = 0
+    const worker = async () => {
+      while (next < essays.length) {
+        const { q, i } = essays[next++]
+        try {
+          marks[i] = (await api.courses.mark({ courseId: c.id, question: q, answer: given[i] as string })).mark
+        } catch (e) {
+          marks[i] = null
+          toast(errorText(e), 'bad')
+        }
+        setMarking((m) => (m ? { ...m, done: m.done + 1 } : m))
+      }
+    }
+    await Promise.all([worker(), worker()])
+    const answers: CramAnswer[] = qs.map((q, i) => {
+      const of = courseTestMarks(q)
+      const g = given[i]
+      if (q.type === 'mcq') {
+        const pick = typeof g === 'number' ? g : -1
+        return { got: pick === q.answer ? 1 : 0, of, answer: pick >= 0 ? q.options[pick] : '', feedback: '' }
+      }
+      const m = marks[i]
+      const text = typeof g === 'string' ? g : ''
+      const got = m ? (m.detail?.marks?.got ?? Math.round((m.score / 10) * of)) : 0
+      const missing = m?.detail?.points_missing?.length ? `Missed: ${m.detail.points_missing.join('; ')}` : ''
+      return { got, of, answer: text, feedback: [m?.detail?.short_feedback ?? '', missing].filter(Boolean).join('\n\n') || (text.trim() && !m ? 'Couldn’t be marked.' : '') }
+    })
+    try {
+      const next = await api.courses.cramResult({
+        courseId: c.id,
+        paperId: paper.id,
+        result: { score: answers.reduce((n, a) => n + a.got, 0), total: answers.reduce((n, a) => n + a.of, 0), at: new Date().toISOString(), seconds, answers }
+      })
+      onDone(next)
+    } catch (e) {
+      handedIn.current = false
+      setMarking(null)
+      toast(errorText(e), 'bad')
+    }
+  }
+  useEffect(() => {
+    if (started && remaining <= 0 && !marking) void handIn(true)
+  })
+
+  const exit = async () => {
+    if (started && !marking && !(await confirmDialog('Leave the paper?', 'Your answers so far go. The paper stays, so you can start it again.', { confirmText: 'Leave' }))) return
+    onLeave()
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || document.querySelector('[data-modal]')) return
+      if (e.key === 'Escape') void exit()
+      else if (!started && e.key === 'Enter') setStarted(Date.now())
+      else if (started && e.key === 'ArrowRight') setAt((i) => Math.min(qs.length - 1, i + 1))
+      else if (started && e.key === 'ArrowLeft') setAt((i) => Math.max(0, i - 1))
+      else if (started && qs[at]?.type === 'mcq' && /^[1-9]$/.test(e.key)) {
+        const n = Number(e.key) - 1
+        const q = qs[at] as Extract<CourseTestQuestion, { type: 'mcq' }>
+        if (n < q.options.length) setGiven((g) => ({ ...g, [at]: n }))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const q = qs[at]
+  const low = remaining <= 5 * 60
+  return (
+    <div className={cx('flex min-h-full flex-col px-[clamp(16px,3vw,40px)] pb-10', IS_MOBILE ? 'pt-2' : 'pt-5')}>
+      <div className={cx('mx-auto flex w-full max-w-[860px] items-center', IS_MOBILE ? 'gap-1' : 'gap-3')}>
+        <Button variant="ghost" size="sm" onClick={() => void exit()} title="Leave the paper (esc)" aria-label="Exit paper" className={cx('shrink-0', IS_MOBILE && 'size-10 px-0')}>
+          <X className={IS_MOBILE ? 'size-5' : 'size-4'} /> {!IS_MOBILE && 'Exit'}
+        </Button>
+        <div className="min-w-0 flex-1 truncate text-[0.85rem] font-semibold text-muted">
+          {c.name} · {paper.minutes}-minute paper
+        </div>
+        {started && (
+          <div
+            className={cx('flex items-center gap-1.5 rounded-lg px-3 py-1 font-semibold tabular', low ? 'bg-bad-soft text-bad' : 'bg-surface-2 text-ink')}
+            role="timer"
+            aria-label="Time left"
+          >
+            <Timer className="size-4" /> {fmtClock(remaining)}
+          </div>
+        )}
+      </div>
+
+      <div className={cx('mx-auto w-full max-w-[860px] flex-1', IS_MOBILE ? 'mt-4' : 'mt-7')}>
+        {marking ? (
+          <div className="pop-in flex flex-col items-start gap-3 rounded-xl border border-line bg-surface p-[clamp(18px,3.4vw,36px)]">
+            <GraduationCap className="size-8 text-accent" strokeWidth={1.6} />
+            <h2 className="text-[1.5rem] font-semibold tracking-tight">
+              Marking it <Dots />
+            </h2>
+            <p className="text-muted">{marking.of ? `Claude is marking your essays against their mark schemes (${marking.done} of ${marking.of}).` : 'Adding it up.'}</p>
+          </div>
+        ) : !started ? (
+          <div className="pop-in flex flex-col items-start gap-4 rounded-xl border border-line bg-surface p-[clamp(18px,3.4vw,36px)]">
+            <Timer className="size-8 text-accent" strokeWidth={1.6} />
+            <h2 className="text-[clamp(1.4rem,2.6vw,1.9rem)] leading-tight font-semibold tracking-tight">Exam conditions</h2>
+            <ul className="flex list-disc flex-col gap-1 pl-5 text-muted">
+              <li>
+                {qs.length} questions, {outOf} marks. You have <span className="font-semibold text-ink">{paper.answerMinutes} minutes</span>.
+              </li>
+              <li>No notes, no hints. Nothing is marked until you hand it in, like the real thing.</li>
+              <li>Move between questions freely. When the time runs out it’s handed in for you.</li>
+              <li>Afterwards, go over every mistake. That’s the part that gets you the marks.</li>
+            </ul>
+            <Button variant="primary" size="lg" onClick={() => setStarted(Date.now())}>
+              Start the clock <Kbd className="ml-1 border-current/30">↩</Kbd>
+            </Button>
+          </div>
+        ) : (
+          q && (
+            <div key={at} className="flex flex-col gap-4">
+              <div className="flex flex-wrap gap-1.5" aria-label="Questions">
+                {qs.map((_, i) => {
+                  const has = given[i] !== undefined && given[i] !== ''
+                  return (
+                    <button
+                      key={i}
+                      onClick={() => setAt(i)}
+                      aria-current={i === at}
+                      className={cx(
+                        'size-8 rounded-md border text-[0.8rem] font-semibold tabular transition-colors',
+                        i === at ? 'border-accent bg-accent text-white' : has ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line bg-surface text-muted hover:text-ink'
+                      )}
+                    >
+                      {i + 1}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="rounded-xl border border-line bg-surface p-[clamp(18px,3.4vw,36px)]">
+                <div className="mb-3 flex items-start gap-3">
+                  <span className="mt-1 shrink-0 text-[0.85rem] font-semibold text-muted tabular">{at + 1}.</span>
+                  <Markdown className="min-w-0 flex-1 text-[clamp(1.05rem,2vw,1.3rem)] leading-snug font-semibold">{q.q}</Markdown>
+                  <span className="mt-1 shrink-0 rounded-md bg-surface-2 px-2 py-0.5 text-[0.8rem] font-semibold text-muted tabular">
+                    {courseTestMarks(q)} mark{courseTestMarks(q) === 1 ? '' : 's'}
+                  </span>
+                </div>
+                {q.type === 'mcq' ? (
+                  <div className="flex flex-col gap-2">
+                    {q.options.map((o, i) => (
+                      <button
+                        key={i}
+                        onClick={() => setGiven((g) => ({ ...g, [at]: i }))}
+                        aria-pressed={given[at] === i}
+                        className={cx(
+                          'flex items-start gap-3 rounded-lg border px-4 py-3 text-left transition-colors',
+                          given[at] === i ? 'border-accent bg-accent-soft/50' : 'border-line hover:border-ink/30'
+                        )}
+                      >
+                        <span className={cx('mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border text-[0.78rem] font-semibold', given[at] === i ? 'border-accent bg-accent text-white' : 'border-line text-muted')}>
+                          {String.fromCharCode(65 + i)}
+                        </span>
+                        <Markdown className="min-w-0 flex-1">{o}</Markdown>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <Textarea
+                    rows={12}
+                    autoFocus
+                    value={typeof given[at] === 'string' ? (given[at] as string) : ''}
+                    onChange={(e) => setGiven((g) => ({ ...g, [at]: e.target.value }))}
+                    placeholder="Write your answer as you would in the exam…"
+                    className="text-[1.02rem] leading-relaxed"
+                  />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="ghost" disabled={at === 0} onClick={() => setAt((i) => i - 1)}>
+                  <ArrowLeft className="size-4" /> Back
+                </Button>
+                {at < qs.length - 1 && (
+                  <Button variant="outline" onClick={() => setAt((i) => i + 1)}>
+                    Next <ArrowRight className="size-4" />
+                  </Button>
+                )}
+                <span className="flex-1" />
+                <span className="text-[0.85rem] text-muted tabular">
+                  {answered}/{qs.length} answered
+                </span>
+                <Button variant={at === qs.length - 1 || answered === qs.length ? 'primary' : 'soft'} onClick={() => void handIn()}>
+                  Hand it in
+                </Button>
+              </div>
+            </div>
+          )
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Going over it
+
+function PaperReview({ paper, onBack }: { paper: CramPaper; onBack: () => void }) {
+  const r = paper.result!
+  const p = pct(r.score, r.total)
+  const topics = useMemo(() => topicScores([paper]), [paper])
+  const items = paper.questions.map((q, i) => ({ q, a: r.answers[i] ?? { got: 0, of: courseTestMarks(q), answer: '', feedback: '' }, i }))
+  const missed = items.filter((x) => x.a.got < x.a.of)
+  const right = items.filter((x) => x.a.got >= x.a.of)
+  return (
+    <div className="flex flex-col gap-6 pb-10">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label="Score" value={`${p}%`} sub={`${r.score}/${r.total} marks`} tone={p >= 70 ? 'good' : p >= 40 ? 'warn' : 'bad'} />
+        <Stat label="Time" value={fmtTook(r.seconds)} sub={`of ${paper.answerMinutes} min`} />
+        <Stat label="To go over" value={String(missed.length)} sub={`question${missed.length === 1 ? '' : 's'}`} />
+      </div>
+
+      {topics.length > 1 && (
+        <div className="rounded-xl border border-line bg-surface p-4">
+          <h3 className="mb-2 text-[0.78rem] font-semibold text-muted">By topic (marks)</h3>
+          <ul className="flex flex-col gap-1.5">
+            {topics.map((t) => (
+              <li key={t.topic} className="flex items-center gap-3 text-[0.92rem]">
+                <span className="min-w-0 flex-1 truncate">{t.topic}</span>
+                <span className={cx('tabular font-semibold', t.got === t.of ? 'text-good' : t.got / t.of < 0.5 ? 'text-bad' : 'text-warn')}>
+                  {t.got}/{t.of}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {missed.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-[1.05rem] font-semibold tracking-tight">Your mistakes</h2>
+          {missed.map((x) => (
+            <ReviewItem key={x.i} n={x.i + 1} q={x.q} a={x.a} open />
+          ))}
+        </section>
+      )}
+      {right.length > 0 && (
+        <details className="rounded-xl border border-line bg-surface p-4">
+          <summary className="cursor-pointer text-[0.92rem] font-semibold">
+            {right.length} you got full marks on
+          </summary>
+          <div className="mt-3 flex flex-col gap-3">
+            {right.map((x) => (
+              <ReviewItem key={x.i} n={x.i + 1} q={x.q} a={x.a} />
+            ))}
+          </div>
+        </details>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={onBack}>
+          <ArrowLeft className="size-4" /> Back to cram
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: 'good' | 'warn' | 'bad' }) {
+  return (
+    <div className="rounded-xl bg-surface-2 p-4">
+      <div className="text-[0.78rem] font-semibold text-muted">{label}</div>
+      <div className={cx('text-2xl font-semibold tabular', tone === 'good' ? 'text-good' : tone === 'warn' ? 'text-warn' : tone === 'bad' ? 'text-bad' : '')}>{value}</div>
+      <div className="text-[0.82rem] text-muted">{sub}</div>
+    </div>
+  )
+}
+
+function ReviewItem({ n, q, a, open }: { n: number; q: CourseTestQuestion; a: CramAnswer; open?: boolean }) {
+  const full = a.got >= a.of
+  return (
+    <div className={cx('rounded-xl border bg-surface p-4', full ? 'border-line' : a.got > 0 ? 'border-warn/50' : 'border-bad/50')}>
+      <div className="mb-2 flex items-start gap-2">
+        {full ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-good" /> : <XCircle className={cx('mt-0.5 size-4 shrink-0', a.got > 0 ? 'text-warn' : 'text-bad')} />}
+        <span className="text-[0.85rem] font-semibold text-muted tabular">{n}.</span>
+        <Markdown className="min-w-0 flex-1 font-semibold">{q.q}</Markdown>
+        <span className="shrink-0 text-[0.85rem] font-semibold tabular text-muted">
+          {a.got}/{a.of}
+        </span>
+      </div>
+      {q.topic && <div className="mb-2 text-[0.8rem] text-muted">{q.topic}</div>}
+      {q.type === 'mcq' ? (
+        <div className="flex flex-col gap-1 text-[0.92rem]">
+          {!full && <div className="text-bad">✗ {a.answer ? `You picked: ${a.answer}` : 'Left blank'}</div>}
+          <div className="text-good">✓ {q.options[q.answer]}</div>
+          {q.why && <Markdown className="mt-1 text-[0.88rem] text-muted">{q.why}</Markdown>}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 text-[0.92rem]">
+          {a.feedback && <Markdown className="rounded-lg bg-surface-2 px-3 py-2 text-[0.9rem]">{a.feedback}</Markdown>}
+          <details open={open && !full}>
+            <summary className="cursor-pointer text-[0.85rem] font-semibold text-muted">Mark scheme</summary>
+            <ul className="mt-1 list-disc pl-5">
+              {q.points.map((p, j) => (
+                <li key={j}>{p}</li>
+              ))}
+            </ul>
+          </details>
+          <details>
+            <summary className="cursor-pointer text-[0.85rem] font-semibold text-muted">Your answer</summary>
+            <div className="mt-1 whitespace-pre-wrap text-muted">{a.answer || 'Left blank'}</div>
+          </details>
+          <details>
+            <summary className="cursor-pointer text-[0.85rem] font-semibold text-muted">Model answer</summary>
+            <Markdown className="mt-1">{q.model}</Markdown>
+          </details>
+        </div>
+      )}
+    </div>
+  )
+}

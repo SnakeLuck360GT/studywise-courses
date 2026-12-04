@@ -49,10 +49,10 @@ export interface LibraryCounts {
 }
 
 /** Tables in insert order (parents first). The last two are progress. */
-const CONTENT_TABLES = ['folders', 'decks', 'cards', 'notes', 'note_decks', 'courses', 'weeks', 'course_files', 'topics'] as const
+const CONTENT_TABLES = ['folders', 'decks', 'cards', 'notes', 'note_decks', 'courses', 'weeks', 'course_files', 'topics', 'course_examples'] as const
 const PROGRESS_TABLES = ['review_state', 'review_log'] as const
 /** Tables whose `id` column is a UUID that gets replaced on import. */
-const ID_TABLES = ['folders', 'decks', 'cards', 'notes', 'courses', 'weeks', 'course_files', 'topics']
+const ID_TABLES = ['folders', 'decks', 'cards', 'notes', 'courses', 'weeks', 'course_files', 'topics', 'course_examples']
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 
