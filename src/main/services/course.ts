@@ -529,6 +529,11 @@ export function setWeekPrivate(weekId: string, isPrivate: boolean): Week {
 }
 
 /** Every deck holding this course's cards: the week decks, plus an old course-wide deck. */
+/** Cards you got wrong across every week of a course, week by week. */
+export function wrongCards(courseId: string): Card[] {
+  return repo.wrongCards(courseDeckIds(courseId))
+}
+
 export function courseDeckIds(courseId: string): string[] {
   const c = courseRow(courseId)
   const weekDecks = (getDb().prepare('SELECT deck_id FROM weeks WHERE course_id = ? ORDER BY position').all(courseId) as { deck_id: string | null }[]).map((w) => w.deck_id)

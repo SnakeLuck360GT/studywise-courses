@@ -82,6 +82,7 @@ export function Decks({ folderId }: { folderId: string | null }) {
           {(close) => (
             <>
               {d.card_count > 0 && <MenuItem onClick={() => (close(), void chooseReviewAll(d.id))}>Review all cards…</MenuItem>}
+              {d.card_count > 0 && <MenuItem onClick={() => (close(), go({ name: 'flashcards', deckId: d.id, mode: 'wrong' }))}>Review cards you got wrong</MenuItem>}
               <MenuItem onClick={() => (close(), setRefactoring(d))}>Refactor with AI…</MenuItem>
               <MenuItem onClick={() => (close(), renameDeck(d))}>Rename</MenuItem>
               <MenuItem onClick={() => (close(), moveDeck(d))}>Move to folder</MenuItem>

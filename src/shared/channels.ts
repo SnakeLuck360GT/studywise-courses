@@ -36,6 +36,7 @@ export const CHANNELS = [
   'decks.suggestRefactor',
   'decks.applyRefactor',
   'cards.list',
+  'cards.wrong',
   'cards.get',
   'cards.create',
   'cards.update',

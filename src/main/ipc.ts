@@ -383,6 +383,8 @@ export const handlers = {
 
   cards: {
     list: h(z.object({ deckId: id }), (i) => repo.listCards(i.deckId)),
+    // Cards you got wrong: in one deck, or (with courseId) every week of a course.
+    wrong: h(z.object({ deckId: id.optional(), courseId: id.optional() }), (i) => (i.courseId ? course.wrongCards(i.courseId) : i.deckId ? repo.wrongCards([i.deckId]) : [])),
     get: h(z.object({ id }), (i) => repo.getCard(i.id)),
     create: h(z.object({ cards: z.array(CardInput).max(5000) }), (i) => repo.createCards(i.cards)),
     update: h(z.object({ id, patch: CardPatch }), (i) => repo.updateCard(i.id, i.patch)),

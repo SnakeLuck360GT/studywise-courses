@@ -9,6 +9,7 @@ import { startReviewAll, type ReviewAllOrder, type ReviewAllProgress } from '@sh
 import { useStore, toast } from '../lib/store'
 import { useStudySession } from '../lib/lastSession'
 import { chooseReviewAll, loadReviewAll, saveReviewAll } from '../lib/reviewAll'
+import { clearWrong, unclearWrong } from '../lib/wrongCards'
 import { useProfile } from '../lib/profile'
 import { IS_MOBILE } from '../lib/platform'
 import { api, errorText } from '../lib/api'
@@ -85,13 +86,15 @@ interface Snapshot {
   colours: Record<string, Colour>
   finishedIds: string[]
   scored: boolean
+  reds: Set<string>
 }
 
 /**
  * Review one deck, (with courseId) the due cards from every week of a course, or (with deckIds) the weeks picked on Home.
  * A deck's "all" review goes through every card in order (or shuffled) and keeps its place (see reviewAll).
+ * "wrong" reviews the cards you got wrong, in a deck or (with courseId) a whole course (see wrongCards).
  */
-export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId: string; mode: 'due' | 'all'; courseId?: string; deckIds?: string[]; order?: ReviewAllOrder }) {
+export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId: string; mode: 'due' | 'all' | 'wrong'; courseId?: string; deckIds?: string[]; order?: ReviewAllOrder }) {
   const go = useStore((s) => s.go)
   const openExplain = useStore((s) => s.openExplain)
   const [all, setAll] = useState<CardT[] | null>(null)
@@ -111,6 +114,8 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
   const [kind, setKind] = useState<SchedulerKind>(DEFAULT_SCHEDULER)
   const [retention, setRetention] = useState(DEFAULT_RETENTION)
   const [busy, setBusy] = useState(false)
+  // Cards you've said "Didn't know" to in this review: in a review of wrong cards, they stay wrong.
+  const [reds, setReds] = useState<Set<string>>(new Set())
   // A deck's review-all run: its card order and the cards finished, saved as you go.
   const [run, setRun] = useState<ReviewAllProgress | null>(null)
   const markDone = (id: string, on: boolean) =>
@@ -163,10 +168,14 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
     }
     if (courseId) {
       void api.courses.get({ id: courseId }).then((c) => setDeckName(c.name))
-      void api.courses.due({ courseId }).then(setAll)
+      void (mode === 'wrong' ? api.cards.wrong({ courseId }) : api.courses.due({ courseId })).then(setAll)
       return
     }
     void api.decks.get({ id: deckId }).then((d) => setDeckName(d.name))
+    if (mode === 'wrong') {
+      void api.cards.wrong({ deckId }).then(setAll)
+      return
+    }
     if (mode === 'all') {
       void Promise.all([api.cards.list({ deckId }), loadReviewAll(deckId)]).then(([cards, saved]) => {
         const r = startReviewAll(cards, saved, order)
@@ -245,12 +254,16 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
           queue,
           colours,
           finishedIds,
-          scored: scored.has(id)
+          scored: scored.has(id),
+          reds
         }
       ])
+      if (r === 1) setReds((x) => new Set(x).add(id))
       if (done) {
         setFinishedIds((f) => [...f, id])
         markDone(id, true)
+        // Got right in a review of wrong cards, without a "Didn't know" this time: off the list.
+        if (mode === 'wrong' && !reds.has(id)) void clearWrong(id).catch(() => {})
       }
       if (send) {
         setStates((s) => ({ ...s, [id]: next }))
@@ -303,7 +316,11 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
         })
     }
     reviewedRef.current = Math.max(0, reviewedRef.current - 1)
-    if (!last.finishedIds.includes(last.cardId)) markDone(last.cardId, false)
+    if (!last.finishedIds.includes(last.cardId)) {
+      markDone(last.cardId, false)
+      if (mode === 'wrong') void unclearWrong(last.cardId).catch(() => {})
+    }
+    setReds(last.reds)
     setQueue(last.queue)
     setColours(last.colours)
     setFinishedIds(last.finishedIds)
@@ -330,7 +347,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
       'study.end': leave,
       'learn.submit': () => (card ? (flipped ? rate(3) : setFlipped(true)) : finished && !allDone ? nextSet() : leave())
     },
-    [card, flipped, states, colours, queue, finishedIds, history, scored, kind, busy, finished, allDone]
+    [card, flipped, states, colours, queue, finishedIds, history, scored, kind, busy, finished, allDone, reds]
   )
 
   if (!all || (setCards.length && !queue.length && !history.length && !finished))
@@ -353,7 +370,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex items-center justify-between gap-3 text-[0.85rem] text-muted">
             <span className="truncate font-semibold">
-              {deckName} · {mode === 'due' ? 'Due' : run ? `All cards, ${run.order === 'random' ? 'random order' : 'in order'}` : 'All cards'}
+              {deckName} · {mode === 'due' ? 'Due' : mode === 'wrong' ? 'Cards you got wrong' : run ? `All cards, ${run.order === 'random' ? 'random order' : 'in order'}` : 'All cards'}
               {sets > 1 && (
                 <span className="font-normal">
                   {' '}
@@ -383,7 +400,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
           <div className="text-accent">
             <PartyPopper className="size-8" strokeWidth={1.6} />
           </div>
-          <h2 className="text-3xl font-semibold tracking-tight">{!setCards.length ? 'Nothing due right now' : allDone ? 'All done!' : `Set ${setNo} done`}</h2>
+          <h2 className="text-3xl font-semibold tracking-tight">{!setCards.length ? (mode === 'wrong' ? 'Nothing wrong right now' : 'Nothing due right now') : allDone ? 'All done!' : `Set ${setNo} done`}</h2>
           {setCards.length > 0 && (
             <div className="flex flex-wrap justify-center gap-2">
               {tally(['learnt']) > 0 && <span className="rounded-full bg-good-soft px-3 py-1 text-[0.85rem] font-semibold text-good">{tally(['learnt'])} learnt</span>}

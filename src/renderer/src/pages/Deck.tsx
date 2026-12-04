@@ -213,6 +213,9 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
                   <MenuItem kbd="study.cram" onClick={() => (close(), void chooseReviewAll(id))}>
                     Review all cards…
                   </MenuItem>
+                  <MenuItem onClick={() => (close(), go({ name: 'flashcards', deckId: id, mode: 'wrong' }))}>
+                    Review cards you got wrong
+                  </MenuItem>
                   <MenuItem kbd="gen.cards" onClick={() => (close(), runCommand('gen.cards'))}>
                     Generate cards with AI
                   </MenuItem>

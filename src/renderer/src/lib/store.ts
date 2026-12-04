@@ -14,7 +14,7 @@ export type Route =
    * With courseId, reviews the due cards from every week of that course (deckId is unused).
    * With deckIds, the due cards from the weeks and decks picked on Home (Choose weeks), priority weeks first.
    */
-  | { name: 'flashcards'; deckId: string; mode: 'due' | 'all'; courseId?: string; deckIds?: string[]; order?: ReviewAllOrder }
+  | { name: 'flashcards'; deckId: string; mode: 'due' | 'all' | 'wrong'; courseId?: string; deckIds?: string[]; order?: ReviewAllOrder }
   | { name: 'learn'; deckId: string; cardIds?: string[] }
   | { name: 'notes'; id?: string | null }
   | { name: 'settings'; tab?: string }

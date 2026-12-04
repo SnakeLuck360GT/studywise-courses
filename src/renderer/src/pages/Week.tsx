@@ -46,6 +46,7 @@ import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
 import { askText, confirmDialog } from '../lib/dialogs'
 import { chooseReviewAll } from '../lib/reviewAll'
+import { useWrongCount } from '../lib/wrongCards'
 import { Shell, PageTitle } from '../components/Shell'
 import { Button, Dots, Field, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, cx } from '../components/ui'
 import { TrimCardsModal } from '../components/TrimCards'
@@ -125,6 +126,8 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   const hidden = only ? written.filter((t) => !t.levels.includes(only)) : []
   // Trimming recall cards: the whole week, or one topic. cut: Cut down flashcards (pick how far first).
   const [trim, setTrim] = useState<{ topicId?: string; title: string; cut?: boolean } | null>(null)
+  // Cards in this week you said you didn't know and haven't got right since.
+  const wrong = useWrongCount({ deckId: w.deck_id })
   // The end-of-week test being written (on its own, or straight after planning).
   const testJob = runningJob(jobs, 'course_week_test', 'weekId', w.id)
   // Going up to the marketplace (published automatically once it's written, or by hand).
@@ -680,6 +683,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
             {w.deck_id && w.card_count > 0 && (
               <Button size="sm" variant="ghost" onClick={() => void chooseReviewAll(w.deck_id!)} title="Every card in this week, in order or shuffled. Your place is saved.">
                 Review all
+              </Button>
+            )}
+            {w.deck_id && !!wrong && (
+              <Button size="sm" variant="ghost" className="text-bad" onClick={() => go({ name: 'flashcards', deckId: w.deck_id!, mode: 'wrong' })} title="Cards you said you didn’t know and haven’t got right since">
+                Review wrong · {wrong}
               </Button>
             )}
             {w.card_count > 1 && (

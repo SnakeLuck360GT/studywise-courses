@@ -7,6 +7,7 @@ import { courseFocusInstructions, examPhase, effectiveDue, examAdjustedDue } fro
 import { schedule, newState, withDefaults, DEFAULT_SCHEDULER, type SchedulerKind } from '@shared/scheduler'
 import { DEFAULT_RETENTION, type PastReview } from '@shared/fsrs'
 import { SYNCED_SETTINGS } from '@shared/syncTables'
+import { wrongCardIds, WRONG_CLEARED_SETTING, type LoggedRating } from '@shared/wrongCards'
 
 // ---------- settings ----------
 export function getSetting<T>(key: string, fallback: T): T {
@@ -188,6 +189,16 @@ export function normalizeCardInput(input: CardInput): ReturnType<typeof CardInpu
 
 export function listCards(deckId: string): Card[] {
   return (getDb().prepare('SELECT * FROM cards WHERE deck_id = ? ORDER BY position, created_at').all(deckId) as CardRow[]).map(toCard)
+}
+/** Cards you got wrong (see @shared/wrongCards) in these decks, deck by deck in the order given, each in deck order. */
+export function wrongCards(deckIds: string[]): Card[] {
+  const decks = [...new Set(deckIds)]
+  if (!decks.length) return []
+  const logs = getDb()
+    .prepare(`SELECT l.card_id, l.rating, l.at FROM review_log l JOIN cards c ON c.id = l.card_id WHERE c.deck_id IN (${decks.map(() => '?').join(',')})`)
+    .all(...decks) as LoggedRating[]
+  const wrong = wrongCardIds(logs, getSetting<Record<string, string>>(WRONG_CLEARED_SETTING, {}))
+  return wrong.size ? decks.flatMap((d) => listCards(d).filter((c) => wrong.has(c.id))) : []
 }
 export function getCard(id: string): Card {
   const r = getDb().prepare('SELECT * FROM cards WHERE id = ?').get(id) as CardRow | undefined

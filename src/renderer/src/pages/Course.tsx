@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, Timer } from 'lucide-react'
+import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, Timer, RotateCcw } from 'lucide-react'
 import { looksLikeCoding, mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { declinedMarketWeek, marketMatches, offerMarketWeek, publishAllToMarket, setCourseVisibility } from '../lib/market'
@@ -9,6 +9,7 @@ import { CourseFocusPicker, focusText } from '../components/CourseFocus'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
 import { askText, confirmDialog } from '../lib/dialogs'
+import { useWrongCount } from '../lib/wrongCards'
 import { Shell, PageTitle } from '../components/Shell'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
 import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle, cx } from '../components/ui'
@@ -50,6 +51,8 @@ export function CoursePage({ id }: { id: string }) {
   }, [id])
   const made = useMadeWeeks(c)
   const [order, setOrder] = useWeekOrder()
+  // Cards across the course you said you didn't know and haven't got right since.
+  const wrong = useWrongCount({ courseId: id })
 
   if (error)
     return (
@@ -112,6 +115,11 @@ export function CoursePage({ id }: { id: string }) {
             {topics.some((t) => t.card_count > 0) && (
               <Button variant="outline" onClick={() => go({ name: 'flashcards', deckId: '', mode: 'due', courseId: c.id })} title="Due cards from every week">
                 <Layers className="size-4" /> Recall cards
+              </Button>
+            )}
+            {!!wrong && (
+              <Button variant="outline" className="text-bad" onClick={() => go({ name: 'flashcards', deckId: '', mode: 'wrong', courseId: c.id })} title="Cards from every week you said you didn’t know and haven’t got right since">
+                <RotateCcw className="size-4" /> Review wrong · {wrong}
               </Button>
             )}
             <Menu

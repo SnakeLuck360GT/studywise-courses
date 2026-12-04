@@ -94,6 +94,7 @@ const local: Record<string, Fn> = {
   'decks.due': (i: { id: string }) => repo.dueCards(i.id),
 
   'cards.list': (i: { deckId: string }) => repo.listCards(i.deckId),
+  'cards.wrong': (i: { deckId?: string; courseId?: string }) => (i.courseId ? course.wrongCards(i.courseId) : i.deckId ? repo.wrongCards([i.deckId]) : []),
   'cards.get': (i: { id: string }) => repo.getCard(i.id),
   'cards.create': (i: { cards: Parameters<typeof repo.createCards>[0] }) => repo.createCards(i.cards),
   'cards.update': (i: { id: string; patch: Parameters<typeof repo.updateCard>[1] }) => repo.updateCard(i.id, i.patch),
