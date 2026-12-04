@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HATCH_REVIEWS, RARITIES, RARITY_INFO, XP, COINS, hatch, levelCoins, levelOf, weekKey, weekStart, xpForLevel } from '@shared/profile'
+import { ACHIEVEMENTS, EGG_SPECIES, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, weekKey, weekStart, xpForLevel } from '@shared/profile'
 
 let dir: string
 let profile: typeof import('../../src/main/services/profile')
@@ -64,6 +64,29 @@ describe('levels and weeks', () => {
     const golden = { common: 0, rare: 0, epic: 0, legendary: 0, mythical: 0 }
     for (let i = 0; i < 4000; i++) golden[hatch(`e${i}`, 'golden').rarity]++
     expect(golden.legendary).toBeGreaterThan(tally.legendary)
+  })
+  it('hatches ocean and woodland eggs into their own pets, and an egg kind it doesn’t know as a plain egg', () => {
+    for (const kind of ['ocean', 'woodland'] as const) {
+      const own = new Set(RARITIES.flatMap((r) => EGG_SPECIES[kind][r].map((x) => x.id)))
+      for (let i = 0; i < 300; i++) {
+        const h = hatch(`${kind}${i}`, kind)
+        if (h.rarity !== 'mythical') expect(own.has(h.species)).toBe(true)
+        if (h.rarity !== 'mythical') expect(eggOfSpecies(h.species)).toBe(kind)
+      }
+    }
+    expect(hatch('x1', 'from-the-future')).toEqual(hatch('x1', 'basic'))
+    // Every species is in the collection once.
+    const all = Object.values(SPECIES).flat().map((x) => x.id)
+    expect(new Set(all).size).toBe(all.length)
+    expect(all).toContain('narwhal')
+  })
+  it('gives the egg achievements for a pet from that egg', () => {
+    const deep = ACHIEVEMENTS.find((a) => a.id === 'ocean_pet')!
+    const base = { topics: 0, weeks: 0, decks: 0, reviews: 0, bestStreak: 0, level: 1, pets: 1, rarities: [], weeklyWins: 0, coinsSpent: 0, shares: 0, downloads: 0, customised: false, nightOwl: false, earlyBird: false }
+    expect(deep.progress({ ...base, species: ['cat'] })).toEqual([0, 1])
+    expect(deep.progress({ ...base, species: ['crab'] })).toEqual([1, 1])
+    // Stats from an older version have no species list.
+    expect(deep.progress(base)).toEqual([0, 1])
   })
   it('very rarely hatches the unlisted one, from either egg', () => {
     let found = 0

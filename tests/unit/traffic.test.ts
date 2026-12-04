@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { trafficReview, newState, nextReviewDays, isLearnt, schedule, DEFAULT_SCHEDULER, type SchedState } from '../../src/shared/scheduler'
+import { trafficReview, pileStep, startStep, PILE_DONE, newState, nextReviewDays, isLearnt, schedule, DEFAULT_SCHEDULER, type SchedState } from '../../src/shared/scheduler'
 
 const t0 = new Date('2026-01-01T10:00:00Z')
 const daysAfter = (s: SchedState, from: Date) => Math.round((new Date(s.due).getTime() - from.getTime()) / 86_400_000)
@@ -19,15 +19,37 @@ describe('StudySmarter scheduler (red, yellow, green)', () => {
     expect(daysAfter(s, t0)).toBe(1)
   })
 
-  it('yellow and red send it round again without undoing a green', () => {
-    let s = trafficReview(newState(t0), 1, t0)
-    expect(s.good_count).toBe(0)
-    s = trafficReview(s, 3, t0)
+  it('yellow sends it round again without undoing a green', () => {
+    let s = trafficReview(newState(t0), 3, t0)
     s = trafficReview(s, 2, t0)
     expect(s.good_count).toBe(1)
     expect(isLearnt(s)).toBe(false)
     s = trafficReview(s, 3, t0)
     expect(isLearnt(s)).toBe(true)
+  })
+
+  it('red undoes greens: after a red it takes three (blank, light green, learnt)', () => {
+    let s = trafficReview(trafficReview(newState(t0), 3, t0), 1, t0)
+    expect(s.good_count).toBe(-1)
+    s = trafficReview(s, 3, t0)
+    expect(s.good_count).toBe(0)
+    s = trafficReview(s, 3, t0)
+    expect(s.good_count).toBe(1)
+    expect(isLearnt(s)).toBe(false)
+    s = trafficReview(s, 3, t0)
+    expect(isLearnt(s)).toBe(true)
+  })
+
+  it('the pile steps match: red → blank → light green → done; yellow on review starts it again', () => {
+    expect(pileStep(1, 1, false)).toBe(-1)
+    expect(pileStep(-1, 3, false)).toBe(0)
+    expect(pileStep(0, 3, false)).toBe(1)
+    expect(pileStep(1, 3, false)).toBe(PILE_DONE)
+    expect(pileStep(1, 2, false)).toBe(1)
+    expect(pileStep(1, 2, true)).toBe(0)
+    expect(startStep(null)).toBe(0)
+    expect(startStep({ sr_state: 1, good_count: 2 })).toBe(1)
+    expect(startStep({ sr_state: -1, good_count: -1 })).toBe(-1)
   })
 
   it('one green on review counts, and the gaps grow 1, 3, 7, 14, 30…', () => {

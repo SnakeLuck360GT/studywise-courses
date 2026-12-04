@@ -782,6 +782,52 @@ h1, h2, h3 {
 .banner-meadow { background: linear-gradient(160deg, #d8f6c4 0%, #9ee2a4 55%, #5fbf8f 100%); }
 .banner-ocean { background: linear-gradient(135deg, #a8e6ff 0%, #4fa3f7 50%, #2d5fd6 100%); }
 .banner-sunset { background: linear-gradient(135deg, #ffb36b 0%, #ff6f91 55%, #8f5bd6 100%); }
+.banner-sakura {
+  background:
+    radial-gradient(circle at 18% 30%, rgba(255, 255, 255, 0.85) 0 3px, transparent 4px),
+    radial-gradient(circle at 62% 70%, rgba(255, 255, 255, 0.8) 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 84% 24%, rgba(255, 255, 255, 0.85) 0 3px, transparent 4px),
+    radial-gradient(circle at 40% 82%, rgba(255, 255, 255, 0.7) 0 2px, transparent 3px),
+    linear-gradient(135deg, #ffd6e4 0%, #ffb3cc 55%, #f48fb1 100%);
+}
+.banner-lagoon { background: linear-gradient(160deg, #b6fff0 0%, #4fd6c8 45%, #1792a8 100%); }
+.banner-midnight {
+  background:
+    radial-gradient(circle at 78% 30%, #fff8d6 0 9px, transparent 10px),
+    radial-gradient(circle at 74% 26%, #1a1f4a 0 9px, transparent 10px),
+    radial-gradient(circle at 20% 40%, #fff 0 1px, transparent 1.6px),
+    radial-gradient(circle at 40% 18%, #fff 0 1px, transparent 1.6px),
+    radial-gradient(circle at 55% 70%, #fff 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 90% 75%, #fff 0 1px, transparent 1.6px),
+    linear-gradient(180deg, #0b1030 0%, #1a1f4a 60%, #2c2f6e 100%);
+}
+.banner-candy {
+  background: repeating-linear-gradient(-45deg, #ffd1e8 0 18px, #fff 18px 36px, #c9e8ff 36px 54px, #fff 54px 72px);
+  background-size: 200% 200%;
+  animation: banner-drift 16s linear infinite alternate;
+}
+.banner-forest {
+  background:
+    linear-gradient(170deg, transparent 55%, rgba(0, 0, 0, 0.18) 100%),
+    repeating-linear-gradient(90deg, rgba(18, 58, 30, 0.35) 0 6px, transparent 6px 40px),
+    linear-gradient(180deg, #2f6b3f 0%, #1d4a2b 60%, #13321d 100%);
+}
+.banner-reef {
+  background:
+    radial-gradient(circle at 15% 85%, #ff7a8a 0 14px, transparent 15px),
+    radial-gradient(circle at 30% 95%, #ffb35c 0 12px, transparent 13px),
+    radial-gradient(circle at 82% 90%, #b88cff 0 16px, transparent 17px),
+    radial-gradient(circle at 60% 30%, rgba(255, 255, 255, 0.6) 0 2px, transparent 3px),
+    radial-gradient(circle at 66% 20%, rgba(255, 255, 255, 0.5) 0 1.5px, transparent 2.5px),
+    linear-gradient(180deg, #5fd0ff 0%, #2a8fd8 60%, #1a5fae 100%);
+}
+.banner-grove {
+  background:
+    radial-gradient(ellipse at 80% 110%, #e8513f 0 22px, transparent 23px),
+    radial-gradient(ellipse at 20% 100%, #f4a03a 0 18px, transparent 19px),
+    radial-gradient(circle at 50% 35%, rgba(255, 236, 170, 0.7) 0 3px, transparent 4px),
+    linear-gradient(180deg, #fbe7c4 0%, #e8b87a 55%, #b8733d 100%);
+}
 .banner-aurora {
   background: linear-gradient(115deg, #0f2f3a, #11695f 25%, #3fd5a0 45%, #6a5cff 70%, #1b2550);
   background-size: 300% 300%;
@@ -854,7 +900,7 @@ h1, h2, h3 {
 .name-accent { color: var(--accent); }
 .name-mint { color: #12a37a; }
 :root.dark .name-mint { color: #4fe0b0; }
-.name-ocean, .name-sunset, .name-gold, .name-rainbow, .name-galaxy, .name-shimmer, .name-inferno, .name-crown {
+.name-ocean, .name-sunset, .name-gold, .name-rainbow, .name-galaxy, .name-shimmer, .name-inferno, .name-crown, .name-ice, .name-sakura, .name-royal, .name-holo {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -886,6 +932,17 @@ h1, h2, h3 {
   animation: name-flicker 1.6s ease-in-out infinite alternate;
   filter: drop-shadow(0 0 6px rgba(255, 90, 0, 0.45));
 }
+.name-ice { background-image: linear-gradient(180deg, #e9fbff, #8fdcf5 50%, #3fa6d6); filter: drop-shadow(0 1px 0 rgba(30, 100, 140, 0.3)); }
+.name-sakura { background-image: linear-gradient(90deg, #ff7fae, #ffb3cc, #ff7fae); }
+.name-lime { color: #5fd300; text-shadow: 0 0 6px rgba(120, 255, 0, 0.55); }
+:root:not(.dark) .name-lime { color: #3f9a00; text-shadow: 0 0 6px rgba(120, 220, 0, 0.35); }
+.name-royal { background-image: linear-gradient(180deg, #b48cff, #6a2fd6 60%, #3d1690); filter: drop-shadow(0 1px 0 rgba(255, 210, 90, 0.8)); }
+.name-holo {
+  background-image: linear-gradient(120deg, #9ff3ff, #ffb3f5, #fff6a8, #a8ffcf, #9ff3ff);
+  background-size: 300% 100%;
+  animation: name-slide 5s linear infinite;
+}
+:root:not(.dark) .name-holo { background-image: linear-gradient(120deg, #18b4d6, #d24fc4, #d2a400, #1fb071, #18b4d6); }
 .name-crown { background-image: linear-gradient(180deg, #fff1a8, #f5b800 60%, #b36b00); }
 .name-crown::before { content: '👑 '; -webkit-text-fill-color: initial; color: initial; }
 @keyframes name-slide {
@@ -955,8 +1012,8 @@ h1, h2, h3 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .banner-aurora, .banner-ember, .banner-gold, .banner-prism,
-  .name-rainbow, .name-galaxy, .name-shimmer, .name-inferno,
+  .banner-aurora, .banner-ember, .banner-gold, .banner-prism, .banner-candy,
+  .name-rainbow, .name-galaxy, .name-shimmer, .name-inferno, .name-holo,
   .pet-body, .pet-zzz span, .egg-warm { animation: none; }
   .pet-zzz span { opacity: 1; }
 }
@@ -1018,6 +1075,19 @@ h1, h2, h3 {
   from { transform: rotate(-7deg); }
   to { transform: rotate(7deg); }
 }
+/* Swimmers (fish, jellyfish) bob up and down; the whale's spout puffs. */
+.sprite-float { animation: sprite-float 2.4s ease-in-out infinite alternate; }
+@keyframes sprite-float {
+  from { transform: translateY(-1.2px); }
+  to { transform: translateY(1.6px); }
+}
+.sprite-spout { transform-box: fill-box; transform-origin: 50% 100%; animation: sprite-spout 3.6s ease-in-out infinite; }
+@keyframes sprite-spout {
+  0%, 55%, 100% { opacity: 0; transform: scaleY(0.4); }
+  65%, 85% { opacity: 1; transform: scaleY(1); }
+}
+.sprite-sleep .sprite-float, .sprite-sleep .sprite-spout { animation: none; }
+.sprite-sleep .sprite-spout { opacity: 0; }
 /* With legs of its own, a drawn pet bobs instead of wobbling as it walks. */
 .pet-body.has-sprite.is-walking { animation: pet-walk-sprite 0.36s ease-in-out infinite; }
 @keyframes pet-walk-sprite {
@@ -1025,7 +1095,7 @@ h1, h2, h3 {
   50% { transform: translateY(-1.5px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sprite-eye, .sprite-wing, .sprite-tail, .sprite-leg, .sprite-sparkles path, .sprite-flipper, .sprite-fan, .sprite-tentacle, .sprite-arm { animation: none !important; }
+  .sprite-eye, .sprite-wing, .sprite-tail, .sprite-leg, .sprite-sparkles path, .sprite-flipper, .sprite-fan, .sprite-tentacle, .sprite-arm, .sprite-float, .sprite-spout { animation: none !important; }
 }
 
 /* Hatching (Hatched in ProfileBits.tsx): the egg shakes, cracks draw in, the top flies off, and the pet jumps out of a burst. */

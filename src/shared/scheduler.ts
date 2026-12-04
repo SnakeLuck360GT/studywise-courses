@@ -149,9 +149,28 @@ export function nextReviewDays(days: number): number {
 export const isLearnt = (s: { sr_state?: number } | null | undefined): boolean => (s?.sr_state ?? 0) >= 1
 
 /**
+ * Where a card is in a review session, StudySmarter-style: -1 red, 0 blank,
+ * 1 light green, 2 done. Green moves it up one, so a red card takes three
+ * greens (blank, light green, done). Red puts it back to -1. Yellow leaves a
+ * card you're learning where it is, but a learnt card you're reviewing has to
+ * be learnt again, from blank.
+ */
+export const PILE_DONE = 2
+export function pileStep(step: number, rating: 1 | 2 | 3 | 4, reviewing: boolean): number {
+  if (rating === 1) return -1
+  if (rating === 2) return reviewing ? 0 : step
+  return Math.min(PILE_DONE, step + 1)
+}
+
+/** Where a card starts a session: a learnt card is one green from done; one you're learning is wherever you left it. */
+export const startStep = (s: { sr_state?: number; good_count?: number } | null | undefined): number =>
+  isLearnt(s) ? 1 : Math.max(-1, Math.min(1, s?.good_count ?? 0))
+
+/**
  * StudySmarter-style colours. 3 or 4 is green, 2 yellow, 1 red. While learning,
  * the card stays due (it's still in the pile); once learnt it's due after the
- * review gap.
+ * review gap. good_count follows pileStep (red is -1), so the pile and the
+ * schedule agree on when a card is learnt.
  */
 export function trafficReview(s: SchedState, rating: 1 | 2 | 3 | 4, now = new Date()): SchedState {
   const green = rating >= 3
@@ -162,11 +181,11 @@ export function trafficReview(s: SchedState, rating: 1 | 2 | 3 | 4, now = new Da
       return { ...s, interval, repetitions: s.repetitions + 1, sr_state: interval >= MASTERED_DAYS ? 2 : 1, due: dueAfter(now, interval), last_reviewed: at }
     }
     // Forgotten on review: learn it again, and the review gaps start over.
-    return { ...s, interval: 0, repetitions: 0, lapses: s.lapses + 1, sr_state: -1, good_count: 0, difficulty: round3(clamp(s.difficulty + (rating === 1 ? 0.1 : 0.05), 0, 1)), due: at, last_reviewed: at }
+    return { ...s, interval: 0, repetitions: 0, lapses: s.lapses + 1, sr_state: -1, good_count: rating === 1 ? -1 : 0, difficulty: round3(clamp(s.difficulty + (rating === 1 ? 0.1 : 0.05), 0, 1)), due: at, last_reviewed: at }
   }
-  if (!green) return { ...s, due: at, last_reviewed: at }
-  const good_count = (s.good_count ?? 0) + 1
-  if (good_count < 2) return { ...s, good_count, due: at, last_reviewed: at }
+  if (!green) return { ...s, good_count: pileStep(s.good_count ?? 0, rating, false), due: at, last_reviewed: at }
+  const good_count = pileStep(s.good_count ?? 0, rating, false)
+  if (good_count < PILE_DONE) return { ...s, good_count, due: at, last_reviewed: at }
   // Learnt (green twice): the first review is a day later.
   const interval = nextReviewDays(0)
   return { ...s, good_count, interval, repetitions: 0, sr_state: 1, due: dueAfter(now, interval), last_reviewed: at }

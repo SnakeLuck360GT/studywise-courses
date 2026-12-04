@@ -60,16 +60,23 @@ export interface Cosmetic {
 export const BANNERS: Cosmetic[] = [
   { id: 'plain', name: 'Plain', level: 1 },
   { id: 'dawn', name: 'Dawn', level: 2 },
+  { id: 'sakura', name: 'Sakura', level: 3 },
   { id: 'meadow', name: 'Meadow', level: 4 },
   { id: 'ocean', name: 'Ocean', level: 6 },
+  { id: 'lagoon', name: 'Lagoon', level: 7 },
   { id: 'sunset', name: 'Sunset', level: 8 },
   { id: 'aurora', name: 'Aurora', level: 10 },
+  { id: 'midnight', name: 'Midnight', level: 11 },
   { id: 'grid', name: 'Blueprint', level: 13 },
+  { id: 'candy', name: 'Candy', level: 14 },
   { id: 'nebula', name: 'Nebula', level: 16 },
+  { id: 'forest', name: 'Deep forest', level: 18 },
   { id: 'ember', name: 'Ember', level: 20 },
   { id: 'gold', name: 'Molten gold', level: 25 },
   { id: 'cosmos', name: 'Cosmos', level: 32 },
   { id: 'prism', name: 'Prism', level: 40 },
+  { id: 'reef', name: 'Coral reef', achievement: 'ocean_pet' },
+  { id: 'grove', name: 'Fox grove', achievement: 'woodland_pet' },
   { id: 'champion', name: 'Champion', achievement: 'champion' },
   { id: 'dragon', name: 'Dragon’s hoard', achievement: 'legendary_pet' }
 ]
@@ -78,13 +85,18 @@ export const BANNERS: Cosmetic[] = [
 export const NAME_STYLES: Cosmetic[] = [
   { id: 'plain', name: 'Plain', level: 1 },
   { id: 'accent', name: 'Accent', level: 3 },
+  { id: 'ice', name: 'Ice', level: 4 },
   { id: 'mint', name: 'Mint', level: 5 },
+  { id: 'sakura', name: 'Sakura', level: 6 },
   { id: 'ocean', name: 'Ocean', level: 7 },
   { id: 'sunset', name: 'Sunset', level: 9 },
+  { id: 'lime', name: 'Toxic', level: 10 },
   { id: 'glow', name: 'Neon glow', level: 12 },
   { id: 'gold', name: 'Gold', level: 15 },
   { id: 'rainbow', name: 'Rainbow', level: 18 },
+  { id: 'royal', name: 'Royal', level: 21 },
   { id: 'galaxy', name: 'Galaxy', level: 24 },
+  { id: 'holo', name: 'Hologram', level: 27 },
   { id: 'shimmer', name: 'Shimmer', level: 30 },
   { id: 'inferno', name: 'Inferno', level: 38 },
   { id: 'crown', name: 'Champion', achievement: 'champion' }
@@ -107,7 +119,19 @@ export const AVATARS: { id: string; emoji: string; bg: string }[] = [
   { id: 'cactus', emoji: '🌵', bg: '#dcf3dc' },
   { id: 'robot', emoji: '🤖', bg: '#e3e8ef' },
   { id: 'alien', emoji: '👾', bg: '#ece0ff' },
-  { id: 'flame', emoji: '🔥', bg: '#ffe2d1' }
+  { id: 'flame', emoji: '🔥', bg: '#ffe2d1' },
+  { id: 'whale', emoji: '🐳', bg: '#d4ecfb' },
+  { id: 'hedgehog', emoji: '🦔', bg: '#f1e4d6' },
+  { id: 'bear', emoji: '🐻', bg: '#efdccb' },
+  { id: 'unicorn', emoji: '🦄', bg: '#f7defc' },
+  { id: 'butterfly', emoji: '🦋', bg: '#dbe9ff' },
+  { id: 'blossom', emoji: '🌸', bg: '#ffe1ec' },
+  { id: 'mushroom', emoji: '🍄', bg: '#ffe0dc' },
+  { id: 'moon', emoji: '🌙', bg: '#e4e2fb' },
+  { id: 'coffee', emoji: '☕', bg: '#efe2d2' },
+  { id: 'headphones', emoji: '🎧', bg: '#e2e6ef' },
+  { id: 'game', emoji: '🎮', bg: '#e6e0fb' },
+  { id: 'sparkles', emoji: '✨', bg: '#fff4cc' }
 ]
 
 export function isUnlocked(c: Cosmetic, level: number, achievements: Set<string>): boolean {
@@ -134,16 +158,31 @@ export const rarityRank = (r: Rarity) => (r === 'mythical' ? RARITIES.length : R
 /** Any egg's chance of the unlisted one, rolled before its rarity. */
 export const MYTHICAL_CHANCE = 0.001
 
-export type EggKind = 'basic' | 'golden'
+export const EGG_KINDS = ['basic', 'golden', 'ocean', 'woodland'] as const
+export type EggKind = (typeof EGG_KINDS)[number]
+export const isEggKind = (v: unknown): v is EggKind => typeof v === 'string' && (EGG_KINDS as readonly string[]).includes(v)
 export const EGGS: Record<EggKind, { name: string; price: number; odds: Record<ListedRarity, number>; blurb: string }> = {
   basic: { name: 'Egg', price: 150, odds: { common: 62, rare: 26, epic: 9, legendary: 3 }, blurb: 'Could be anything. Probably a common.' },
-  golden: { name: 'Golden egg', price: 400, odds: { common: 30, rare: 40, epic: 22, legendary: 8 }, blurb: 'Much better odds of something rare.' }
+  golden: { name: 'Golden egg', price: 400, odds: { common: 30, rare: 40, epic: 22, legendary: 8 }, blurb: 'Much better odds of something rare.' },
+  ocean: { name: 'Ocean egg', price: 250, odds: { common: 50, rare: 32, epic: 13, legendary: 5 }, blurb: 'Hatches something from the sea.' },
+  woodland: { name: 'Woodland egg', price: 250, odds: { common: 50, rare: 32, epic: 13, legendary: 5 }, blurb: 'Hatches something from the woods.' }
 }
 /** Card reviews an egg needs before it hatches. */
 export const HATCH_REVIEWS = 25
 
-/** Every species is drawn as an SVG sprite (renderer components/PetArt.tsx); the emoji is a fallback, and for text. */
-export const SPECIES: Record<Rarity, { id: string; name: string; emoji: string }[]> = {
+export interface Species {
+  id: string
+  name: string
+  emoji: string
+}
+
+/**
+ * What the plain and golden eggs hatch into. Each egg's own list, in this
+ * order, decides its pet (hatch), so these lists never change: a new pet goes
+ * in a new egg's list, and an egg bought before still hatches the same on
+ * every device.
+ */
+const FIRST_SPECIES: Record<Rarity, Species[]> = {
   common: [
     { id: 'chick', name: 'Chick', emoji: '🐤' },
     { id: 'cat', name: 'Cat', emoji: '🐈' },
@@ -172,6 +211,51 @@ export const SPECIES: Record<Rarity, { id: string; name: string; emoji: string }
   ],
   mythical: [{ id: 'holycow', name: 'Holy Cow', emoji: '🐄' }]
 }
+
+const OCEAN_SPECIES: Record<ListedRarity, Species[]> = {
+  common: [
+    { id: 'crab', name: 'Crab', emoji: '🦀' },
+    { id: 'clownfish', name: 'Clownfish', emoji: '🐠' }
+  ],
+  rare: [
+    { id: 'seal', name: 'Seal', emoji: '🦭' },
+    { id: 'jellyfish', name: 'Jellyfish', emoji: '🪼' }
+  ],
+  epic: [{ id: 'whale', name: 'Whale', emoji: '🐳' }],
+  legendary: [{ id: 'narwhal', name: 'Narwhal', emoji: '🦄' }]
+}
+
+const WOODLAND_SPECIES: Record<ListedRarity, Species[]> = {
+  common: [
+    { id: 'hedgehog', name: 'Hedgehog', emoji: '🦔' },
+    { id: 'frog', name: 'Frog', emoji: '🐸' }
+  ],
+  rare: [
+    { id: 'deer', name: 'Deer', emoji: '🦌' },
+    { id: 'raccoon', name: 'Raccoon', emoji: '🦝' }
+  ],
+  epic: [{ id: 'bear', name: 'Bear', emoji: '🐻' }],
+  legendary: [{ id: 'kitsune', name: 'Kitsune', emoji: '🦊' }]
+}
+
+/** The pets each egg can hatch into, by rarity. */
+export const EGG_SPECIES: Record<EggKind, Record<ListedRarity, Species[]>> = {
+  basic: FIRST_SPECIES,
+  golden: FIRST_SPECIES,
+  ocean: OCEAN_SPECIES,
+  woodland: WOODLAND_SPECIES
+}
+
+/** Every species, by rarity (the collection). Every one is drawn as an SVG sprite (renderer components/PetArt.tsx); the emoji is a fallback, and for text. */
+export const SPECIES: Record<Rarity, Species[]> = {
+  common: [...FIRST_SPECIES.common, ...OCEAN_SPECIES.common, ...WOODLAND_SPECIES.common],
+  rare: [...FIRST_SPECIES.rare, ...OCEAN_SPECIES.rare, ...WOODLAND_SPECIES.rare],
+  epic: [...FIRST_SPECIES.epic, ...OCEAN_SPECIES.epic, ...WOODLAND_SPECIES.epic],
+  legendary: [...FIRST_SPECIES.legendary, ...OCEAN_SPECIES.legendary, ...WOODLAND_SPECIES.legendary],
+  mythical: FIRST_SPECIES.mythical
+}
+/** Which egg a species comes from. */
+export const eggOfSpecies = (id: string): EggKind | null => (['ocean', 'woodland'] as const).find((k) => RARITIES.some((r) => EGG_SPECIES[k][r].some((s) => s.id === id))) ?? (speciesOf(id) ? 'basic' : null)
 /** "a" or "an" for a word: an octopus, an epic owl, a unicorn. */
 export const aOrAn = (word: string) => (/^[aeio]/i.test(word) || /^u(?!ni)/i.test(word) ? 'an' : 'a')
 export const speciesOf = (id: string) => Object.values(SPECIES).flat().find((s) => s.id === id)
@@ -191,7 +275,9 @@ export function seeded(text: string): number {
 }
 
 /** What an egg hatches into: decided by its id, so it's the same on every device. */
-export function hatch(eggId: string, kind: EggKind): { rarity: Rarity; species: string } {
+export function hatch(eggId: string, kindIn: string): { rarity: Rarity; species: string } {
+  // An egg from a newer version this one doesn't know hatches as a plain egg.
+  const kind: EggKind = isEggKind(kindIn) ? kindIn : 'basic'
   if (seeded(`${eggId}:mythical`) < MYTHICAL_CHANCE) return { rarity: 'mythical', species: SPECIES.mythical[0].id }
   const odds = EGGS[kind].odds
   const total = RARITIES.reduce((n, r) => n + odds[r], 0)
@@ -204,7 +290,7 @@ export function hatch(eggId: string, kind: EggKind): { rarity: Rarity; species: 
     }
     roll -= odds[r]
   }
-  const list = SPECIES[rarity]
+  const list = EGG_SPECIES[kind][rarity]
   return { rarity, species: list[Math.floor(seeded(`${eggId}:species`) * list.length)].id }
 }
 
@@ -222,6 +308,8 @@ export interface ProfileStats {
   pets: number
   /** Rarities hatched. */
   rarities: Rarity[]
+  /** Species hatched (optional: stats from an older version have none). */
+  species?: string[]
   weeklyWins: number
   coinsSpent: number
   /** Weeks you've shared on the marketplace, and how many times people have added them. */
@@ -272,6 +360,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'first_pet', name: 'It’s hatching!', description: 'Hatch your first pet', emoji: '🐣', coins: 40, progress: count('pets', 1) },
   { id: 'rare_pet', name: 'Rare find', description: 'Hatch a rare pet or better', emoji: '💎', coins: 75, progress: flag((s) => s.rarities.some((r) => r !== 'common')) },
   { id: 'legendary_pet', name: 'Legendary', description: 'Hatch a legendary pet', emoji: '🐉', coins: 300, progress: flag((s) => s.rarities.includes('legendary')) },
+  { id: 'ocean_pet', name: 'Deep diver', description: 'Hatch a pet from an ocean egg', emoji: '🌊', coins: 40, progress: flag((s) => (s.species ?? []).some((x) => eggOfSpecies(x) === 'ocean')) },
+  { id: 'woodland_pet', name: 'Into the woods', description: 'Hatch a pet from a woodland egg', emoji: '🌲', coins: 40, progress: flag((s) => (s.species ?? []).some((x) => eggOfSpecies(x) === 'woodland')) },
+  { id: 'collector_12', name: 'Collector', description: 'Hatch 12 different kinds of pet', emoji: '📒', coins: 300, progress: (s) => [Math.min(new Set(s.species ?? []).size, 12), 12] },
   { id: 'pets_5', name: 'Menagerie', description: 'Own 5 pets', emoji: '🏡', coins: 150, progress: count('pets', 5) },
   { id: 'night_owl', name: 'Night owl', description: 'Review a card between midnight and 4am', emoji: '🌙', coins: 25, progress: flag((s) => s.nightOwl) },
   { id: 'early_bird', name: 'Early bird', description: 'Review a card between 5am and 7am', emoji: '🌅', coins: 25, progress: flag((s) => s.earlyBird) },

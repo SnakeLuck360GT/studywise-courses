@@ -155,6 +155,7 @@ function stats(extra: { nightOwl?: boolean; earlyBird?: boolean } = {}): Profile
     level: levelOf(totalXp()).level,
     pets: pets.length,
     rarities: [...new Set(pets.map((r) => r.rarity ?? 'common'))],
+    species: [...new Set(pets.map((r) => r.species ?? '').filter(Boolean))],
     weeklyWins: count('weekly'),
     coinsSpent: -sum("SELECT SUM(coins) n FROM profile_events WHERE kind = 'buy'"),
     shares: count('share'),

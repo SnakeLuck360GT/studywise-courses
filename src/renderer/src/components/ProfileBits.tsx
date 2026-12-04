@@ -329,7 +329,7 @@ function LevelUp({ gain, onClose }: { gain: ProfileGain; onClose: () => void }) 
             <Button
               onClick={() => {
                 onClose()
-                go({ name: 'profile', tab: 'inventory' })
+                go({ name: 'profile', tab: 'pets' })
               }}
             >
               Try it on

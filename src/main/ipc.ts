@@ -22,6 +22,7 @@ import * as course from './services/course'
 import * as cram from './services/cram'
 import * as examples from './services/examples'
 import { CRAM_DAYS_MAX, CRAM_MINUTES, MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT } from '@shared/cram'
+import { EGG_KINDS } from '@shared/profile'
 import * as noteOrder from './services/noteOrder'
 import * as weekShare from './services/weekShare'
 import * as market from './services/market'
@@ -893,7 +894,7 @@ export const handlers = {
         return state
       }
     ),
-    buyEgg: h(z.object({ kind: z.enum(['basic', 'golden']) }), (i) => profile.buyEgg(i.kind)),
+    buyEgg: h(z.object({ kind: z.enum(EGG_KINDS) }), (i) => profile.buyEgg(i.kind)),
     renamePet: h(z.object({ id, name: z.string().max(60) }), (i) => profile.renamePet(i.id, i.name)),
     /** Your marketplace name. */
     whoami: h(none, () => profileBoard.whoami()),

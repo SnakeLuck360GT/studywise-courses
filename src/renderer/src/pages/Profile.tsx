@@ -1,9 +1,9 @@
 // Your profile: picture, name (from the marketplace), level and coins up top;
-// then an overview, your inventory (pets, eggs, pictures, banners, name
-// styles), the shop, achievements and the leaderboards.
+// then an overview, your pets (and eggs, and the egg shop), how you look
+// (picture, banner, name style), achievements, stats and the leaderboards.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Award, BarChart3, Check, Crown, Flame, Lock, Package, Pencil, ShoppingBag, Sparkles, Trophy, Upload, User } from 'lucide-react'
+import { Award, BarChart3, Check, Crown, Flame, Lock, Palette, PawPrint, Pencil, ShoppingBag, Sparkles, Trophy, Upload, User } from 'lucide-react'
 import {
   ACHIEVEMENTS,
   AVATARS,
@@ -11,6 +11,7 @@ import {
   COINS,
   DECK_MIN_REVIEWS,
   EGGS,
+  EGG_SPECIES,
   HATCH_REVIEWS,
   NAME_STYLES,
   RARITIES,
@@ -38,12 +39,16 @@ import { PlayerProfileModal } from '../components/PlayerProfile'
 
 type Tab = NonNullable<Extract<Route, { name: 'profile' }>['tab']>
 
-const TABS: { value: Tab; label: ReactNode }[] = [
+type Shown = Exclude<Tab, 'inventory' | 'shop'>
+/** Older links to the inventory or the shop land on Pets. */
+const shownTab = (t: Tab): Shown => (t === 'inventory' || t === 'shop' ? 'pets' : t)
+
+const TABS: { value: Shown; label: ReactNode }[] = [
   { value: 'overview', label: <span className="flex items-center gap-1.5"><User className="size-3.5" />Overview</span> },
-  { value: 'stats', label: <span className="flex items-center gap-1.5"><BarChart3 className="size-3.5" />Stats</span> },
-  { value: 'inventory', label: <span className="flex items-center gap-1.5"><Package className="size-3.5" />Inventory</span> },
-  { value: 'shop', label: <span className="flex items-center gap-1.5"><ShoppingBag className="size-3.5" />Shop</span> },
+  { value: 'pets', label: <span className="flex items-center gap-1.5"><PawPrint className="size-3.5" />Pets</span> },
+  { value: 'customise', label: <span className="flex items-center gap-1.5"><Palette className="size-3.5" />Customise</span> },
   { value: 'achievements', label: <span className="flex items-center gap-1.5"><Award className="size-3.5" />Achievements</span> },
+  { value: 'stats', label: <span className="flex items-center gap-1.5"><BarChart3 className="size-3.5" />Stats</span> },
   { value: 'leaderboard', label: <span className="flex items-center gap-1.5"><Trophy className="size-3.5" />Leaderboard</span> }
 ]
 
@@ -75,8 +80,8 @@ export function ProfilePage({ tab = 'overview' }: { tab?: Tab }) {
       </div>
     )
   const on = st.prefs.enabled
-  const setTab = (t: Tab) => go({ name: 'profile', tab: t })
-  const shown = on ? tab : 'overview'
+  const setTab = (t: Shown) => go({ name: 'profile', tab: t })
+  const shown: Shown = on ? shownTab(tab) : 'overview'
 
   return (
     <div className="mx-auto w-full max-w-[980px] px-[clamp(16px,3vw,40px)] pt-6 pb-16">
@@ -89,8 +94,8 @@ export function ProfilePage({ tab = 'overview' }: { tab?: Tab }) {
       <div key={shown} className="page-in mt-5">
         {shown === 'overview' && <Overview st={st} onPick={() => setPicking(true)} />}
         {shown === 'stats' && <ProfileStatsTab st={st} />}
-        {shown === 'inventory' && <Inventory st={st} name={name} onPick={() => setPicking(true)} />}
-        {shown === 'shop' && <Shop st={st} />}
+        {shown === 'pets' && <Pets st={st} />}
+        {shown === 'customise' && <Customise st={st} name={name} onPick={() => setPicking(true)} />}
         {shown === 'achievements' && <Achievements st={st} />}
         {shown === 'leaderboard' && <LeaderboardTab st={st} />}
       </div>
@@ -186,6 +191,7 @@ const EVENT_ICON: Record<ProfileEvent['kind'], string> = {
 function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
   const on = st.prefs.enabled
   const go = useStore((s) => s.go)
+  const [allRecent, setAllRecent] = useState(false)
   if (!on)
     return (
       <div className="flex flex-col gap-4">
@@ -202,18 +208,17 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
       </div>
     )
   const s = st.stats
+  // The rest are on Stats.
   const tiles: [string, string, string][] = [
-    ['Topics finished', n(s.topics), '📖'],
-    ['Weeks completed', n(s.weeks), '📅'],
-    ['Deck reviews', n(s.decks), '🃏'],
     ['Cards reviewed', n(s.reviews), '🧠'],
     ['Best streak', `${s.bestStreak} day${s.bestStreak === 1 ? '' : 's'}`, '🔥'],
     ['Achievements', `${st.achievements.length} / ${ACHIEVEMENTS.length}`, '🏅']
   ]
+  const recent = allRecent ? st.recent : st.recent.slice(0, 8)
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
       <div className="flex flex-col gap-5">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-3 gap-3">
           {tiles.map(([label, value, emoji]) => (
             <div key={label} className="rounded-xl border border-line bg-surface p-4">
               <div className="text-[1.2rem]">{emoji}</div>
@@ -229,7 +234,7 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
           </div>
           {st.recent.length ? (
             <ul className="divide-y divide-line">
-              {st.recent.slice(0, 15).map((e) => (
+              {recent.map((e) => (
                 <li key={e.id} className="flex items-center gap-3 px-5 py-2.5 text-[0.9rem]">
                   <span className="text-[1.05rem]">{EVENT_ICON[e.kind]}</span>
                   <span className="min-w-0 flex-1 truncate">{e.label}</span>
@@ -250,11 +255,18 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
           ) : (
             <p className="px-5 pb-5 text-muted">Finish a topic or a flashcard review to start earning.</p>
           )}
+          {st.recent.length > 8 && (
+            <button className="w-full border-t border-line px-5 py-2.5 text-left text-[0.85rem] font-semibold text-muted hover:text-ink" onClick={() => setAllRecent((v) => !v)}>
+              {allRecent ? 'Show less' : `Show all ${st.recent.length}`}
+            </button>
+          )}
         </Card>
       </div>
       <div className="flex flex-col gap-5">
-        <Card>
-          <h2 className="font-semibold">Ways to earn</h2>
+        <details className="group rounded-2xl border border-line bg-surface p-5">
+          <summary className="cursor-pointer list-none font-semibold">
+            Ways to earn <span className="ml-1 text-[0.82rem] font-normal text-muted group-open:hidden">· show</span>
+          </summary>
           <ul className="mt-3 flex flex-col gap-2.5 text-[0.88rem]">
             <Earn what="Finish a topic" xp={XP.topic} />
             <Earn what="Complete a week (every topic)" xp={XP.week} coins={COINS.week} />
@@ -267,10 +279,10 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
             <Earn what="Top the weekly leaderboard" coins={COINS.weeklyWin} />
           </ul>
           <p className="mt-3 text-[0.8rem] text-muted">Your pet multiplies the coins you earn (not achievements or leaderboard bonuses).</p>
-          <Button size="sm" className="mt-3" onClick={() => go({ name: 'profile', tab: 'shop' })}>
-            <ShoppingBag className="size-4" /> Visit the shop
+          <Button size="sm" className="mt-3" onClick={() => go({ name: 'profile', tab: 'pets' })}>
+            <ShoppingBag className="size-4" /> Buy an egg
           </Button>
-        </Card>
+        </details>
         <Card>
           <h2 className="font-semibold">Settings</h2>
           <div className="mt-3 flex flex-col gap-3">
@@ -322,16 +334,15 @@ function lockText(c: Cosmetic): string {
   return c.achievement ? `Achievement: ${ACHIEVEMENTS.find((a) => a.id === c.achievement)?.name ?? c.achievement}` : `Level ${c.level}`
 }
 
-function Inventory({ st, name, onPick }: { st: ProfileState; name: string | null; onPick: () => void }) {
-  const go = useStore((s) => s.go)
-  const earned = new Set(st.achievements.map((a) => a.id))
+function Pets({ st }: { st: ProfileState }) {
+  const shop = useRef<HTMLDivElement>(null)
   return (
     <div className="flex flex-col gap-9">
       <Section
-        title="Pets"
+        title="Your pets"
         hint="The pet that’s out wanders along the top bar and multiplies your coins. Click it there to let it sleep."
         action={
-          <Button size="sm" onClick={() => go({ name: 'profile', tab: 'shop' })}>
+          <Button size="sm" onClick={() => shop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
             <ShoppingBag className="size-4" /> Buy an egg
           </Button>
         }
@@ -376,6 +387,19 @@ function Inventory({ st, name, onPick }: { st: ProfileState; name: string | null
         </Section>
       )}
 
+      <div ref={shop} className="scroll-mt-4">
+        <Section title="Eggs to buy" hint={`Each hatches after ${HATCH_REVIEWS} card reviews. Ocean and woodland eggs have pets of their own.`}>
+          <Shop st={st} />
+        </Section>
+      </div>
+    </div>
+  )
+}
+
+function Customise({ st, name, onPick }: { st: ProfileState; name: string | null; onPick: () => void }) {
+  const earned = new Set(st.achievements.map((a) => a.id))
+  return (
+    <div className="flex flex-col gap-9">
       <Section title="Profile picture" action={<Button size="sm" onClick={onPick}>Change</Button>}>
         <div className="flex items-center gap-3">
           <Avatar value={st.prefs.avatar} pets={st.pets} size={56} />
@@ -567,12 +591,12 @@ function AvatarPicker({ open, st, onClose }: { open: boolean; st: ProfileState; 
 
 function Shop({ st }: { st: ProfileState }) {
   const [busy, setBusy] = useState<EggKind | null>(null)
-  const go = useStore((s) => s.go)
+  const owned = new Set(st.pets.map((p) => p.species))
   const buy = async (kind: EggKind) => {
     setBusy(kind)
     try {
       useProfile.getState().set(await api.profile.buyEgg({ kind }))
-      toast(`${EGGS[kind].name} bought! It hatches after ${HATCH_REVIEWS} card reviews.`, 'good', { label: 'See it', run: () => go({ name: 'profile', tab: 'inventory' }) })
+      toast(`${EGGS[kind].name} bought! It hatches after ${HATCH_REVIEWS} card reviews.`, 'good')
     } catch (e) {
       toast(errorText(e), 'bad')
     } finally {
@@ -581,14 +605,6 @@ function Shop({ st }: { st: ProfileState }) {
   }
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-xl text-muted">
-          Eggs hatch into pets after {HATCH_REVIEWS} card reviews. The pet that’s out multiplies the coins you earn, so a rarer one pays for itself.
-        </p>
-        <Chip>
-          <Coin /> <span className="tabular">{n(st.coins)}</span>
-        </Chip>
-      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {(Object.keys(EGGS) as EggKind[]).map((k) => {
           const egg = EGGS[k]
@@ -613,6 +629,18 @@ function Shop({ st }: { st: ProfileState }) {
                     <span className="tabular w-10 text-right text-muted">×{RARITY_INFO[r].multiplier}</span>
                   </div>
                 ))}
+              </div>
+              <div className="flex flex-wrap gap-1.5" aria-label="Pets it can hatch">
+                {RARITIES.flatMap((r) => EGG_SPECIES[k][r].map((sp) => ({ sp, r }))).map(({ sp, r }) => {
+                  const have = owned.has(sp.id)
+                  return (
+                    <span key={sp.id} title={have ? `${RARITY_INFO[r].name} ${sp.name}` : `${RARITY_INFO[r].name} · not hatched yet`} className="grid size-9 place-items-center rounded-lg bg-surface-2">
+                      <span className={cx(!have && 'opacity-35 brightness-0 dark:invert')}>
+                        <PetArt species={sp.id} size={28} />
+                      </span>
+                    </span>
+                  )
+                })}
               </div>
               <Button variant="primary" className="justify-center" disabled={short} loading={busy === k} onClick={() => void buy(k)}>
                 Buy for <Coin /> {egg.price}

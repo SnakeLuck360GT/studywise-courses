@@ -5,7 +5,7 @@
 // asleep the eyes close and the head drops. Epic and legendary pets sparkle.
 
 import { useId, type ReactNode } from 'react'
-import { speciesOf, type Rarity } from '@shared/profile'
+import { speciesOf, type EggKind, type Rarity } from '@shared/profile'
 import { cx } from './ui'
 
 export type PetMode = 'idle' | 'walk' | 'hop' | 'sleep'
@@ -625,7 +625,334 @@ const holycow: SpriteDef = {
   )
 }
 
-const SPRITES: Record<string, SpriteDef> = { chick, cat, dog, rabbit, hamster, turtle, fox, panda, koala, otter, penguin, owl, octopus, peacock, sloth, dragon, unicorn, trex, holycow }
+// ---------------------------------------------------------------------------
+// Ocean egg
+
+const crab: SpriteDef = {
+  grads: { body: ['#ff8a6b', '#e2452d'] },
+  shadow: { cx: 32, rx: 18 },
+  draw: ({ asleep, g }) => (
+    <>
+      <Leg k="a" x={18} y={44} w={3} h={10} fill="#d63c26" />
+      <Leg k="b" x={24} y={46} w={3} h={9} fill="#d63c26" />
+      <Leg k="c" x={37} y={46} w={3} h={9} fill="#d63c26" />
+      <Leg k="d" x={43} y={44} w={3} h={10} fill="#d63c26" />
+      <g className="sprite-wing">
+        <path d="M14 38 C 8 36, 5 30, 8 25 C 10 28, 13 28, 14 26 C 16 30, 16 34, 14 38 Z" fill={g('body')} />
+      </g>
+      <path className="sprite-tail" d="M50 38 C 56 36, 59 30, 56 25 C 54 28, 51 28, 50 26 C 48 30, 48 34, 50 38 Z" fill={g('body')} />
+      <ellipse cx={32} cy={40} rx={16} ry={10} fill={g('body')} />
+      <ellipse cx={32} cy={44} rx={10} ry={4} fill="#ffb39e" />
+      <g className="sprite-head">
+        <rect x={25} y={24} width={2.4} height={8} rx={1.2} fill="#e2452d" />
+        <rect x={36.6} y={24} width={2.4} height={8} rx={1.2} fill="#e2452d" />
+        <circle cx={26.2} cy={24} r={3.8} fill="#fff" />
+        <circle cx={37.8} cy={24} r={3.8} fill="#fff" />
+        <Eye x={26.2} y={24.2} r={2} asleep={asleep} />
+        <Eye x={37.8} y={24.2} r={2} asleep={asleep} />
+        <Smile x={32} y={39} w={2.6} />
+        <Blush x={24.6} y={38.6} />
+        <Blush x={39.4} y={38.6} />
+      </g>
+    </>
+  )
+}
+
+const clownfish: SpriteDef = {
+  grads: { body: ['#ffa94d', '#f26b1d'] },
+  shadow: { cx: 32, rx: 12 },
+  draw: ({ asleep, g }) => (
+    <g className="sprite-float">
+      <path className="sprite-tail" d="M46 36 L57 27 C 58 33, 58 39, 57 45 Z" fill="#f26b1d" stroke="#2b2b38" strokeWidth={1.2} strokeLinejoin="round" />
+      <path d="M26 24 C 30 17, 40 17, 43 25 Z" fill="#f58a33" stroke="#2b2b38" strokeWidth={1.2} strokeLinejoin="round" />
+      <ellipse cx={31} cy={36} rx={17} ry={12} fill={g('body')} stroke="#2b2b38" strokeWidth={1.2} />
+      <path d="M23 25.4 C 20.6 30, 20.6 42, 23 46.6 C 26 46.8, 27.4 46.4, 28 46 C 25.8 41, 25.8 31, 28 26 C 26.6 25.4, 24.8 25.2, 23 25.4 Z" fill="#fff" stroke="#2b2b38" strokeWidth={1} />
+      <path d="M36 24.6 C 33.6 30, 33.6 42, 36 47.4 C 38.4 47.2, 40 46.6, 40.6 46.2 C 38.6 41, 38.6 31, 40.6 25.8 C 39 25, 37.6 24.6, 36 24.6 Z" fill="#fff" stroke="#2b2b38" strokeWidth={1} />
+      <path className="sprite-wing" d="M30 41 C 32 46, 36 48, 38 46 C 36 44, 34 42, 30 41 Z" fill="#f26b1d" stroke="#2b2b38" strokeWidth={1} strokeLinejoin="round" />
+      <g className="sprite-head">
+        <Eye x={19.4} y={33} r={2.6} asleep={asleep} />
+        <Smile x={16.6} y={39} w={1.8} />
+        <Blush x={20.4} y={39.4} />
+      </g>
+    </g>
+  )
+}
+
+const seal: SpriteDef = {
+  grads: { body: ['#c9d3e0', '#8e9cb3'] },
+  shadow: { cx: 33, rx: 19 },
+  draw: ({ asleep, g }) => (
+    <>
+      <path className="sprite-tail" d="M48 50 C 54 47, 58 48, 59 52 C 56 52, 53 53, 51 56 Z" fill="#8e9cb3" />
+      <path d="M14 34 C 14 24, 24 20, 30 26 C 38 32, 50 40, 50 50 C 50 56, 40 56, 32 56 C 20 56, 14 46, 14 34 Z" fill={g('body')} />
+      <ellipse cx={26} cy={46} rx={8} ry={7} fill="#e6ebf2" />
+      <path className="sprite-wing" d="M30 46 C 34 50, 36 54, 34 56 C 30 55, 28 51, 30 46 Z" fill="#7f8da5" />
+      <circle cx={40} cy={44} r={1.2} fill="#7f8da5" />
+      <circle cx={44} cy={48} r={1} fill="#7f8da5" />
+      <g className="sprite-head">
+        <ellipse cx={17.6} cy={35} rx={4.6} ry={3.4} fill="#eef2f7" />
+        <ellipse cx={15} cy={33} rx={1.6} ry={1.2} fill={INK} />
+        <path d="M13 36 l-5 -1 M13 37.4 l-5 1 M20 36 l5 -1 M20 37.4 l5 1" stroke="#6b7890" strokeWidth={0.6} />
+        <Eye x={17} y={28.4} r={2.4} asleep={asleep} />
+        <Eye x={24} y={28.4} r={2.4} asleep={asleep} />
+        <Blush x={22.6} y={34} />
+      </g>
+    </>
+  )
+}
+
+const JELLY = [
+  ['a', 'M22 36 C 20 42, 24 46, 21 52'],
+  ['b', 'M28 37 C 27 44, 30 48, 28 55'],
+  ['c', 'M36 37 C 37 44, 34 48, 36 55'],
+  ['d', 'M42 36 C 44 42, 40 46, 43 52']
+] as const
+
+const jellyfish: SpriteDef = {
+  grads: { bell: ['#e9c9ff', '#a46bf0'] },
+  shadow: { cx: 32, rx: 11 },
+  draw: ({ asleep, g }) => (
+    <g className="sprite-float">
+      {JELLY.map(([k, d]) => (
+        <path key={k} className={`sprite-leg sprite-leg-${k} sprite-tentacle`} d={d} stroke="#c79bf7" strokeWidth={2.4} fill="none" strokeLinecap="round" />
+      ))}
+      <path d="M16 36 C 16 20, 48 20, 48 36 C 44 38, 41 35, 38 38 C 35 35, 32 38, 29 35 C 26 38, 23 35, 20 38 C 18 37, 17 37, 16 36 Z" fill={g('bell')} opacity={0.95} />
+      <ellipse cx={26} cy={24} rx={4} ry={2.2} fill="#fff" opacity={0.55} transform="rotate(-20 26 24)" />
+      <g className="sprite-head">
+        <Eye x={27} y={30} r={2.2} asleep={asleep} />
+        <Eye x={37} y={30} r={2.2} asleep={asleep} />
+        <Smile x={32} y={33.4} w={1.8} />
+        <Blush x={23.4} y={33} />
+        <Blush x={40.6} y={33} />
+      </g>
+    </g>
+  )
+}
+
+const whale: SpriteDef = {
+  grads: { body: ['#6fb6ff', '#2c6fd6'] },
+  shadow: { cx: 32, rx: 20 },
+  draw: ({ asleep, g }) => (
+    <>
+      <path className="sprite-tail" d="M48 40 C 52 34, 54 28, 52 22 C 56 22, 60 20, 61 16 C 62 22, 59 26, 55 28 C 58 30, 61 33, 61 37 C 57 34, 54 33, 52 34 C 51 37, 50 39, 48 40 Z" fill="#3d83e6" />
+      <path d="M8 40 C 8 28, 20 22, 32 24 C 44 26, 52 34, 50 44 C 48 52, 36 55, 26 55 C 14 55, 8 50, 8 40 Z" fill={g('body')} />
+      <path d="M9 44 C 14 52, 30 54, 44 50 C 40 54, 30 56, 24 55.6 C 14 55, 10 50, 9 44 Z" fill="#dff0ff" />
+      <path d="M14 47 l26 0 M15 50 l22 0" stroke="#b5d6f7" strokeWidth={0.9} />
+      <path className="sprite-wing" d="M28 46 C 32 50, 36 52, 38 51 C 36 48, 33 46, 28 46 Z" fill="#2c6fd6" />
+      <g className="sprite-spout" fill="none" stroke="#8fd0ff" strokeWidth={1.6} strokeLinecap="round">
+        <path d="M27 22 C 26 17, 23 15, 20 15 M27 22 C 28 17, 31 15, 34 15 M27 22 V14" />
+      </g>
+      <g className="sprite-head">
+        <Eye x={17.4} y={37.4} r={2.4} asleep={asleep} />
+        <Smile x={13.6} y={43.4} w={2.6} />
+        <Blush x={21.6} y={42.2} />
+      </g>
+    </>
+  )
+}
+
+const narwhal: SpriteDef = {
+  grads: { body: ['#c4e4ff', '#7fb2ea'], tusk: ['#fff6cf', '#f2c64a'] },
+  shadow: { cx: 33, rx: 19 },
+  draw: ({ asleep, g }) => (
+    <>
+      <path className="sprite-tail" d="M48 40 C 52 34, 54 28, 52 22 C 56 22, 60 20, 61 16 C 62 22, 59 26, 55 28 C 58 30, 61 33, 61 37 C 57 34, 54 33, 52 34 C 51 37, 50 39, 48 40 Z" fill="#8bb9ec" />
+      <path d="M15 27.6 L1.6 16 L17.6 25.4 Z" fill={g('tusk')} />
+      <path d="M5 19.4 l1.4 -1.4 M8.6 22.4 l1.4 -1.4 M12.2 25.2 l1.4 -1.4" stroke="#d9a520" strokeWidth={0.9} />
+      <path d="M10 40 C 10 28, 22 24, 32 25 C 44 26, 52 34, 50 44 C 48 52, 36 55, 27 55 C 16 55, 10 50, 10 40 Z" fill={g('body')} />
+      <path d="M11 44 C 16 52, 30 54, 44 50 C 40 54, 30 56, 25 55.6 C 16 55, 12 50, 11 44 Z" fill="#f2f9ff" />
+      <circle cx={34} cy={33} r={1.4} fill="#8fb0d6" />
+      <circle cx={40} cy={36} r={1.1} fill="#8fb0d6" />
+      <circle cx={30} cy={30} r={0.9} fill="#8fb0d6" />
+      <path className="sprite-wing" d="M30 46 C 34 50, 38 52, 40 51 C 38 48, 35 46, 30 46 Z" fill="#7fb2ea" />
+      <g className="sprite-head">
+        <Eye x={19} y={36.6} r={2.4} asleep={asleep} />
+        <Smile x={15.4} y={42.6} w={2.4} />
+        <Blush x={23} y={41.6} />
+      </g>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Woodland egg
+
+const hedgehog: SpriteDef = {
+  grads: { spikes: ['#9c7a5b', '#5e4430'], face: ['#f5dcc0', '#e3b98f'] },
+  shadow: { cx: 33, rx: 17 },
+  draw: ({ asleep, g }) => (
+    <>
+      <Leg k="a" x={24} y={47} w={4.4} h={8} fill="#7a5a40" />
+      <Leg k="b" x={40} y={47} w={4.4} h={8} fill="#7a5a40" />
+      <path d="M20 46 L18 36 L23 38 L22 28 L28 32 L30 22 L34 29 L39 21 L41 30 L47 25 L46 33 L53 31 L50 38 L56 40 L50 44 L52 49 Z" fill={g('spikes')} />
+      <ellipse cx={36} cy={44} rx={14} ry={8} fill="#6e5038" />
+      <Leg k="c" x={43} y={48} w={4.4} h={7.6} fill="#8a6a4e" />
+      <Leg k="d" x={27} y={48} w={4.4} h={7.6} fill="#8a6a4e" />
+      <g className="sprite-head">
+        <path d="M24 34 C 18 34, 10 40, 9 44 C 14 47, 22 48, 26 46 Z" fill={g('face')} />
+        <circle cx={9.4} cy={44} r={1.8} fill={INK} />
+        <circle cx={22} cy={33.4} r={3} fill="#e3b98f" />
+        <circle cx={22} cy={33.4} r={1.6} fill="#ffc2cf" />
+        <Eye x={17} y={40} r={2.1} asleep={asleep} />
+        <Blush x={20.4} y={44} />
+      </g>
+    </>
+  )
+}
+
+const frog: SpriteDef = {
+  grads: { body: ['#9be36b', '#4fb540'] },
+  shadow: { cx: 32, rx: 17 },
+  draw: ({ asleep, g }) => (
+    <>
+      <path className="sprite-leg sprite-leg-a" d="M44 44 C 54 42, 56 50, 50 55 L 42 55 Z" fill="#45a137" />
+      <path className="sprite-leg sprite-leg-b" d="M20 44 C 10 42, 8 50, 14 55 L 22 55 Z" fill="#45a137" />
+      <ellipse cx={32} cy={42} rx={16} ry={12} fill={g('body')} />
+      <ellipse cx={32} cy={46} rx={10} ry={6.4} fill="#e6f8c9" />
+      <Leg k="c" x={36} y={48} w={4.6} h={7.4} fill="#5cc148" foot="#45a137" />
+      <Leg k="d" x={23} y={48} w={4.6} h={7.4} fill="#5cc148" foot="#45a137" />
+      <g className="sprite-head">
+        <circle cx={24} cy={28} r={6.4} fill={g('body')} />
+        <circle cx={40} cy={28} r={6.4} fill={g('body')} />
+        <BigEye x={24} y={27.6} r={4} asleep={asleep} />
+        <BigEye x={40} y={27.6} r={4} asleep={asleep} />
+        <path d="M24 38 Q32 43 40 38" stroke={INK} strokeWidth={1.2} fill="none" strokeLinecap="round" />
+        <Blush x={21} y={37} />
+        <Blush x={43} y={37} />
+      </g>
+    </>
+  )
+}
+
+const deer: SpriteDef = {
+  grads: { body: ['#d8a06a', '#b0743f'] },
+  draw: ({ asleep, g }) => (
+    <>
+      <Leg k="a" x={25} y={43} w={4} h={13} fill="#9a6232" foot="#4a3020" />
+      <Leg k="b" x={43} y={43} w={4} h={13} fill="#9a6232" foot="#4a3020" />
+      <path className="sprite-tail" d="M50 34 C 54 32, 55 36, 52 38 Z" fill="#fff4e6" />
+      <ellipse cx={37} cy={38} rx={14} ry={8.6} fill={g('body')} />
+      <circle cx={36} cy={35} r={1.2} fill="#fff4e6" />
+      <circle cx={41} cy={33.6} r={1.1} fill="#fff4e6" />
+      <circle cx={45} cy={36} r={1} fill="#fff4e6" />
+      <circle cx={32} cy={33.4} r={0.9} fill="#fff4e6" />
+      <Leg k="c" x={46} y={44} w={4} h={12} fill="#b37c48" foot="#4a3020" />
+      <Leg k="d" x={28} y={44} w={4} h={12} fill="#b37c48" foot="#4a3020" />
+      <g className="sprite-head">
+        <path d="M18 18 L16 10 M18 18 L22 9 M16.6 13 L13 11 M20 12.4 L23.6 12 M26 18 L27 10 M26 18 L31 11 M27 13 L24.6 10.4" stroke="#7a5230" strokeWidth={1.7} fill="none" strokeLinecap="round" />
+        <path d="M27 32 L24 22 L30 28 Z" fill="#c78b52" />
+        <ellipse cx={14.6} cy={21} rx={4} ry={2.2} transform="rotate(-25 14.6 21)" fill="#c78b52" />
+        <ellipse cx={29} cy={21} rx={4} ry={2.2} transform="rotate(25 29 21)" fill="#c78b52" />
+        <ellipse cx={21} cy={26} rx={7.6} ry={7} fill={g('body')} />
+        <ellipse cx={16} cy={30} rx={4.4} ry={3.4} fill="#f5e0c8" />
+        <ellipse cx={13.4} cy={29} rx={1.3} ry={1} fill={INK} />
+        <Eye x={19.4} y={24.4} r={2.2} asleep={asleep} />
+        <Blush x={23.4} y={29} />
+      </g>
+    </>
+  )
+}
+
+const raccoon: SpriteDef = {
+  grads: { body: ['#b9bfca', '#858d9c'] },
+  draw: ({ asleep, g }) => (
+    <>
+      <Leg k="a" x={24} y={45} fill="#4a4f5c" />
+      <Leg k="b" x={40} y={45} fill="#4a4f5c" />
+      <g className="sprite-tail">
+        <path d="M47 41 C 54 40, 59 33, 57 25" stroke="#9aa1ad" strokeWidth={6.4} fill="none" strokeLinecap="round" />
+        <path d="M52.6 38.4 l3.4 -2.8 M55.6 33.6 l2.8 -1.2 M57 28.4 l2.6 0" stroke="#3a3e48" strokeWidth={2.6} strokeLinecap="round" />
+      </g>
+      <ellipse cx={37} cy={43} rx={13} ry={9} fill={g('body')} />
+      <ellipse cx={33} cy={47} rx={7} ry={3.4} fill="#e4e7ec" />
+      <Leg k="c" x={43} y={46} h={9.6} fill="#5a606e" />
+      <Leg k="d" x={27} y={46} h={9.6} fill="#5a606e" />
+      <g className="sprite-head">
+        <path d="M13 25 L13 17 L20 22 Z M23 22 L29 16 L29.6 25 Z" fill="#858d9c" />
+        <path d="M14.4 23.4 L14.4 19.6 L18 22.2 Z M24.6 21.8 L27.8 18.8 L28 23 Z" fill="#e4e7ec" />
+        <circle cx={21} cy={31} r={10} fill={g('body')} />
+        <path d="M11.6 30 C 14 26, 26 26, 29 30 C 27 33, 24 33, 21 31.6 C 18 33, 14 33, 11.6 30 Z" fill="#3a3e48" />
+        <ellipse cx={15} cy={35.6} rx={5} ry={3.4} fill="#eef0f4" />
+        <ellipse cx={11.4} cy={34.6} rx={1.5} ry={1.1} fill={INK} />
+        <Eye x={17.6} y={29.8} r={2.2} asleep={asleep} color="#fff" shine={INK} />
+        <Eye x={24.4} y={29.8} r={2.2} asleep={asleep} color="#fff" shine={INK} />
+        <Blush x={22.4} y={35.6} />
+      </g>
+    </>
+  )
+}
+
+const bear: SpriteDef = {
+  grads: { body: ['#a8764a', '#7a4f2c'] },
+  shadow: { cx: 34, rx: 19 },
+  draw: ({ asleep, g }) => (
+    <>
+      <Leg k="a" x={23} y={44} w={7} h={11} fill="#6a4324" />
+      <Leg k="b" x={41} y={44} w={7} h={11} fill="#6a4324" />
+      <ellipse cx={37} cy={40} rx={16} ry={12} fill={g('body')} />
+      <ellipse cx={33} cy={46} rx={8} ry={4} fill="#c99a6c" />
+      <Leg k="c" x={45} y={45} w={7} h={10.4} fill="#80542f" foot="#5a381c" />
+      <Leg k="d" x={27} y={45} w={7} h={10.4} fill="#80542f" foot="#5a381c" />
+      <g className="sprite-head">
+        <circle cx={13.6} cy={21.4} r={4.4} fill="#8a5a33" />
+        <circle cx={13.6} cy={21.4} r={2.2} fill="#d8a77a" />
+        <circle cx={28.4} cy={21.4} r={4.4} fill="#8a5a33" />
+        <circle cx={28.4} cy={21.4} r={2.2} fill="#d8a77a" />
+        <circle cx={21} cy={30} r={11} fill={g('body')} />
+        <ellipse cx={17.4} cy={34.4} rx={5.6} ry={4.2} fill="#e3c19c" />
+        <ellipse cx={15.6} cy={32.6} rx={2} ry={1.4} fill={INK} />
+        <path d="M15.6 34 v1.6 m0 0 q-1 1.2 -2.4 1 m2.4 -1 q1 1.2 2.4 1" stroke={INK} strokeWidth={0.9} fill="none" strokeLinecap="round" />
+        <Eye x={16.4} y={26.8} r={2.3} asleep={asleep} />
+        <Eye x={24.6} y={26.8} r={2.3} asleep={asleep} />
+        <Blush x={25.4} y={33} />
+      </g>
+    </>
+  )
+}
+
+const KITSUNE_TAILS = ['M46 40 C 56 40, 60 30, 56 20', 'M46 40 C 58 44, 63 36, 62 28', 'M46 40 C 54 34, 54 24, 48 17']
+
+const kitsune: SpriteDef = {
+  grads: { body: ['#fffaf2', '#efe2cf'], tail: ['#fffdf8', '#f3dcc0'] },
+  draw: ({ asleep, g }) => (
+    <>
+      <Leg k="a" x={24} y={44} fill="#e8d6bd" foot="#d1453b" />
+      <Leg k="b" x={40} y={44} fill="#e8d6bd" foot="#d1453b" />
+      <g className="sprite-tail">
+        {KITSUNE_TAILS.map((d) => (
+          <g key={d}>
+            <path d={d} stroke="#e9d4b6" strokeWidth={7.4} fill="none" strokeLinecap="round" />
+            <path d={d} stroke={g('tail')} strokeWidth={5.6} fill="none" strokeLinecap="round" />
+          </g>
+        ))}
+        <circle cx={56} cy={20} r={2.6} fill="#e8513f" />
+        <circle cx={62} cy={28} r={2.6} fill="#e8513f" />
+        <circle cx={48} cy={17} r={2.6} fill="#e8513f" />
+      </g>
+      <ellipse cx={37} cy={42} rx={13} ry={9} fill={g('body')} />
+      <path d="M30 36 q3 -3 6 0 M40 36 q3 -3 6 0" stroke="#e8513f" strokeWidth={1.4} fill="none" strokeLinecap="round" />
+      <Leg k="c" x={43} y={45} h={10} fill="#f3e6d3" foot="#d1453b" />
+      <Leg k="d" x={27} y={45} h={10} fill="#f3e6d3" foot="#d1453b" />
+      <g className="sprite-head">
+        <path d="M12.6 27 L12 14.6 L21 22 Z M22 22 L29.6 13.6 L30.6 25.6 Z" fill="#fbf1e2" />
+        <path d="M14 24.6 L13.8 18 L18.6 22 Z M23.6 22.2 L28 17.4 L28.6 24 Z" fill="#e8513f" />
+        <circle cx={21} cy={31} r={10} fill={g('body')} />
+        <path d="M10.8 34 C 14 31, 18 31, 21 34 C 18 37.6, 13.4 37.6, 10.8 34 Z" fill="#fffdf9" />
+        <circle cx={10.6} cy={33.6} r={1.4} fill={INK} />
+        <path d="M17 27 l3 -1.6 M24.4 27 l3 -1.6" stroke="#e8513f" strokeWidth={1.3} strokeLinecap="round" />
+        <path d="M21 22.4 l1.4 2.4 l-1.4 2.4 l-1.4 -2.4 Z" fill="#e8513f" />
+        <Eye x={18} y={30} r={2.3} asleep={asleep} />
+        <Eye x={25.4} y={30} r={2.3} asleep={asleep} />
+        <Blush x={23.6} y={35} />
+      </g>
+    </>
+  )
+}
+
+const SPRITES: Record<string, SpriteDef> = {
+  chick, cat, dog, rabbit, hamster, turtle, fox, panda, koala, otter, penguin, owl, octopus, peacock, sloth, dragon, unicorn, trex, holycow,
+  crab, clownfish, seal, jellyfish, whale, narwhal, hedgehog, frog, deer, raccoon, bear, kitsune
+}
 
 export const hasSprite = (species: string) => species in SPRITES
 
@@ -681,14 +1008,16 @@ const above = `0,0 64,0 64,35.5 ${[...ZIG].reverse().map(([x, y]) => `${x},${y}`
 const below = `0,64 64,64 64,35.5 ${[...ZIG].reverse().map(([x, y]) => `${x},${y}`).join(' ')} 0,35.5`
 const CRACKS = ['M37 13 l2.6 4.2 l-2.4 3 l3 3.4', 'M22.6 21 l3.6 2.4 l-1.2 3.8 l3.8 1.4']
 
-const EGG_LOOK: Record<'basic' | 'golden', { shell: [string, string]; spot: string; crack: string }> = {
+const EGG_LOOK: Record<EggKind, { shell: [string, string]; spot: string; crack: string }> = {
   basic: { shell: ['#fffaf0', '#ecdcbe'], spot: '#dcc39a', crack: '#8a6b3d' },
-  golden: { shell: ['#fff4b8', '#f0ae18'], spot: '#e39410', crack: '#9a5f00' }
+  golden: { shell: ['#fff4b8', '#f0ae18'], spot: '#e39410', crack: '#9a5f00' },
+  ocean: { shell: ['#d9f3ff', '#5fb4ec'], spot: '#ffffff', crack: '#1f5f99' },
+  woodland: { shell: ['#e6f3cf', '#8fbf63'], spot: '#6e9a45', crack: '#3f5d22' }
 }
 
-export function EggArt({ kind = 'basic', size, cracks = 0, open = false, className }: { kind?: 'basic' | 'golden'; size: number; cracks?: number; open?: boolean; className?: string }) {
+export function EggArt({ kind = 'basic', size, cracks = 0, open = false, className }: { kind?: EggKind; size: number; cracks?: number; open?: boolean; className?: string }) {
   const u = useId().replace(/:/g, '')
-  const look = EGG_LOOK[kind]
+  const look = EGG_LOOK[kind] ?? EGG_LOOK.basic
   const shell = `egg-${u}-shell`
   const top = `egg-${u}-top`
   const bottom = `egg-${u}-bottom`
@@ -699,6 +1028,8 @@ export function EggArt({ kind = 'basic', size, cracks = 0, open = false, classNa
       <ellipse cx={40} cy={47} rx={1.8} ry={1.4} fill={look.spot} />
       <ellipse cx={42} cy={24} rx={2} ry={1.5} fill={look.spot} />
       <ellipse cx={30} cy={50.5} rx={1.4} ry={1.1} fill={look.spot} />
+      {kind === 'ocean' && <path d="M14 40 q4.5 -3 9 0 t9 0 t9 0 t9 0 M16 47 q4 -2.6 8 0 t8 0 t8 0 t8 0" stroke="#fff" strokeWidth={1.6} fill="none" opacity={0.75} strokeLinecap="round" />}
+      {kind === 'woodland' && <path d="M38 14 c5 1 7 6 4 10 c-4 -1 -6 -5 -4 -10 Z M18 44 c-1 -5 3 -8 7 -7 c0 4 -3 7 -7 7 Z" fill="#5d8a37" opacity={0.85} />}
       <ellipse cx={24} cy={17} rx={3.6} ry={6.4} transform="rotate(24 24 17)" fill="#fff" opacity={0.6} />
       {CRACKS.slice(0, Math.min(cracks, 2)).map((d) => (
         <path key={d} className="egg-crack" d={d} stroke={look.crack} strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />

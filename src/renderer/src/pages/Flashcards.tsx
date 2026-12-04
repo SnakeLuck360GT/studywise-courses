@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { keyLabel } from '@shared/keymap'
-import { X, Undo2, Pencil, MessageCircleQuestion, PartyPopper, Check } from 'lucide-react'
+import { X, Undo2, Pencil, MessageCircleQuestion, PartyPopper, Check, Minus } from 'lucide-react'
 import type { Card as CardT, ReviewState } from '@shared/types'
-import { DEFAULT_SCHEDULER, isLearnt, nextReviewDays, schedule, withDefaults, type SchedulerKind } from '@shared/scheduler'
+import { DEFAULT_SCHEDULER, PILE_DONE, isLearnt, nextReviewDays, pileStep, schedule, startStep, withDefaults, type SchedulerKind } from '@shared/scheduler'
 import { DEFAULT_RETENTION } from '@shared/fsrs'
 import { RED_GAP } from '@shared/cardPile'
 import { startReviewAll, type ReviewAllOrder, type ReviewAllProgress } from '@shared/reviewAll'
@@ -21,8 +21,10 @@ import { CardEditor, type CardDraft } from '../components/CardEditor'
 // Red, yellow, green, the way StudySmarter does it. Cards come in sets of 15.
 // A new card is learnt after two greens (the first makes it light green);
 // yellow sends it to the back of the set and red brings it back three cards
-// later. A card you've already learnt needs one green to count as reviewed; a
-// yellow or red puts it through learning again. Spaced repetition itself is in
+// later. Red also undoes its greens: then it takes three (blank, light green,
+// learnt). A card you've already learnt needs one green to count as reviewed;
+// a yellow or red puts it through learning again. The steps are pileStep, the
+// same whichever scheduler sets the days. Spaced repetition itself is in
 // trafficReview (src/shared/scheduler.ts).
 const SET_SIZE = 15
 
@@ -40,9 +42,9 @@ const DOT: Record<Colour, string> = {
 const COLOUR_NAME: Record<Colour, string> = {
   new: 'New',
   due: 'To review',
-  red: 'Didn’t know',
-  yellow: 'Sort of',
-  light: 'Knew it once',
+  red: 'Bad',
+  yellow: 'Okay',
+  light: 'Good once',
   learnt: 'Learnt',
   reviewed: 'Reviewed'
 }
@@ -50,19 +52,22 @@ const COLOUR_NAME: Record<Colour, string> = {
 const RATINGS = [
   {
     r: 1 as const,
-    label: 'Didn’t know',
+    label: 'Bad',
+    Icon: X,
     tone: 'bg-bad-soft text-bad hover:bg-bad hover:text-white',
     key: '1'
   },
   {
     r: 2 as const,
-    label: 'Sort of',
+    label: 'Okay',
+    Icon: Minus,
     tone: 'bg-warn-soft text-warn hover:bg-warn hover:text-white',
     key: '2'
   },
   {
     r: 3 as const,
-    label: 'Knew it',
+    label: 'Good',
+    Icon: Check,
     tone: 'bg-good-soft text-good hover:bg-good hover:text-white',
     key: '3'
   }
@@ -73,10 +78,11 @@ export const reviewName = (n: number) => (n === 1 ? '1 week' : `${n} weeks and d
 
 const days = (n: number) => (n < 30 ? `${n} day${n === 1 ? '' : 's'}` : n < 365 ? `${Math.round(n / 30)} mo` : `${(n / 365).toFixed(1)} y`)
 
-/** Where a card starts in a set: learnt ones need one green, part-learnt ones are light green. */
+/** Where a card starts in a set: learnt ones need one green, part-learnt ones are light green, ones left red are red. */
 function startColour(s: ReviewState | null): Colour {
   if (isLearnt(s)) return 'due'
-  return (s?.good_count ?? 0) >= 1 ? 'light' : 'new'
+  const step = startStep(s)
+  return step >= 1 ? 'light' : step < 0 ? 'red' : 'new'
 }
 
 interface Snapshot {
@@ -84,6 +90,7 @@ interface Snapshot {
   prev: ReviewState | null
   queue: string[]
   colours: Record<string, Colour>
+  steps: Record<string, number>
   finishedIds: string[]
   scored: boolean
   reds: Set<string>
@@ -102,6 +109,8 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
   // The set being studied: card ids still to go, in order.
   const [queue, setQueue] = useState<string[]>([])
   const [colours, setColours] = useState<Record<string, Colour>>({})
+  // How far each card is towards done this set (see pileStep).
+  const [steps, setSteps] = useState<Record<string, number>>({})
   // Cards learnt or reviewed this set, in the order you finished them.
   const [finishedIds, setFinishedIds] = useState<string[]>([])
   const [states, setStates] = useState<Record<string, ReviewState | null>>({})
@@ -196,12 +205,15 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
       if (!live) return
       const st: Record<string, ReviewState | null> = {}
       const col: Record<string, Colour> = {}
+      const step: Record<string, number> = {}
       setCards.forEach((c, j) => {
         st[c.id] = list[j]
         col[c.id] = startColour(list[j])
+        step[c.id] = startStep(list[j])
       })
       setStates(st)
       setColours(col)
+      setSteps(step)
       setQueue(setCards.map((c) => c.id))
       setFinishedIds([])
       setScored(new Set())
@@ -217,27 +229,32 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
 
   const card = queue.length ? byId.get(queue[0]) : undefined
   const colour = card ? colours[card.id] : undefined
-  const learnt = card ? isLearnt(states[card.id]) : false
+  // On its review (learnt, and not got wrong this set): one green and it's done.
+  const reviewing = colour === 'due'
+  const step = card ? (steps[card.id] ?? 0) : 0
   useEffect(() => setFlipped(false), [card?.id, queue.length])
 
   /** What each button does to this card, shown under it. */
   const hint = (r: 1 | 2 | 3): string => {
     if (!card) return ''
-    if (r === 1) return learnt ? 'Learn it again · 3 cards on' : 'Back in 3 cards'
-    if (r === 2) return learnt ? 'Learn it again · at the back' : 'To the back'
+    if (r === 1) return reviewing ? 'Learn it again · 3 cards on' : 'Back in 3 cards'
+    if (r === 2) return reviewing ? 'Learn it again · at the back' : 'To the back'
+    const after = pileStep(step, 3, reviewing)
+    if (after < PILE_DONE) return after === 0 ? 'Blank · to the back' : 'Light green · to the back'
     if (kind === 'fsrs') {
       // FSRS sets each card's gap: show it when it already knows the card (one from another scheduler is worked out when you rate it).
       const st = states[card.id]
-      if (!learnt) return colour === 'light' ? 'Learnt' : 'Light green · to the back'
+      if (!reviewing) return 'Learnt'
       if (!st?.stability) return 'Reviewed · FSRS picks the next gap'
       return `Reviewed · next in about ${days(schedule('fsrs', withDefaults(st), 3, new Date(), { retention }).interval)}`
     }
-    if (learnt) return `Reviewed · next in ${days(nextReviewDays(states[card.id]?.interval ?? 0))}`
-    return colour === 'light' ? 'Learnt · next in 1 day' : 'Light green · to the back'
+    if (reviewing) return `Reviewed · next in ${days(nextReviewDays(states[card.id]?.interval ?? 0))}`
+    return 'Learnt · next in 1 day'
   }
 
   const rate = async (r: 1 | 2 | 3) => {
-    if (!card || !flipped || busy) return
+    // You can rate a card without flipping it when you're sure.
+    if (!card || busy) return
     const id = card.id
     const prev = states[id] ?? null
     setBusy(true)
@@ -245,7 +262,9 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
       // StudySmarter's pile mirrors its scheduler, so every rating counts; the others count your first go only.
       const send = kind === 'studysmarter' || !scored.has(id)
       const next = send ? await api.cards.review({ cardId: id, rating: r }) : prev
-      const done = r === 3 && (send ? isLearnt(next) : true)
+      // The pile decides when it's done, the same for every scheduler: after a red, green makes it blank, then light green, then done.
+      const nextStep = pileStep(steps[id] ?? 0, r, colours[id] === 'due')
+      const done = nextStep >= PILE_DONE
       setHistory((h) => [
         ...h,
         {
@@ -253,6 +272,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
           prev,
           queue,
           colours,
+          steps,
           finishedIds,
           scored: scored.has(id),
           reds
@@ -271,8 +291,9 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
       }
       setColours((c) => ({
         ...c,
-        [id]: r === 1 ? 'red' : r === 2 ? 'yellow' : done ? (learnt ? 'reviewed' : 'learnt') : 'light'
+        [id]: r === 1 ? 'red' : r === 2 ? 'yellow' : done ? (colours[id] === 'due' ? 'reviewed' : 'learnt') : nextStep >= 1 ? 'light' : 'new'
       }))
+      setSteps((x) => ({ ...x, [id]: nextStep }))
       const rest = queue.slice(1)
       setQueue(done ? rest : r === 1 ? [...rest.slice(0, RED_GAP), id, ...rest.slice(RED_GAP)] : [...rest, id])
       // The next card starts face down. With one card left it's the same card and the queue
@@ -323,6 +344,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
     setReds(last.reds)
     setQueue(last.queue)
     setColours(last.colours)
+    setSteps(last.steps)
     setFinishedIds(last.finishedIds)
     setHistory(history.slice(0, -1))
     setTimeout(() => setFlipped(true), 0)
@@ -450,7 +472,11 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
               <div
                 key={`${card.id}:${history.length}`}
                 className={cx('flip pop-in flex flex-1 cursor-pointer flex-col select-text', flipped && 'is-flipped')}
-                onClick={() => !flipped && setFlipped(true)}
+                onClick={() => {
+                  // Selecting text on the card doesn't flip it.
+                  if (window.getSelection()?.toString()) return
+                  setFlipped((f) => !f)
+                }}
               >
                 <div className="flip-inner flex-1">
                   <Face label="Question" card={card} colour={colour}>
@@ -499,36 +525,25 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
             </div>
 
             <div className="mx-auto mt-5 w-full max-w-[860px]">
-              {flipped ? (
-                <div className="pop-in grid grid-cols-3 gap-2.5">
-                  {RATINGS.map((x) => (
-                    <button
-                      key={x.r}
-                      onClick={() => rate(x.r)}
-                      disabled={busy}
-                      className={cx(
-                        'flex flex-col items-center gap-0.5 rounded-xl px-2 py-3.5 font-semibold transition-[transform,background,color] duration-300 ease-out-soft active:scale-95',
-                        x.tone
-                      )}
-                    >
-                      <span className="text-[1.05rem]">{x.label}</span>
-                      <span className="text-center text-[0.78rem] font-medium opacity-80">
-                        {hint(x.r)}
-                        {!IS_MOBILE && (
-                          <>
-                            {' '}
-                            · <Kbd className="border-current/30">{x.key}</Kbd>
-                          </>
-                        )}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <Button variant="ink" size="lg" className="w-full justify-center" onClick={() => setFlipped(true)}>
-                  Show answer <Kbd className="ml-2 border-current/30">Space</Kbd>
-                </Button>
-              )}
+              {/* Always there, so you can rate without flipping: the word, with its key (or an icon on a phone) under it. */}
+              <div className="grid grid-cols-3 gap-2.5">
+                {RATINGS.map((x) => (
+                  <button
+                    key={x.r}
+                    onClick={() => rate(x.r)}
+                    disabled={busy}
+                    aria-label={x.label}
+                    title={hint(x.r)}
+                    className={cx(
+                      'flex h-16 flex-col items-center justify-center gap-0.5 rounded-xl font-semibold transition-[transform,background,color] duration-300 ease-out-soft active:scale-95',
+                      x.tone
+                    )}
+                  >
+                    <span className="text-[1rem] leading-tight">{x.label}</span>
+                    {IS_MOBILE ? <x.Icon className="size-4 opacity-70" strokeWidth={2.6} /> : <span className="text-[0.8rem] tabular leading-none opacity-70">{x.key}</span>}
+                  </button>
+                ))}
+              </div>
               <div className="mt-3 flex justify-center gap-2">
                 <Button
                   size="sm"
