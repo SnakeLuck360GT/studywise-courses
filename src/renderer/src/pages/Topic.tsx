@@ -92,12 +92,32 @@ function buildSteps(t: Topic, test: boolean, offline = false): Step[] {
 
 const credit = (m: Mark | null) => (!m ? 0 : m.verdict === 'correct' ? 1 : m.verdict === 'partial' ? 0.5 : 0)
 
-/** Put a missed question back in a few steps on (answers in new places), always before the summary. */
-function withRetry(steps: Step[], at: number): Step[] {
+/** Put a missed question back in a few steps on (answers in new places), always before the summary. Says where it went. */
+function withRetry(steps: Step[], at: number): { list: Step[]; at: number } | null {
   const s = steps[at]
-  if (!s || s.kind !== 'q') return steps
+  if (!s || s.kind !== 'q') return null
   const summary = steps.findIndex((x) => x.kind === 'summary')
-  return insertRetry(steps, at, { ...s, q: reshuffleQuestion(s.q), retry: (s.retry ?? 0) + 1 }, summary === -1 ? steps.length : summary).list
+  return insertRetry(steps, at, { ...s, q: reshuffleQuestion(s.q), retry: (s.retry ?? 0) + 1 }, summary === -1 ? steps.length : summary)
+}
+
+/** Where the question at `at` was put back in to try again, if you haven't got to it yet (-1 if not). */
+function pendingRetry(steps: Step[], at: number, slots: Record<number, Slot>): number {
+  const s = steps[at]
+  if (!s || s.kind !== 'q') return -1
+  const i = steps.findIndex((x, j) => j > at && x.kind === 'q' && x.section === s.section && x.index === s.index && x.retry === (s.retry ?? 0) + 1)
+  return i >= 0 && !slots[i]?.answer && !slots[i]?.mark && !slots[i]?.marking ? i : -1
+}
+
+/** Per-step state (answers, card piles) moved to match a step put in (by 1) or taken out (by -1) at `from`. */
+function shiftFrom<T>(byStep: Record<number, T>, from: number, by: 1 | -1): Record<number, T> {
+  return Object.fromEntries(
+    Object.entries(byStep).flatMap(([k, v]) => {
+      const i = Number(k)
+      if (i < from) return [[i, v]]
+      if (by === -1 && i === from) return []
+      return [[i + by, v]]
+    })
+  )
 }
 
 /** What you said to a recall card, for bringing it back if you need it again. */
@@ -112,18 +132,18 @@ interface RecallResult {
  * summary), like a red flashcard, until you've known it GREENS_TO_PASS times in
  * a row: a miss starts the count again.
  */
-function withRecallRetry(steps: Step[], at: number, r: RecallResult): Step[] {
+function withRecallRetry(steps: Step[], at: number, r: RecallResult): { list: Step[]; at: number } | null {
   const s = steps[at]
-  if (!s || s.kind !== 'recall') return steps
+  if (!s || s.kind !== 'recall') return null
   const left = r.knew ? (s.again?.left ?? 1) - 1 : GREENS_TO_PASS
-  if (left <= 0) return steps
+  if (left <= 0) return null
   const summary = steps.findIndex((x) => x.kind === 'summary')
   const end = summary === -1 ? steps.length : summary
   const pos = retryPosition(at, steps.length, end)
   // Counted in the progress bar as part of the section it lands in.
   const before = steps[pos - 1]
   const after = before.kind === 'notes' || before.kind === 'cards' || before.kind === 'q' ? Math.max(0, before.section) : before.kind === 'recall' ? before.after : s.after
-  return insertRetry(steps, at, { kind: 'recall', after, again: { card: r.card, topicTitle: r.topicTitle, left } }, end).list
+  return insertRetry(steps, at, { kind: 'recall', after, again: { card: r.card, topicTitle: r.topicTitle, left } }, end)
 }
 
 /** Where you are in a set of key-term cards: the pile still to go, how often each came back, and its greens. */
@@ -323,26 +343,39 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
   /** One step back: from questions to the notes, from a section to the one before. Answers you gave stay as they were. */
   const back = () => setAt((i) => Math.max(0, i - 1))
 
+  /**
+   * Put a step in (a retry) or take one out, keeping each step's answer and card
+   * pile with that step: they're kept by position, which moves for the steps after it.
+   */
+  const reshape = (list: Step[], changed: number, by: 1 | -1, mark: Partial<Slot>) => {
+    cards.current = shiftFrom(cards.current, changed, by)
+    setSlots((cur) => {
+      const moved = shiftFrom(cur, changed, by)
+      return { ...moved, [at]: { ...(moved[at] ?? emptySlot()), ...mark } }
+    })
+    setSteps(list)
+  }
+
   const next = () => {
     // Not right yet: it comes back a little later in this session.
     if (step?.kind === 'q' && slot.mark && slot.mark.verdict !== 'correct' && !slot.requeued) {
-      patch(at, { requeued: true })
-      const updated = withRetry(steps, at)
-      setSteps(updated)
-      setAt(Math.min(updated.length - 1, at + 1))
-      return
+      const r = withRetry(steps, at)
+      if (r) {
+        reshape(r.list, r.at, 1, { requeued: true })
+        setAt(Math.min(r.list.length - 1, at + 1))
+        return
+      }
     }
     setAt((i) => Math.min(steps.length - 1, i + 1))
   }
 
   /** After a recall card: one you missed (or haven't got right twice since) comes back later in the topic. */
-  const recallNext = (r?: RecallResult) => {
-    if (r && step?.kind === 'recall' && !slot.requeued) {
-      const updated = withRecallRetry(steps, at, r)
-      if (updated !== steps) {
-        patch(at, { requeued: true })
-        setSteps(updated)
-        setAt(Math.min(updated.length - 1, at + 1))
+  const recallNext = (res?: RecallResult) => {
+    if (res && step?.kind === 'recall' && !slot.requeued) {
+      const r = withRecallRetry(steps, at, res)
+      if (r) {
+        reshape(r.list, r.at, 1, { requeued: true })
+        setAt(Math.min(r.list.length - 1, at + 1))
         return
       }
     }
@@ -377,7 +410,11 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
     // An essay question you say you got right gets full marks too.
     const marks = slot.mark.detail?.marks
     const detail = marks ? { ...slot.mark.detail, marks: { ...marks, got: marks.total } } : slot.mark.detail
-    patch(at, { mark: { ...slot.mark, score: 10, verdict: 'correct', detail }, overridden: true, before: slot.mark })
+    const marked = { mark: { ...slot.mark, score: 10, verdict: 'correct' as const, detail }, overridden: true, before: slot.mark }
+    // You'd already moved on and it was put back in to try again: it's right now, so it doesn't come back.
+    const queued = slot.requeued ? pendingRetry(steps, at, slots) : -1
+    if (queued >= 0) reshape(steps.filter((_, j) => j !== queued), queued, -1, { ...marked, requeued: false })
+    else patch(at, marked)
     if (counts()) save({ correct: progress.current.correct + 1 - before })
   }
   /** Take back "I was right": the original mark comes back (and it'll come round again if it was wrong). */
