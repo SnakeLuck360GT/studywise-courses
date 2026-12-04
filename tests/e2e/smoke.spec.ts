@@ -35,11 +35,15 @@ async function addCard(front: string, back: string) {
 test('create a deck, add cards, and finish a Learn session', async () => {
   // First launch shows onboarding; walk through it.
   await expect(win.getByRole('heading', { name: 'Welcome to Studywise.' })).toBeVisible()
-  for (let i = 0; i < 4; i++) {
-    await win.getByRole('button', { name: /^(Continue|Skip for now)$/ }).click()
+  // Step through onboarding until it's gone (how many steps depends on what it finds, e.g. Claude).
+  for (let i = 0; i < 12; i++) {
+    const start = win.getByRole('button', { name: 'Start', exact: true })
+    const next = win.getByRole('button', { name: /^(Continue|Skip for now)$/ })
+    if (await start.isVisible()) await start.click()
+    else if (await next.isVisible()) await next.click()
+    else if (!(await win.getByText('Welcome to Studywise.').isVisible())) break
     await win.waitForTimeout(300)
   }
-  await win.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(win.getByRole('heading', { name: 'Welcome to Studywise.' })).toHaveCount(0)
   await expect(win.locator('[data-modal]')).toHaveCount(0)
   await expect(win.getByRole('heading', { level: 1 })).toContainText(/No decks|due/)
@@ -79,7 +83,8 @@ test('create a deck, add cards, and finish a Learn session', async () => {
     // Missed questions come back until they're right; this test answers blind, so it skips them.
     if (await win.getByText('Try again', { exact: true }).isVisible()) {
       retriesSeen++
-      await win.getByRole('button', { name: /^Skip/ }).click()
+      // (The last answer can end the session just as it's checked.)
+      await win.getByRole('button', { name: /^Skip/ }).click({ timeout: 3000 }).catch(() => {})
       continue
     }
     if (label.startsWith('Read & understand')) {
