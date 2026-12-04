@@ -9,6 +9,18 @@ import type { ModelChoice } from './types'
 import { READING_WEEK, weekNumber } from './course'
 
 /** A model and effort, and how many topics (or levels of a topic) were written with it. */
+/**
+ * The marketplace server's terms of use, for the account the app is connected with.
+ * `needed`: they haven't accepted this version yet, and the server refuses everything
+ * else until they do (so the app waits behind them; components/TermsGate.tsx).
+ */
+export interface MarketTerms {
+  needed: boolean
+  version: string
+  /** The terms page, to read them in the browser. */
+  url: string
+}
+
 export interface MarketModel {
   model: string
   effort: string | null

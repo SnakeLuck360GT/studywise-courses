@@ -3,6 +3,7 @@
 // that need the computer, and keeping a copy of images for offline use.
 
 import { PHONE_FILE_EXT, PHONE_FILE_MAX, type PhoneFileKind, type PhoneSyncStatus } from '@shared/mobile'
+import type { MarketTerms } from '@shared/market'
 import { parseAndroidRelease, type AndroidRelease } from '@shared/androidUpdate'
 import * as repo from '../main/db/repo'
 import { getDb } from '../main/db'
@@ -49,6 +50,36 @@ function cloudClient(): SyncClient | null {
     })
   return cloud
 }
+/** Syncing through the cloud (the marketplace server), so its terms of use apply here. */
+export const hasCloud = () => !!cloudAuth()
+
+/** The cloud server's terms of use and whether this account has accepted them (null: no cloud, or a server without terms). */
+export async function cloudTerms(): Promise<MarketTerms | null> {
+  const a = cloudAuth()
+  if (!a) return null
+  try {
+    const res = await http({ method: 'GET', url: `${a.url}/api/terms`, headers: { Authorization: `Bearer ${a.key}` }, timeoutMs: 10_000 })
+    if (res.status !== 200) return null
+    const d = (await res.json()) as { version?: string; url?: string; accepted?: boolean | null }
+    return d.version && d.url ? { needed: d.accepted === false, version: d.version, url: d.url } : null
+  } catch {
+    return null
+  }
+}
+
+/** Accept the version of the terms you were shown, then sync. */
+export async function acceptCloudTerms(version: string): Promise<void> {
+  const a = cloudAuth()
+  if (!a) throw new Error('This device isn’t syncing through the cloud.')
+  const res = await http({ method: 'POST', url: `${a.url}/api/terms`, headers: { Authorization: `Bearer ${a.key}`, 'content-type': 'application/json' }, body: JSON.stringify({ accept: true, version }), timeoutMs: 15_000 }).catch(() => {
+    throw new Error(`Can’t reach ${a.url.replace(/^https?:\/\//, '')}. Check your connection and try again.`)
+  })
+  const d = (await res.json().catch(() => ({}))) as { error?: string }
+  if (res.status !== 200) throw new Error(d.error ?? `The server said no (${res.status}).`)
+  lastError = null
+  void syncNow()
+}
+
 /** Something to sync with: the cloud, or the paired computer. */
 const canSync = () => !!cloudClient() || !!makeClient()
 
@@ -168,6 +199,8 @@ export async function useCloud(input?: { url: string; key: string }): Promise<Ph
   lastError = null
   await saveNow()
   const s = await syncNow()
+  // Refused only because the terms haven't been accepted yet: keep the key, and the app asks for them (TermsGate).
+  if (s.error && (await cloudTerms())?.needed) return s
   if (s.error) {
     repo.setSetting(CLOUD_KEY, null)
     cloud = null

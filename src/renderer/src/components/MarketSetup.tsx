@@ -6,6 +6,7 @@ import { toast } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
 import { Button, Card, Field, Input, Pill, Toggle } from './ui'
 import { offerCloudSync } from './PhoneSync'
+import { checkTerms } from './TermsGate'
 
 /**
  * Connect to a marketplace: its address, and an API key made on its account
@@ -58,6 +59,8 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
       setStatus(await api.market.status())
     } finally {
       setBusy(false)
+      // A new account (or server) may have terms of use to accept first.
+      void checkTerms()
     }
   }
 

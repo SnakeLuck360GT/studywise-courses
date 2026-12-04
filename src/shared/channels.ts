@@ -145,6 +145,8 @@ export const CHANNELS = [
   'market.remove',
   'market.report',
   'market.announcement',
+  'market.terms',
+  'market.acceptTerms',
   'market.merge',
   'market.download',
   'market.update',

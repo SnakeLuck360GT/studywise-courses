@@ -15,7 +15,7 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
-import { AUTO_PUBLISH_SETTING, IMPORTED_WEEKS_SETTING, planAdd, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, IMPORTED_WEEKS_SETTING, planAdd, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
 const KEY_SETTING = 'secret.marketKey' as const
@@ -427,6 +427,28 @@ export async function announcement(): Promise<{ id: string; text: string; level:
   } catch {
     return null
   }
+}
+
+/**
+ * The server's terms of use and whether this account has accepted them; null when
+ * the marketplace isn't connected, can't be reached, or has no terms (an older server).
+ */
+export async function terms(): Promise<MarketTerms | null> {
+  const a = marketAuth()
+  if (!a) return null
+  try {
+    const res = await fetch(`${a.url}/api/terms`, { signal: AbortSignal.timeout(10_000), headers: { authorization: `Bearer ${a.key}`, 'user-agent': 'Studywise' } })
+    if (!res.ok) return null
+    const d = (await res.json()) as { version?: string; url?: string; accepted?: boolean | null }
+    return d.version && d.url ? { needed: d.accepted === false, version: d.version, url: d.url } : null
+  } catch {
+    return null
+  }
+}
+
+/** Accept the version of the terms you were shown. */
+export async function acceptTerms(version: string): Promise<void> {
+  await request('/api/terms', json({ accept: true, version }))
 }
 
 export async function remove(remoteWeekId: string): Promise<void> {

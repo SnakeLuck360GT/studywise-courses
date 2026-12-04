@@ -24,6 +24,7 @@ import { ExplainPanel } from './components/ExplainPanel'
 import { GenerateCardsModal, CardPreviewModal, jobDeck, jobToast } from './components/GenerateCards'
 import { GenerateNotesModal, followNoteJobs } from './components/GenerateNotes'
 import { Button, Spinner, cx, useModalCount } from './components/ui'
+import { TermsGate } from './components/TermsGate'
 import { CodeAddonDialog, offerForLibrary } from './components/CodeAddons'
 import { Home } from './pages/Home'
 import { useStudyTimer } from './lib/studyTime'
@@ -501,6 +502,7 @@ export function App() {
       <DropChooser />
       <Toasts />
       <Celebrations />
+      <TermsGate />
       {onboarding && (IS_MOBILE ? <MobileOnboarding onDone={() => setOnboarding(false)} /> : <Onboarding onDone={() => setOnboarding(false)} />)}
       {dragging && !IS_MOBILE && (
         <div className="fade-in pointer-events-none fixed inset-3 z-[70] grid place-items-center rounded-xl border-4 border-dashed border-accent bg-accent-soft/80 backdrop-blur-sm">

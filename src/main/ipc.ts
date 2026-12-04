@@ -772,6 +772,13 @@ export const handlers = {
     remove: h(z.object({ id }), (i) => market.remove(i.id)),
     report: h(z.object({ id, reason: z.enum(['wrong', 'copyright', 'spam', 'offensive', 'other']), note: z.string().max(1000).default('') }), (i) => market.report(i.id, i.reason, i.note)),
     announcement: h(none, () => market.announcement()),
+    /** The server's terms of use, and whether you still have to accept them (it refuses everything else until you do). */
+    terms: h(none, () => market.terms()),
+    /** Accept them; cloud sync starts again straight away. */
+    acceptTerms: h(z.object({ version: z.string().min(1).max(40) }), async (i) => {
+      await market.acceptTerms(i.version)
+      if (syncCloud.cloudStatus().on) void syncCloud.syncNow().catch(() => {})
+    }),
     /** Merge several people's copies of the same week into one for everyone (a job: it downloads each copy). */
     merge: h(z.object({ ids: z.array(id).min(2).max(30), label: z.string().max(200) }), (i) => {
       // Merging needs Claude to combine the versions: not in offline mode.

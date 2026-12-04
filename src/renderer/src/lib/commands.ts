@@ -81,7 +81,8 @@ export function startCommandDispatch(): void {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.isComposing || e.defaultPrevented) return
+      // Waiting for the marketplace's terms to be accepted (components/TermsGate.tsx): no shortcuts.
+      if (e.isComposing || e.defaultPrevented || document.documentElement.hasAttribute('data-terms-gate')) return
       const typing = isTyping(e.target)
       const hasMod = e.metaKey || e.ctrlKey || e.altKey
 

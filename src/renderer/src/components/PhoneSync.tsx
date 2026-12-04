@@ -7,6 +7,7 @@ import { mobile, IS_SITE } from '../lib/platform'
 import { toast, useStore } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
 import { Button, Card, Field, Input, Pill, Toggle, Spinner, cx } from './ui'
+import { checkTerms } from './TermsGate'
 
 export function timeAgo(iso: string | null): string {
   if (!iso) return 'never'
@@ -508,6 +509,7 @@ function PhoneCloudCard({ s }: { s: PhoneSyncStatus }) {
     setBusy(true)
     try {
       await mobile().sync.useCloud(input)
+      void checkTerms()
       toast('Syncing through the cloud', 'good')
       useStore.getState().bump()
     } catch (e) {
@@ -625,6 +627,7 @@ export function SiteSignIn({ onDone }: { onDone?: () => void }) {
     setBusy(true)
     try {
       await mobile().sync.signIn({ name, password })
+      void checkTerms()
       toast('Signed in. Your library is coming down.', 'good')
       useStore.getState().bump()
       onDone?.()

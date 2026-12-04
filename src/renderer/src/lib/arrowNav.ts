@@ -80,7 +80,7 @@ function pick(from: DOMRect, dir: Dir, list: HTMLElement[], current: Element | n
 
 export function startArrowNav(): void {
   window.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || document.documentElement.hasAttribute('data-terms-gate')) return
     if (!(e.key in DIRS)) return
     const active = document.activeElement as HTMLElement | null
     if (isTyping(active)) return

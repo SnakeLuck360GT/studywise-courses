@@ -54,6 +54,9 @@ const remoteOr = async <T>(channel: string, input: unknown, fallback: T): Promis
 
 /** Channels answered on the phone. Anything not listed goes to the computer. */
 const local: Record<string, Fn> = {
+  // The terms of use of the server this phone syncs through (paired with a computer only, the computer asks for them).
+  'market.terms': () => phone.cloudTerms(),
+  'market.acceptTerms': (i: { version: string }) => phone.acceptCloudTerms(i.version),
   'app.info': () => ({ version: APP_VERSION, name: 'Studywise', userData: 'On this phone', electron: '', mock: false, platform: PLATFORM }),
   'app.openExternal': (i: { url: string }) => {
     if (!/^https:\/\//.test(i.url)) throw new Error('Only https links can be opened')
