@@ -29,6 +29,7 @@ import { IS_MOBILE } from '../lib/platform'
 import { api, errorText } from '../lib/api'
 import { useCommands, runCommand } from '../lib/commands'
 import { confirmDialog, chooseDialog, askText } from '../lib/dialogs'
+import { chooseReviewAll } from '../lib/reviewAll'
 import { Shell, PageTitle, Stat } from '../components/Shell'
 import { Button, Card, Empty, Field, Input, Menu, MenuItem, Modal, Pill, Select, Textarea, cx } from '../components/ui'
 import { Markdown } from '../components/Markdown'
@@ -148,7 +149,7 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
           'card.new': () => setEditing(emptyDraft(id, cards[cards.length - 1]?.format)),
           'study.learn': () => go({ name: 'learn', deckId: id }),
           'study.flashcards': () => go({ name: 'flashcards', deckId: id, mode: 'due' }),
-          'study.cram': () => go({ name: 'flashcards', deckId: id, mode: 'all' }),
+          'study.cram': () => void chooseReviewAll(id),
           'study.learnWeak': () => stats?.weakest.length && go({ name: 'learn', deckId: id, cardIds: stats.weakest.map((w) => w.card.id) }),
           'gen.cards': () => useStore.getState().openGenCards({ deckId: id }),
           'io.importCards': importInto,
@@ -209,6 +210,9 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
             >
               {(close) => (
                 <>
+                  <MenuItem kbd="study.cram" onClick={() => (close(), void chooseReviewAll(id))}>
+                    Review all cards…
+                  </MenuItem>
                   <MenuItem kbd="gen.cards" onClick={() => (close(), runCommand('gen.cards'))}>
                     Generate cards with AI
                   </MenuItem>

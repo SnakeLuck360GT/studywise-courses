@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { AiStatus, ClaudeStatus, JobInfo } from '@shared/types'
+import type { ReviewAllOrder } from '@shared/reviewAll'
 import type { ExplainOpen } from '../components/ExplainPanel'
 import type { PreviewCardT } from '../components/GenerateCards'
 import { OFFLINE_SETTING } from '@shared/offline'
@@ -13,7 +14,7 @@ export type Route =
    * With courseId, reviews the due cards from every week of that course (deckId is unused).
    * With deckIds, the due cards from the weeks and decks picked on Home (Choose weeks), priority weeks first.
    */
-  | { name: 'flashcards'; deckId: string; mode: 'due' | 'all'; courseId?: string; deckIds?: string[] }
+  | { name: 'flashcards'; deckId: string; mode: 'due' | 'all'; courseId?: string; deckIds?: string[]; order?: ReviewAllOrder }
   | { name: 'learn'; deckId: string; cardIds?: string[] }
   | { name: 'notes'; id?: string | null }
   | { name: 'settings'; tab?: string }

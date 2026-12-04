@@ -6,6 +6,7 @@ import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
 import { runCommand, useCommands } from '../lib/commands'
 import { askText, confirmDialog, chooseDialog } from '../lib/dialogs'
+import { chooseReviewAll } from '../lib/reviewAll'
 import { groupByFolder, useCollapsedFolders, type FolderGroup } from '../lib/collapsed'
 import { Shell, PageTitle } from '../components/Shell'
 import { Button, Card, Empty, Input, Menu, MenuItem, Pill, ProgressBar, cx } from '../components/ui'
@@ -80,6 +81,7 @@ export function Decks({ folderId }: { folderId: string | null }) {
         >
           {(close) => (
             <>
+              {d.card_count > 0 && <MenuItem onClick={() => (close(), void chooseReviewAll(d.id))}>Review all cards…</MenuItem>}
               <MenuItem onClick={() => (close(), setRefactoring(d))}>Refactor with AI…</MenuItem>
               <MenuItem onClick={() => (close(), renameDeck(d))}>Rename</MenuItem>
               <MenuItem onClick={() => (close(), moveDeck(d))}>Move to folder</MenuItem>

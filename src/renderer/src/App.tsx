@@ -16,6 +16,7 @@ import { startCommandDispatch, useCommands, runCommand } from './lib/commands'
 import { startArrowNav } from './lib/arrowNav'
 import { historyNav, installMouseHistoryNav } from './lib/historyNav'
 import { askText, confirmDialog, chooseDialog, DialogHost } from './lib/dialogs'
+import { chooseReviewAll } from './lib/reviewAll'
 import { GooNav } from './components/GooNav'
 import { CommandPalette } from './components/CommandPalette'
 import { ShortcutSheet } from './components/ShortcutSheet'
@@ -320,7 +321,7 @@ export function App() {
       },
       'study.cram': async () => {
         const id = await lastDeckId()
-        if (id) go({ name: 'flashcards', deckId: id, mode: 'all' })
+        if (id) void chooseReviewAll(id)
       },
       'io.importDeck': async () => {
         try {
@@ -506,7 +507,7 @@ function Page({ route }: { route: Route }) {
     case 'deck':
       return <DeckPage id={route.id} focusCardId={route.cardId} />
     case 'flashcards':
-      return <Flashcards key={route.deckIds?.join(',') ?? ''} deckId={route.deckId} mode={route.mode} courseId={route.courseId} deckIds={route.deckIds} />
+      return <Flashcards key={[route.deckId, route.mode, route.order ?? '', route.courseId ?? '', route.deckIds?.join(',') ?? ''].join(':')} deckId={route.deckId} mode={route.mode} courseId={route.courseId} deckIds={route.deckIds} order={route.order} />
     case 'learn':
       return <Learn deckId={route.deckId} cardIds={route.cardIds} />
     case 'notes':

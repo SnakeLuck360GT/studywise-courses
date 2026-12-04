@@ -45,6 +45,7 @@ import type { MarketMatch } from '@shared/market'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
 import { askText, confirmDialog } from '../lib/dialogs'
+import { chooseReviewAll } from '../lib/reviewAll'
 import { Shell, PageTitle } from '../components/Shell'
 import { Button, Dots, Field, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, cx } from '../components/ui'
 import { TrimCardsModal } from '../components/TrimCards'
@@ -674,6 +675,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
             {w.deck_id && w.card_count > 0 && (
               <Button size="sm" variant="soft" onClick={() => go({ name: 'flashcards', deckId: w.deck_id!, mode: 'due' })}>
                 Review due
+              </Button>
+            )}
+            {w.deck_id && w.card_count > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => void chooseReviewAll(w.deck_id!)} title="Every card in this week, in order or shuffled. Your place is saved.">
+                Review all
               </Button>
             )}
             {w.card_count > 1 && (

@@ -5,8 +5,10 @@ import type { Card as CardT, ReviewState } from '@shared/types'
 import { DEFAULT_SCHEDULER, isLearnt, nextReviewDays, schedule, withDefaults, type SchedulerKind } from '@shared/scheduler'
 import { DEFAULT_RETENTION } from '@shared/fsrs'
 import { RED_GAP } from '@shared/cardPile'
+import { startReviewAll, type ReviewAllOrder, type ReviewAllProgress } from '@shared/reviewAll'
 import { useStore, toast } from '../lib/store'
 import { useStudySession } from '../lib/lastSession'
+import { chooseReviewAll, loadReviewAll, saveReviewAll } from '../lib/reviewAll'
 import { useProfile } from '../lib/profile'
 import { IS_MOBILE } from '../lib/platform'
 import { api, errorText } from '../lib/api'
@@ -85,8 +87,11 @@ interface Snapshot {
   scored: boolean
 }
 
-/** Review one deck, (with courseId) the due cards from every week of a course, or (with deckIds) the weeks picked on Home. */
-export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string; mode: 'due' | 'all'; courseId?: string; deckIds?: string[] }) {
+/**
+ * Review one deck, (with courseId) the due cards from every week of a course, or (with deckIds) the weeks picked on Home.
+ * A deck's "all" review goes through every card in order (or shuffled) and keeps its place (see reviewAll).
+ */
+export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId: string; mode: 'due' | 'all'; courseId?: string; deckIds?: string[]; order?: ReviewAllOrder }) {
   const go = useStore((s) => s.go)
   const openExplain = useStore((s) => s.openExplain)
   const [all, setAll] = useState<CardT[] | null>(null)
@@ -106,6 +111,15 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
   const [kind, setKind] = useState<SchedulerKind>(DEFAULT_SCHEDULER)
   const [retention, setRetention] = useState(DEFAULT_RETENTION)
   const [busy, setBusy] = useState(false)
+  // A deck's review-all run: its card order and the cards finished, saved as you go.
+  const [run, setRun] = useState<ReviewAllProgress | null>(null)
+  const markDone = (id: string, on: boolean) =>
+    setRun((r) => {
+      if (!r || r.done.includes(id) === on) return r
+      const next = { ...r, done: on ? [...r.done, id] : r.done.filter((x) => x !== id), at: new Date().toISOString() }
+      void saveReviewAll(deckId, next).catch(() => {})
+      return next
+    })
   // Cards rated this review, and whether finishing it has been reported for rewards.
   const reviewedRef = useRef(0)
   const rewarded = useRef(false)
@@ -114,7 +128,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
   const finished = !!all && setCards.length > 0 && queue.length === 0
   const allDone = !!all && (all.length === 0 || (finished && setStart + SET_SIZE >= all.length))
   // Home offers Continue for a review left with cards still to go.
-  useStudySession(all ? { name: 'flashcards', deckId, mode, ...(courseId ? { courseId } : {}), ...(deckIds ? { deckIds } : {}) } : null, deckName, allDone)
+  useStudySession(all ? { name: 'flashcards', deckId, mode, ...(courseId ? { courseId } : {}), ...(deckIds ? { deckIds } : {}), ...(order ? { order } : {}) } : null, deckName, allDone)
   useEffect(
     () =>
       void api.settings.all().then((s) => {
@@ -135,6 +149,10 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
     const key = deckIds ? 'picked' : courseId ? `course:${courseId}` : `deck:${deckId}`
     void api.profile.deckDone({ key, name: deckName || 'Flashcards', reviewed: reviewedRef.current }).catch(() => {})
   }, [allDone])
+  // A finished review-all run is forgotten, so the next one starts from the top.
+  useEffect(() => {
+    if (allDone && run) void saveReviewAll(deckId, null).catch(() => {})
+  }, [allDone, !!run])
 
   const picked = deckIds?.join(',') ?? ''
   useEffect(() => {
@@ -149,10 +167,17 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
       return
     }
     void api.decks.get({ id: deckId }).then((d) => setDeckName(d.name))
-    void (mode === 'due' ? api.decks.due({ id: deckId }) : api.cards.list({ deckId })).then((cards) => {
-      setAll(mode === 'all' ? [...cards].sort(() => Math.random() - 0.5) : cards)
-    })
-  }, [deckId, mode, courseId, picked])
+    if (mode === 'all') {
+      void Promise.all([api.cards.list({ deckId }), loadReviewAll(deckId)]).then(([cards, saved]) => {
+        const r = startReviewAll(cards, saved, order)
+        setRun(r.progress)
+        if (r.left.length) void saveReviewAll(deckId, r.progress).catch(() => {})
+        setAll(r.left)
+      })
+      return
+    }
+    void api.decks.due({ id: deckId }).then(setAll)
+  }, [deckId, mode, courseId, picked, order])
 
   // A new set: where each card stands, from its review state.
   useEffect(() => {
@@ -223,7 +248,10 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
           scored: scored.has(id)
         }
       ])
-      if (done) setFinishedIds((f) => [...f, id])
+      if (done) {
+        setFinishedIds((f) => [...f, id])
+        markDone(id, true)
+      }
       if (send) {
         setStates((s) => ({ ...s, [id]: next }))
         setScored((s) => new Set(s).add(id))
@@ -275,6 +303,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
         })
     }
     reviewedRef.current = Math.max(0, reviewedRef.current - 1)
+    if (!last.finishedIds.includes(last.cardId)) markDone(last.cardId, false)
     setQueue(last.queue)
     setColours(last.colours)
     setFinishedIds(last.finishedIds)
@@ -324,7 +353,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex items-center justify-between gap-3 text-[0.85rem] text-muted">
             <span className="truncate font-semibold">
-              {deckName} · {mode === 'due' ? 'Due' : 'All cards'}
+              {deckName} · {mode === 'due' ? 'Due' : run ? `All cards, ${run.order === 'random' ? 'random order' : 'in order'}` : 'All cards'}
               {sets > 1 && (
                 <span className="font-normal">
                   {' '}
@@ -334,6 +363,12 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
             </span>
             <span className="shrink-0">
               {doneHere} / {setCards.length} done
+              {run && run.ids.length > SET_SIZE && (
+                <span title="Cards finished in this run through the whole deck. Your place is saved.">
+                  {' '}
+                  · {run.done.length} / {run.ids.length} in all
+                </span>
+              )}
             </span>
           </div>
           <PileBars order={[...finishedIds, ...queue]} cards={byId} colours={colours} current={card?.id} />
@@ -382,7 +417,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
                     Start Learn
                   </Button>
                 )}
-                {allDone && mode === 'due' && <Button onClick={() => go({ name: 'flashcards', deckId, mode: 'all' })}>Review all cards</Button>}
+                {allDone && mode === 'due' && <Button onClick={() => void chooseReviewAll(deckId)}>Review all cards</Button>}
                 <Button variant="ghost" onClick={leave}>
                   Back to deck
                 </Button>
