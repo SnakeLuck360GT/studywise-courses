@@ -27,7 +27,7 @@ import { Markdown } from '../components/Markdown'
 import { Button, Dots, Kbd, Menu, MenuItem, Modal, Pill, Textarea, cx } from '../components/ui'
 import { switchLevel } from '../lib/courseFlows'
 import { CourseQuestionView } from '../learn/CourseQuestions'
-import { insertRetry } from '@shared/retry'
+import { insertRetry, retryPosition } from '@shared/retry'
 import { GREENS_TO_PASS, RED_GAP, nextPile, type PileRating } from '@shared/cardPile'
 import { DEFAULT_SCHEDULER } from '@shared/scheduler'
 import { SUBMIT_EVENT } from '../learn/Questions'
@@ -43,7 +43,11 @@ type Step =
   | { kind: 'cards'; section: number }
   // section -1 = topic check; retry counts how many times it's come back
   | { kind: 'q'; section: number; index: number; q: CourseQuestion; retry?: number }
-  | { kind: 'recall'; after: number }
+  /**
+   * A surprise recall card from another topic. `again` is one you missed coming back:
+   * the same card, with how many more times in a row you need to get it right.
+   */
+  | { kind: 'recall'; after: number; again?: { card: Card; topicTitle: string; left: number } }
   | { kind: 'check_intro' }
   | { kind: 'summary' }
 
@@ -94,6 +98,32 @@ function withRetry(steps: Step[], at: number): Step[] {
   if (!s || s.kind !== 'q') return steps
   const summary = steps.findIndex((x) => x.kind === 'summary')
   return insertRetry(steps, at, { ...s, q: reshuffleQuestion(s.q), retry: (s.retry ?? 0) + 1 }, summary === -1 ? steps.length : summary).list
+}
+
+/** What you said to a recall card, for bringing it back if you need it again. */
+interface RecallResult {
+  card: Card
+  topicTitle: string
+  knew: boolean
+}
+
+/**
+ * A recall card you missed comes back a few steps on (always before the
+ * summary), like a red flashcard, until you've known it GREENS_TO_PASS times in
+ * a row: a miss starts the count again.
+ */
+function withRecallRetry(steps: Step[], at: number, r: RecallResult): Step[] {
+  const s = steps[at]
+  if (!s || s.kind !== 'recall') return steps
+  const left = r.knew ? (s.again?.left ?? 1) - 1 : GREENS_TO_PASS
+  if (left <= 0) return steps
+  const summary = steps.findIndex((x) => x.kind === 'summary')
+  const end = summary === -1 ? steps.length : summary
+  const pos = retryPosition(at, steps.length, end)
+  // Counted in the progress bar as part of the section it lands in.
+  const before = steps[pos - 1]
+  const after = before.kind === 'notes' || before.kind === 'cards' || before.kind === 'q' ? Math.max(0, before.section) : before.kind === 'recall' ? before.after : s.after
+  return insertRetry(steps, at, { kind: 'recall', after, again: { card: r.card, topicTitle: r.topicTitle, left } }, end).list
 }
 
 /** Where you are in a set of key-term cards: the pile still to go, how often each came back, and its greens. */
@@ -301,6 +331,20 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
       setSteps(updated)
       setAt(Math.min(updated.length - 1, at + 1))
       return
+    }
+    setAt((i) => Math.min(steps.length - 1, i + 1))
+  }
+
+  /** After a recall card: one you missed (or haven't got right twice since) comes back later in the topic. */
+  const recallNext = (r?: RecallResult) => {
+    if (r && step?.kind === 'recall' && !slot.requeued) {
+      const updated = withRecallRetry(steps, at, r)
+      if (updated !== steps) {
+        patch(at, { requeued: true })
+        setSteps(updated)
+        setAt(Math.min(updated.length - 1, at + 1))
+        return
+      }
     }
     setAt((i) => Math.min(steps.length - 1, i + 1))
   }
@@ -533,7 +577,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
           />
         )}
 
-        {step.kind === 'recall' && <RecallStep key={at} courseId={topic.course_id} topicId={topic.id} onNext={next} />}
+        {step.kind === 'recall' && <RecallStep key={at} courseId={topic.course_id} topicId={topic.id} again={step.again} onNext={recallNext} />}
 
         {step.kind === 'check_intro' && (
           <div className="pop-in flex flex-col items-start gap-4 rounded-xl border border-line bg-surface p-[clamp(18px,3.4vw,36px)]">
@@ -1094,12 +1138,26 @@ function CardsStep({
   )
 }
 
-function RecallStep({ courseId, topicId, onNext }: { courseId: string; topicId: string; onNext: () => void }) {
-  const [data, setData] = useState<{ card: Card; topicTitle: string } | null | undefined>(undefined)
+function RecallStep({
+  courseId,
+  topicId,
+  again,
+  onNext
+}: {
+  courseId: string
+  topicId: string
+  /** A card you missed, back again. */
+  again?: { card: Card; topicTitle: string; left: number }
+  onNext: (r?: RecallResult) => void
+}) {
+  const [data, setData] = useState<{ card: Card; topicTitle: string } | null | undefined>(again ?? undefined)
   const [typed, setTyped] = useState('')
   const [shown, setShown] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [scheduler, setScheduler] = useState<string>(DEFAULT_SCHEDULER)
   useEffect(() => {
+    // Seeing it again counts for spaced repetition the way the flashcards do: every go with the red-yellow-green scheduler, otherwise only your first.
+    if (again) return void api.settings.all().then((st) => setScheduler((st['review.scheduler'] as string) ?? DEFAULT_SCHEDULER))
     api.courses
       .recall({ courseId, excludeTopicId: topicId, exclude: [...shownCards] })
       .then((r) => {
@@ -1122,15 +1180,25 @@ function RecallStep({ courseId, topicId, onNext }: { courseId: string; topicId: 
   const rate = async (knew: boolean) => {
     if (!data || busy) return
     setBusy(true)
-    await api.courses.recallReview({ cardId: data.card.id, knew }).catch(() => {})
-    onNext()
+    if (!again || scheduler === 'studysmarter') await api.courses.recallReview({ cardId: data.card.id, knew }).catch(() => {})
+    onNext({ ...data, knew })
+  }
+  /** What each button does to the card in this topic. */
+  const hint = (knew: boolean) => {
+    const left = knew ? (again?.left ?? 1) - 1 : GREENS_TO_PASS
+    return left <= 0 ? 'Done' : `Back in a few steps · ${left} more ${left === 1 ? 'time' : 'times'}`
   }
   if (data === undefined) return <div className="skeleton h-48" />
   if (!data) return null
   return (
     <div className="pop-in flex flex-col gap-4">
       <div className="flex items-center gap-2 text-[0.85rem] font-semibold text-accent">
-        <Shuffle className="size-4" /> Quick recall · from {data.topicTitle}
+        {again ? <RotateCcw className="size-4" /> : <Shuffle className="size-4" />} {again ? 'Back again' : 'Quick recall'} · from {data.topicTitle}
+        {again && (
+          <span className="ml-auto font-medium text-muted">
+            Get it right {again.left === 1 ? 'once more' : `${again.left} times in a row`}
+          </span>
+        )}
       </div>
       <div className="rounded-xl border border-line bg-surface p-[clamp(18px,3.4vw,36px)]">
         <Markdown className="text-[clamp(1.2rem,2.4vw,1.6rem)] leading-snug font-semibold">{data.card.front}</Markdown>
@@ -1154,12 +1222,18 @@ function RecallStep({ courseId, topicId, onNext }: { courseId: string; topicId: 
               <Markdown>{data.card.back}</Markdown>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="lg" loading={busy} onClick={() => rate(false)}>
-                Didn’t know <Kbd className="ml-1">1</Kbd>
-              </Button>
-              <Button variant="primary" size="lg" loading={busy} onClick={() => rate(true)}>
-                Knew it <Kbd className="ml-1 border-current/30">2</Kbd>
-              </Button>
+              <div className="flex flex-col items-center gap-1">
+                <Button variant="outline" size="lg" loading={busy} onClick={() => rate(false)}>
+                  Didn’t know <Kbd className="ml-1">1</Kbd>
+                </Button>
+                <span className="text-[0.75rem] text-muted">{hint(false)}</span>
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <Button variant="primary" size="lg" loading={busy} onClick={() => rate(true)}>
+                  Knew it <Kbd className="ml-1 border-current/30">2</Kbd>
+                </Button>
+                <span className="text-[0.75rem] text-muted">{hint(true)}</span>
+              </div>
             </div>
           </div>
         )}
