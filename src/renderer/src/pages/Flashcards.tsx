@@ -16,6 +16,7 @@ import { api, errorText } from '../lib/api'
 import { useCommands } from '../lib/commands'
 import { Button, Kbd, ProgressBar, cx } from '../components/ui'
 import { Markdown } from '../components/Markdown'
+import { useAwayReminder } from '../lib/awayReminder'
 import { CardEditor, type CardDraft } from '../components/CardEditor'
 
 // Red, yellow, green, the way StudySmarter does it. Cards come in sets of 15.
@@ -142,6 +143,10 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
   const finished = !!all && setCards.length > 0 && queue.length === 0
   const allDone = !!all && (all.length === 0 || (finished && setStart + SET_SIZE >= all.length))
   // Home offers Continue for a review left with cards still to go.
+  useAwayReminder(
+    !!all && queue.length > 0 && !finished,
+    `${queue.length} ${queue.length === 1 ? 'card' : 'cards'} to go${deckName ? ` in ${deckName}` : ''}. Come back and finish the set.`
+  )
   useStudySession(all ? { name: 'flashcards', deckId, mode, ...(courseId ? { courseId } : {}), ...(deckIds ? { deckIds } : {}), ...(order ? { order } : {}) } : null, deckName, allDone)
   useEffect(
     () =>

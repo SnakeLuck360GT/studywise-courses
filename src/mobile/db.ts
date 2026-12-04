@@ -11,6 +11,12 @@ import { idb } from './idb'
 let db: SqliteDb | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let dirty = false
+/** When the first change not saved yet was made. */
+let dirtySince = 0
+/** Saved once writes stop for this long… */
+const SAVE_AFTER_MS = 1500
+/** …but never later than this after a change, however many writes follow (a long sync, say). */
+const SAVE_WITHIN_MS = 10_000
 let saving: Promise<void> | null = null
 const writeListeners = new Set<() => void>()
 
@@ -21,9 +27,10 @@ export function onWrite(fn: () => void): () => void {
 }
 
 function touched(): void {
+  if (!dirty) dirtySince = Date.now()
   dirty = true
   if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => void saveNow(), 1500)
+  saveTimer = setTimeout(() => void saveNow(), Math.max(0, Math.min(SAVE_AFTER_MS, dirtySince + SAVE_WITHIN_MS - Date.now())))
   for (const l of writeListeners) l()
 }
 

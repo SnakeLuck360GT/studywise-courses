@@ -43,19 +43,42 @@ import { MakeNudgeCard } from './components/MakeNudgeCard'
 import { CoursePage } from './pages/Course'
 import { WeekPage } from './pages/Week'
 import { IS_MOBILE, PHONE_UI } from './lib/platform'
+import { PERFORMANCE_SETTING, PET_IN_BAR_SETTING, applyPerformance, isPerformanceMode } from './lib/performance'
+import { AWAY_REMINDER_SETTING } from './lib/awayReminder'
 import { offerCloudSync } from './components/PhoneSync'
 import { MobileTopBar, MobileTabBar, MobileOnboarding, STUDY_ROUTES } from './components/MobileShell'
 import { startProfile, onProfileGains } from './lib/profile'
 import { Celebrations } from './components/ProfileBits'
 
-const Learn = lazy(() => import('./pages/Learn').then((m) => ({ default: m.Learn })))
-const TopicPage = lazy(() => import('./pages/Topic').then((m) => ({ default: m.TopicPage })))
-const WeekTestPage = lazy(() => import('./pages/WeekTest').then((m) => ({ default: m.WeekTestPage })))
-const CourseTestPage = lazy(() => import('./pages/CourseTest').then((m) => ({ default: m.CourseTestPage })))
-const CramPage = lazy(() => import('./pages/Cram').then((m) => ({ default: m.CramPage })))
-const WalkthroughPage = lazy(() => import('./pages/Walkthrough').then((m) => ({ default: m.WalkthroughPage })))
-const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
-const ProfilePage = lazy(() => import('./pages/Profile').then((m) => ({ default: m.ProfilePage })))
+const pages = {
+  learn: () => import('./pages/Learn'),
+  topic: () => import('./pages/Topic'),
+  weekTest: () => import('./pages/WeekTest'),
+  courseTest: () => import('./pages/CourseTest'),
+  cram: () => import('./pages/Cram'),
+  walkthrough: () => import('./pages/Walkthrough'),
+  settings: () => import('./pages/Settings'),
+  profile: () => import('./pages/Profile')
+}
+const Learn = lazy(() => pages.learn().then((m) => ({ default: m.Learn })))
+const TopicPage = lazy(() => pages.topic().then((m) => ({ default: m.TopicPage })))
+const WeekTestPage = lazy(() => pages.weekTest().then((m) => ({ default: m.WeekTestPage })))
+const CourseTestPage = lazy(() => pages.courseTest().then((m) => ({ default: m.CourseTestPage })))
+const CramPage = lazy(() => pages.cram().then((m) => ({ default: m.CramPage })))
+const WalkthroughPage = lazy(() => pages.walkthrough().then((m) => ({ default: m.WalkthroughPage })))
+const Settings = lazy(() => pages.settings().then((m) => ({ default: m.Settings })))
+const ProfilePage = lazy(() => pages.profile().then((m) => ({ default: m.ProfilePage })))
+
+/** Load the pages that open on demand while nothing else is happening, so opening one the first time is instant (on a slow computer it took most of a second). */
+function preloadPages(): void {
+  const idle = (fn: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 200))
+  const list = Object.values(pages)
+  const next = () => {
+    const load = list.shift()
+    if (load) void load().catch(() => {}).finally(() => idle(next))
+  }
+  setTimeout(() => idle(next), 3000)
+}
 
 type Theme = 'system' | 'light' | 'dark'
 
@@ -82,6 +105,8 @@ export function App() {
     void (async () => {
       const s = await api.settings.all()
       if (s[OFFLINE_SETTING] === true) useStore.getState().setOffline(true, { save: false, quiet: true })
+      applyPerformance(isPerformanceMode(s[PERFORMANCE_SETTING]) ? s[PERFORMANCE_SETTING] : 'off')
+      useStore.setState({ petInBar: s[PET_IN_BAR_SETTING] !== false, awayReminder: s[AWAY_REMINDER_SETTING] !== false })
       const t = (s['ui.theme'] as Theme) ?? 'system'
       setTheme(t)
       applyTheme(t)
@@ -95,6 +120,7 @@ export function App() {
       setReady(true)
       // Today's login coins, and your profile for the top bar.
       void startProfile()
+      preloadPages()
       // Connected to a marketplace and cloud sync not decided yet: offer it once, after things settle.
       if (s['onboarding.done'] && !IS_MOBILE) setTimeout(() => void offerCloudSync(), 4000)
     })()

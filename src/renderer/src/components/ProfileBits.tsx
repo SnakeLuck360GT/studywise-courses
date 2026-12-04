@@ -176,7 +176,8 @@ const PET_EMOJI_SIZE = 26
 export function PetBuddy({ zone, className }: { zone: { left: number; width: number } | null; className?: string }) {
   const st = useProfile((s) => s.state)
   const asleep = useProfile((s) => s.asleep)
-  const found = st?.prefs.enabled && st.prefs.activePet ? st.pets.find((p) => p.id === st.prefs.activePet) : undefined
+  const inBar = useStore((s) => s.petInBar)
+  const found = inBar && st?.prefs.enabled && st.prefs.activePet ? st.pets.find((p) => p.id === st.prefs.activePet) : undefined
   // A pet that's just hatched stays out of sight until its hatching has been shown.
   const unseen = useProfile((s) => !!found && s.queue.some((g) => g.pet?.id === found.id))
   const pet = unseen ? undefined : found
@@ -231,8 +232,9 @@ export function PetBuddy({ zone, className }: { zone: { left: number; width: num
         onClick={() => setPetAsleep(!asleep)}
         title={`${pet.name} the ${RARITY_INFO[pet.rarity].name.toLowerCase()} ${sp?.name.toLowerCase() ?? 'pet'} · ×${RARITY_INFO[pet.rarity].multiplier} coins · ${asleep ? 'click to wake' : 'click to let it sleep'}`}
         aria-label={asleep ? `Wake ${pet.name}` : `Let ${pet.name} sleep`}
-        className="no-drag pointer-events-auto absolute top-1/2 -translate-y-1/2 cursor-pointer"
-        style={{ left: x, width: PET_SIZE, height: PET_SIZE, transition: move.kind === 'walk' ? `left ${move.ms}ms linear` : 'none' }}
+        className="no-drag pointer-events-auto absolute top-1/2 left-0 cursor-pointer"
+        // Moved with transform, not left: the graphics card slides it along, with no layout or repaint of the bar each frame.
+        style={{ transform: `translate3d(${x}px, -50%, 0)`, width: PET_SIZE, height: PET_SIZE, transition: move.kind === 'walk' ? `transform ${move.ms}ms linear` : 'none' }}
       >
         <span className={cx('pet-body block', sprite && 'has-sprite', move.kind === 'walk' && 'is-walking', move.kind === 'hop' && 'is-hopping', asleep && 'is-asleep', `pet-${pet.rarity}`)}>
           <span className="block" style={{ transform: `scaleX(${facing})` }}>

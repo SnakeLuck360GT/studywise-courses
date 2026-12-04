@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -73,4 +74,51 @@ test('review: three key-only buttons from the start, rate without flipping, clic
   const before = await win.locator('.flip').first().innerText()
   await win.getByRole('button', { name: 'Good', exact: true }).click()
   await expect.poll(async () => win.locator('.flip').first().innerText()).not.toBe(before)
+})
+
+test('leaving in the middle of a set for 2 minutes asks "Still studying?", once', async () => {
+  await expect(win.locator('.flip').first()).toBeVisible()
+  await win.clock.install()
+  await win.evaluate(() => {
+    const w = window as unknown as { shownNotes: { title: string; body?: string }[]; Notification: unknown }
+    w.shownNotes = []
+    class Fake {
+      static permission = 'granted'
+      onclick: (() => void) | null = null
+      constructor(title: string, o?: { body?: string }) {
+        w.shownNotes.push({ title, body: o?.body })
+      }
+      close() {}
+    }
+    w.Notification = Fake
+  })
+  const notes = () => win.evaluate(() => (window as unknown as { shownNotes: { title: string; body?: string }[] }).shownNotes)
+  const leave = () =>
+    win.evaluate(() => {
+      document.hasFocus = () => false
+      window.dispatchEvent(new Event('blur'))
+    })
+  const comeBack = () =>
+    win.evaluate(() => {
+      document.hasFocus = () => true
+      window.dispatchEvent(new Event('focus'))
+    })
+
+  // Back within a minute: nothing.
+  await leave()
+  await win.clock.fastForward(60_000)
+  await comeBack()
+  await win.clock.fastForward(120_000)
+  expect(await notes()).toHaveLength(0)
+
+  // Away for over 2 minutes: one reminder, saying what's waiting.
+  await leave()
+  await win.clock.fastForward(125_000)
+  const shown = await notes()
+  expect(shown).toHaveLength(1)
+  expect(shown[0].title).toBe('Still studying?')
+  expect(shown[0].body).toMatch(/to go in Physics/)
+  await win.clock.fastForward(300_000)
+  expect(await notes()).toHaveLength(1)
+  await comeBack()
 })

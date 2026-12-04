@@ -117,6 +117,12 @@ interface State {
   /** Offline mode: nothing uses AI, and studying only asks questions marked without it (per device). */
   offline: boolean
   setOffline: (on: boolean, opts?: { save?: boolean; quiet?: boolean }) => void
+  /** Your pet walking along the top bar (Settings → General; per device). */
+  petInBar: boolean
+  /** Optimised performance is on (lib/performance.ts). */
+  lite: boolean
+  /** "Still studying?" when you leave in the middle of a set (lib/awayReminder.ts). */
+  awayReminder: boolean
 }
 
 const OFFLINE_HINT = IS_SITE ? SITE_NO_AI : 'Offline mode is on, so AI features are off. Turn it off with Offline at the top.'
@@ -201,6 +207,9 @@ export const useStore = create<State>((set, get) => ({
   synced: 0,
 
   offline: false,
+  petInBar: true,
+  lite: false,
+  awayReminder: true,
   setOffline: (on, opts = {}) => {
     set({ offline: on, ...(on ? { explain: null, genCards: null, genNotes: null } : {}) })
     if (opts.save !== false) void api.settings.set({ key: OFFLINE_SETTING, value: on })

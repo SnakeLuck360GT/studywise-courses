@@ -337,6 +337,8 @@ export function startAutoSync(): void {
     }, 4000)
   })
   setInterval(() => !document.hidden && canSync() && void syncNow(), 60_000)
+  // Closing the tab or the app: save what's left, as far as there's time to.
+  window.addEventListener('pagehide', () => void saveNow())
   document.addEventListener('visibilitychange', () => {
     // Leaving the app: send what you did, so your other devices carry on from here.
     if (document.hidden) void saveNow().then(() => (canSync() ? syncNow() : undefined))

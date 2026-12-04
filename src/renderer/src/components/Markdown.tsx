@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useState } from 'react'
+import { Fragment, memo, useEffect, useId, useMemo, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -7,6 +7,7 @@ import rehypeKatex from 'rehype-katex'
 import { cx } from './ui'
 import { remarkObsidian, NOTE_LINK } from './obsidianMarkdown'
 import { parseFrontmatter } from '@shared/noteFormats'
+import { isPlainText, plainParagraphs } from '../lib/plainText'
 import { api } from '../lib/api'
 import { useStore, toast } from '../lib/store'
 
@@ -95,9 +96,29 @@ function Properties({ data }: { data: Record<string, string | string[]> }) {
   )
 }
 
+/** Plain text as Markdown would draw it (with line breaks kept, as remark-breaks does). */
+function PlainText({ text, className }: { text: string; className?: string }) {
+  return (
+    <div className={cx('md', className)}>
+      {plainParagraphs(text).map((lines, i) => (
+        <p key={i}>
+          {lines.map((line, j) => (
+            <Fragment key={j}>
+              {j > 0 && <br />}
+              {line}
+            </Fragment>
+          ))}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 /** Markdown with GFM tables, KaTeX maths, Mermaid and SVG diagrams, and Obsidian's callouts, highlights, [[links]] and properties. */
 export const Markdown = memo(function Markdown({ children, className, streaming }: { children: string; className?: string; streaming?: boolean }) {
-  const { data, body } = useMemo(() => parseFrontmatter(children), [children])
+  const plain = !streaming && isPlainText(children)
+  const { data, body } = useMemo(() => (plain ? { data: {}, body: children } : parseFrontmatter(children)), [children, plain])
+  if (plain) return <PlainText text={children} className={className} />
   return (
     <div className={cx('md', className)}>
       <Properties data={data} />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keyLabel } from '@shared/keymap'
 import {
   Brain,
@@ -37,6 +37,8 @@ import { CardEditor, emptyDraft, type CardDraft } from '../components/CardEditor
 import { RefactorDeckModal } from '../components/RefactorDeck'
 
 type Stats = Awaited<ReturnType<typeof api.decks.stats>>
+/** Cards drawn at a time in the list. */
+const ROWS_AT_ONCE = 60
 
 export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string }) {
   const go = useStore((s) => s.go)
@@ -86,6 +88,22 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
     return cards.filter((c) => (!tag || c.tags.includes(tag)) && (!ql || `${c.front}\n${c.back}\n${c.tags.join(' ')}`.toLowerCase().includes(ql)))
   }, [cards, q, tag])
   const current = shown[Math.min(cursor, shown.length - 1)]
+  // Optimised performance: rows drawn so far, more as you scroll or as the cursor gets near the end. Otherwise all of them.
+  const lite = useStore((s) => s.lite)
+  const [drawn, setLimit] = useState(ROWS_AT_ONCE)
+  const limit = lite ? drawn : Infinity
+  const moreRef = useRef<HTMLDivElement>(null)
+  useEffect(() => setLimit(ROWS_AT_ONCE), [id, q, tag])
+  useEffect(() => {
+    if (lite && cursor >= limit - 10) setLimit(cursor + ROWS_AT_ONCE)
+  }, [cursor, limit, lite])
+  useEffect(() => {
+    const el = moreRef.current
+    if (!el) return
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setLimit((n) => n + ROWS_AT_ONCE), { rootMargin: '800px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [limit, shown.length])
 
   useEffect(() => {
     listRef.current?.querySelector(`[data-i="${cursor}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -116,6 +134,31 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
     void load()
   }
   const explain = (c: CardT) => openExplain({ ctx: { cardId: c.id, deckId: id }, title: c.front.split('\n')[0] })
+  // The rows get one handler object that never changes, so they don't all redraw when the page does.
+  const handlers = useRef<RowHandlers | null>(null)
+  handlers.current = {
+    cursor: setCursor,
+    edit: (c) => setEditing({ ...c }),
+    toggle: (cid) => toggle(cid),
+    explain,
+    action: (c, a) => openExplain({ ctx: { cardId: c.id, deckId: id }, title: c.front.split('\n')[0], action: { id: a.id, name: a.name } }),
+    duplicate: (c) => void duplicate(c),
+    move: (cid) => void moveIds([cid]),
+    remove: (cid) => void deleteIds([cid])
+  }
+  const rowOn = useMemo<RowHandlers>(() => {
+    const h = () => handlers.current!
+    return {
+      cursor: (i) => h().cursor(i),
+      edit: (c) => h().edit(c),
+      toggle: (cid) => h().toggle(cid),
+      explain: (c) => h().explain(c),
+      action: (c, a) => h().action(c, a),
+      duplicate: (c) => h().duplicate(c),
+      move: (cid) => h().move(cid),
+      remove: (cid) => h().remove(cid)
+    }
+  }, [])
   const toggle = (cid: string) =>
     setSelected((cur) => {
       const n = new Set(cur)
@@ -344,89 +387,11 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
           </Empty>
         ) : (
           <div ref={listRef} className="flex flex-col border-t border-line">
-            {shown.map((c, i) => (
-              <div
-                key={c.id}
-                data-i={i}
-                data-card={c.id}
-                onClick={() => setCursor(i)}
-                onDoubleClick={() => setEditing({ ...c })}
-                className={cx(
-                  'group -mx-3 grid grid-cols-[auto_1fr] gap-3 rounded-md border-b border-line px-3 py-3 transition-colors md:grid-cols-[auto_1fr_1fr_auto]',
-                  i === cursor ? 'bg-accent-soft/50' : 'hover:bg-surface-2/60',
-                  selected.has(c.id) && 'bg-accent-soft/50'
-                )}
-              >
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    toggle(c.id)
-                  }}
-                  className={cx('mt-0.5 grid size-5 place-items-center rounded-md border transition-colors', selected.has(c.id) ? 'border-accent bg-accent text-accent-ink' : 'border-line opacity-60 group-hover:opacity-100')}
-                  aria-label="Select card"
-                >
-                  {selected.has(c.id) && <Check className="size-3.5" />}
-                </button>
-                <div className="min-w-0">
-                  <Markdown className="font-medium">{c.front}</Markdown>
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {c.kind !== 'regular' && <Pill tone="accent">{c.kind === 'cloze' ? 'Cloze' : 'Multiple choice'}</Pill>}
-                    {c.required_points != null && <Pill>({c.required_points}) points</Pill>}
-                    {c.tags.map((t) => (
-                      <Pill key={t}>#{t}</Pill>
-                    ))}
-                    {c.source?.type === 'note' && <Pill><FileText className="size-3" /> {c.source.section ?? 'note'}</Pill>}
-                  </div>
-                </div>
-                <div className="col-span-2 min-w-0 text-[0.94rem] md:col-span-1">
-                  {c.kind === 'multiple_choice' ? (
-                    <ul className="flex flex-col gap-1">
-                      {c.options.map((o, j) => (
-                        <li key={j} className={cx('rounded-lg px-2 py-0.5', o.correct && 'bg-good-soft font-semibold text-good')}>
-                          {o.text}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <Markdown>{c.back}</Markdown>
-                  )}
-                </div>
-                <div className="col-span-2 flex items-start justify-end gap-1 opacity-100 transition-opacity md:col-span-1 md:opacity-0 md:group-hover:opacity-100">
-                  <Button size="icon" variant="ghost" onClick={() => explain(c)} title="Explain (E)">
-                    <MessageCircleQuestion className="size-4" />
-                  </Button>
-                  <Button size="icon" variant="ghost" onClick={() => setEditing({ ...c })} title="Edit (↩)">
-                    <Pencil className="size-4" />
-                  </Button>
-                  <Menu
-                    trigger={(t) => (
-                      <Button size="icon" variant="ghost" onClick={t} title="More">
-                        <Wand2 className="size-4" />
-                      </Button>
-                    )}
-                  >
-                    {(close) => (
-                      <>
-                        {actions.map((a) => (
-                          <MenuItem key={a.id} onClick={() => (close(), openExplain({ ctx: { cardId: c.id, deckId: id }, title: c.front.split('\n')[0], action: { id: a.id, name: a.name } }))}>
-                            {a.name}
-                          </MenuItem>
-                        ))}
-                        <MenuItem kbd="item.duplicate" onClick={() => (close(), duplicate(c))}>
-                          Duplicate
-                        </MenuItem>
-                        <MenuItem onClick={() => (close(), moveIds([c.id]))}>
-                          Move to deck
-                        </MenuItem>
-                        <MenuItem danger onClick={() => (close(), deleteIds([c.id]))}>
-                          Delete
-                        </MenuItem>
-                      </>
-                    )}
-                  </Menu>
-                </div>
-              </div>
+            {/* With optimised performance, drawn as you scroll: a deck can have thousands of cards. */}
+            {shown.slice(0, limit).map((c, i) => (
+              <CardRow key={c.id} c={c} i={i} active={i === cursor} picked={selected.has(c.id)} actions={actions} on={rowOn} />
             ))}
+            {limit < shown.length && <div ref={moreRef} className="h-24" aria-hidden="true" />}
             {shown.length === 0 && <div className="py-10 text-center text-muted">No cards match.</div>}
           </div>
         )}
@@ -448,6 +413,103 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
     </Shell>
   )
 }
+
+interface RowHandlers {
+  cursor: (i: number) => void
+  edit: (c: CardT) => void
+  toggle: (id: string) => void
+  explain: (c: CardT) => void
+  action: (c: CardT, a: CustomAction) => void
+  duplicate: (c: CardT) => void
+  move: (id: string) => void
+  remove: (id: string) => void
+}
+
+/** One card in the deck's list. Memoised, so moving the cursor or ticking a card redraws two rows, not the whole deck. */
+const CardRow = memo(function CardRow({ c, i, active, picked, actions, on }: { c: CardT; i: number; active: boolean; picked: boolean; actions: CustomAction[]; on: RowHandlers }) {
+  return (
+    <div
+      data-i={i}
+      data-card={c.id}
+      onClick={() => on.cursor(i)}
+      onDoubleClick={() => on.edit(c)}
+      className={cx(
+        'group -mx-3 grid grid-cols-[auto_1fr] gap-3 rounded-md border-b border-line px-3 py-3 transition-colors md:grid-cols-[auto_1fr_1fr_auto]',
+        active ? 'bg-accent-soft/50' : 'hover:bg-surface-2/60',
+        picked && 'bg-accent-soft/50'
+      )}
+    >
+      <button
+        onClick={(e) => {
+          e.stopPropagation()
+          on.toggle(c.id)
+        }}
+        className={cx('mt-0.5 grid size-5 place-items-center rounded-md border transition-colors', picked ? 'border-accent bg-accent text-accent-ink' : 'border-line opacity-60 group-hover:opacity-100')}
+        aria-label="Select card"
+      >
+        {picked && <Check className="size-3.5" />}
+      </button>
+      <div className="min-w-0">
+        <Markdown className="font-medium">{c.front}</Markdown>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {c.kind !== 'regular' && <Pill tone="accent">{c.kind === 'cloze' ? 'Cloze' : 'Multiple choice'}</Pill>}
+          {c.required_points != null && <Pill>({c.required_points}) points</Pill>}
+          {c.tags.map((t) => (
+            <Pill key={t}>#{t}</Pill>
+          ))}
+          {c.source?.type === 'note' && <Pill><FileText className="size-3" /> {c.source.section ?? 'note'}</Pill>}
+        </div>
+      </div>
+      <div className="col-span-2 min-w-0 text-[0.94rem] md:col-span-1">
+        {c.kind === 'multiple_choice' ? (
+          <ul className="flex flex-col gap-1">
+            {c.options.map((o, j) => (
+              <li key={j} className={cx('rounded-lg px-2 py-0.5', o.correct && 'bg-good-soft font-semibold text-good')}>
+                {o.text}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Markdown>{c.back}</Markdown>
+        )}
+      </div>
+      <div className="col-span-2 flex items-start justify-end gap-1 opacity-100 transition-opacity md:col-span-1 md:opacity-0 md:group-hover:opacity-100">
+        <Button size="icon" variant="ghost" onClick={() => on.explain(c)} title="Explain (E)">
+          <MessageCircleQuestion className="size-4" />
+        </Button>
+        <Button size="icon" variant="ghost" onClick={() => on.edit(c)} title="Edit (↩)">
+          <Pencil className="size-4" />
+        </Button>
+        <Menu
+          trigger={(t) => (
+            <Button size="icon" variant="ghost" onClick={t} title="More">
+              <Wand2 className="size-4" />
+            </Button>
+          )}
+        >
+          {(close) => (
+            <>
+              {actions.map((a) => (
+                <MenuItem key={a.id} onClick={() => (close(), on.action(c, a))}>
+                  {a.name}
+                </MenuItem>
+              ))}
+              <MenuItem kbd="item.duplicate" onClick={() => (close(), on.duplicate(c))}>
+                Duplicate
+              </MenuItem>
+              <MenuItem onClick={() => (close(), on.move(c.id))}>
+                Move to deck
+              </MenuItem>
+              <MenuItem danger onClick={() => (close(), on.remove(c.id))}>
+                Delete
+              </MenuItem>
+            </>
+          )}
+        </Menu>
+      </div>
+    </div>
+  )
+})
 
 function Figure({ label, value, accent }: { label: string; value: React.ReactNode; accent?: boolean }) {
   return (

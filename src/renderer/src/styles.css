@@ -292,6 +292,8 @@ button {
 }
 
 /* ---------- motion ---------- */
+/* Entrance animations fill backwards only: they end where the element already is, and holding the last
+   frame would keep a compositing layer for every element that ever animated in (hundreds, in a long list). */
 @keyframes page-in {
   from {
     opacity: 0;
@@ -303,7 +305,7 @@ button {
   }
 }
 .page-in {
-  animation: page-in 360ms var(--ease) both;
+  animation: page-in 360ms var(--ease) backwards;
 }
 @keyframes pop-in {
   from {
@@ -316,7 +318,7 @@ button {
   }
 }
 .pop-in {
-  animation: pop-in 380ms var(--ease) both;
+  animation: pop-in 380ms var(--ease) backwards;
 }
 /* Match up: a line draws itself from one side to the other. */
 @keyframes line-draw {
@@ -337,7 +339,7 @@ button {
   }
 }
 .fade-in {
-  animation: fade-in 260ms ease both;
+  animation: fade-in 260ms ease backwards;
 }
 @keyframes fade-out {
   to {
@@ -361,7 +363,7 @@ button {
   }
 }
 .modal-in {
-  animation: modal-in 320ms var(--ease) both;
+  animation: modal-in 320ms var(--ease) backwards;
 }
 .modal-out {
   animation: modal-out 170ms ease-in both;
@@ -380,7 +382,7 @@ button {
   }
 }
 .menu-in {
-  animation: menu-in 200ms var(--ease) both;
+  animation: menu-in 200ms var(--ease) backwards;
 }
 .menu-out {
   animation: menu-out 130ms ease-in both;
@@ -404,10 +406,10 @@ button {
   }
 }
 .toast-in {
-  animation: toast-in 380ms var(--ease) both;
+  animation: toast-in 380ms var(--ease) backwards;
 }
 .toast-in-top {
-  animation: toast-in-top 380ms var(--ease) both;
+  animation: toast-in-top 380ms var(--ease) backwards;
 }
 .toast-out {
   animation: toast-out 200ms ease-in both;
@@ -428,10 +430,10 @@ button {
   }
 }
 .slide-in-right {
-  animation: slide-in-right 420ms var(--ease) both;
+  animation: slide-in-right 420ms var(--ease) backwards;
 }
 .stagger > * {
-  animation: pop-in 460ms var(--ease) both;
+  animation: pop-in 460ms var(--ease) backwards;
 }
 .stagger > *:nth-child(1) { animation-delay: 0ms; }
 .stagger > *:nth-child(2) { animation-delay: 30ms; }
@@ -1172,3 +1174,38 @@ h1, h2, h3 {
 @media (prefers-reduced-motion: reduce) {
   .sprite-halo, .sprite-cloud { animation: none !important; }
 }
+
+/* ---------------------------------------------------------------------------
+   Optimised performance (lib/performance.ts; Settings → General): no frosted
+   blur, and nothing that animates on its own forever. On a slow computer or
+   phone those keep it repainting even when you do nothing. Things that show
+   progress (spinners, the job sweep, loading shimmer) still move. */
+
+:root.lite,
+:root.lite.dark {
+  /* Solid bars, since there's no blur behind them. */
+  --nav: var(--bg);
+}
+.lite *,
+.lite *::before,
+.lite *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* The pet stands still (it still wanders now and then, gliding). */
+.lite .pet-body,
+.lite .pet-zzz span,
+.lite .egg-warm,
+.lite [class*='sprite-'],
+.lite [class*='sprite-'] path {
+  animation: none !important;
+}
+.lite .pet-zzz span { opacity: 1; }
+/* Banners and name styles stay as they are, without drifting or shimmering. */
+.lite [class*='banner-'],
+.lite [class*='name-'] {
+  animation: none !important;
+}
+/* One blob under the top bar's links, without the goo filter that melts them together. */
+.lite .goo-layer { filter: none; }
+.lite .goo-blob:not([data-blob='a']) { display: none; }

@@ -11,6 +11,8 @@ import { ACTION_PLACEMENTS, DEFAULT_THRESHOLDS } from '@shared/types'
 import { QUESTION_AMOUNTS, QUESTION_AMOUNT_INFO, isQuestionAmount, type QuestionAmount } from '@shared/course'
 import { TASK_INFO, TASKS, MODEL_ALIASES, EFFORT_LEVELS, OLLAMA_EFFORT_LEVELS, type TaskId } from '@shared/tasks'
 import { useStore, toast } from '../lib/store'
+import { AWAY_REMINDER_SETTING } from '../lib/awayReminder'
+import { PERFORMANCE_SETTING, PET_IN_BAR_SETTING, applyPerformance, isPerformanceMode, lowEndDevice, type PerformanceMode } from '../lib/performance'
 import { Jobs } from './Jobs'
 import { api, onEvent, streamCall, errorText } from '../lib/api'
 import { useCommands } from '../lib/commands'
@@ -206,6 +208,31 @@ function General() {
             ]}
           />
         </Field>
+        <Field
+          label="Optimised performance"
+          hint={`For a slow computer or phone. On: no frosted blur, the pet and animated banners stay still, the links in the top bar get a plain highlight, and long decks draw their cards as you scroll. Automatic turns it on for slower devices (${lowEndDevice() ? 'this one counts' : 'this one doesn’t'}).`}
+        >
+          <Segmented
+            value={isPerformanceMode(s[PERFORMANCE_SETTING]) ? s[PERFORMANCE_SETTING] : 'off'}
+            onChange={(v) => {
+              void set(PERFORMANCE_SETTING, v)
+              applyPerformance(v as PerformanceMode)
+            }}
+            options={[
+              { value: 'off', label: 'Off' },
+              { value: 'on', label: 'On' },
+              { value: 'auto', label: 'Automatic' }
+            ]}
+          />
+        </Field>
+        <Toggle
+          checked={s[PET_IN_BAR_SETTING] !== false}
+          onChange={(v) => {
+            void set(PET_IN_BAR_SETTING, v)
+            useStore.setState({ petInBar: v })
+          }}
+          label="Show your pet in the top bar"
+        />
         <p className="desktop-only text-[0.85rem] text-muted">
           Text size: <Kbd>{keyLabel("⌘=")}</Kbd> <Kbd>{keyLabel("⌘-")}</Kbd> <Kbd>{keyLabel("⌘0")}</Kbd>. Cycle theme: <Kbd>{keyLabel("⇧⌘L")}</Kbd>.
         </p>
@@ -255,6 +282,16 @@ function General() {
             { value: 'sm2', label: 'SM-2' }
           ]}
         />
+        {(!IS_MOBILE || IS_SITE) && (
+          <Toggle
+            checked={s[AWAY_REMINDER_SETTING] !== false}
+            onChange={(v) => {
+              void set(AWAY_REMINDER_SETTING, v)
+              useStore.setState({ awayReminder: v })
+            }}
+            label="Ask “Still studying?” if I leave in the middle of a set for 2 minutes"
+          />
+        )}
         {!IS_MOBILE && <Toggle checked={s['anki.keepSchedule'] !== false} onChange={(v) => set('anki.keepSchedule', v)} label="Keep review progress when importing Anki decks" />}
         <p className="text-[0.88rem] text-muted">
           {scheduler === 'studysmarter'

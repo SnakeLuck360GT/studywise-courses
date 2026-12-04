@@ -6,6 +6,7 @@ import { insertRetry } from '@shared/retry'
 import { QUESTION_LABELS, QUESTION_TYPES, type LearnSettings, type CustomAction, type QuestionType } from '@shared/types'
 import { useStore, toast } from '../lib/store'
 import { useStudySession } from '../lib/lastSession'
+import { useAwayReminder } from '../lib/awayReminder'
 import { api, errorText } from '../lib/api'
 import { useCommands } from '../lib/commands'
 import { QuestionView, SUBMIT_EVENT } from '../learn/Questions'
@@ -52,6 +53,7 @@ export function Learn({ deckId, cardIds }: { deckId: string; cardIds?: string[] 
   const loading = useRef(new Set<number>())
   const [restartKey, setRestartKey] = useState(0)
   // Home offers Continue for a Learn session you quit before the end (it starts a new one on the deck).
+  useAwayReminder(!!session && !error && !finished, `You're partway through ${deckName || 'a session'}. Come back and finish it.`)
   useStudySession(session && !error ? { name: 'learn', deckId, ...(cardIds?.length ? { cardIds } : {}) } : null, deckName, !!finished)
 
   const loadBatch = useCallback(
