@@ -5,6 +5,7 @@ import { getDb, now } from '../db'
 import { runAI } from '../ai'
 import { isImageFile } from '../files'
 import type { JobContext } from '../jobs'
+import { listTracker } from './liveProgress'
 import { ONE_CALL_CHARS, ensureWeekDeck, fileBlock, fileText, getCourse, getCourseIdForWeek, getTopic, listFiles, listTopics, priorityInstructions, topicSources } from './course'
 import type { Course, CourseFile, Topic, Week } from '@shared/course'
 import {
@@ -121,7 +122,7 @@ async function write(w: Week, c: Course, one: Topic | null, ctx: JobContext, ins
   // Roughly one step per topic (or per two sections of one topic), within limits.
   const steps = one ? Math.max(3, Math.min(6, Math.ceil((one.content?.sections.length ?? one.plan.sections.length) / 2) + 2)) : Math.max(WALK_STEPS.min, Math.min(WALK_STEPS.max, topics.length + 3))
 
-  live({ stage: 'Sending it to Claude…', percent: 0.08, log: names.length ? names.map((n) => `Read ${n}`) : ['Using the written notes'] })
+  live({ stage: 'Sending it to Claude…', percent: 0.08, log: names.length ? names.map((n) => `Attached ${n}`) : ['Using the written notes'] })
   const r = await runAI<AiWalkthrough>({
     task: 'course_walkthrough',
     vars: {
@@ -137,7 +138,8 @@ async function write(w: Week, c: Course, one: Topic | null, ctx: JobContext, ins
     },
     files: attach.length ? attach : undefined,
     deckId: ensureWeekDeck(weekId),
-    signal: ctx.signal
+    signal: ctx.signal,
+    onEvent: listTracker(live, 0.08, 0.96, { key: 'title', after: 'steps', expected: steps, noun: 'step' })
   })
   live({ stage: 'Checking the exercises…', percent: 0.97 })
   const clean = cleanWalkthrough(r.data)

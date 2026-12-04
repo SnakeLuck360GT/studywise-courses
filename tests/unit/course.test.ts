@@ -307,6 +307,20 @@ describe('live progress parsing', () => {
     expect(stringValues(json, 'heading')).toEqual({ done: ['What is IFT?'], open: 'Rename vs Mo' })
     expect(stringValues(json, 'notes').done).toEqual(['This is "the" idea.\nMore'])
   })
+  it('counts a list as it’s written (walkthrough steps after the walkthrough’s own title), so the bar moves', async () => {
+    const { listTracker } = await import('../../src/main/services/liveProgress')
+    const seen: { stage?: string; percent?: number | null }[] = []
+    const track = listTracker((l) => void seen.push(l), 0.1, 0.9, { key: 'title', after: 'steps', expected: 4, noun: 'step' })
+    track({ kind: 'thinking', tokens: 2000 })
+    expect(seen.at(-1)!.stage).toMatch(/^Thinking/)
+    track({ kind: 'output', text: '{"title":"Pointers in C","steps":[{"title":"Declaring a pointer","explain":"…"},' })
+    expect(seen.at(-1)!.stage).toBe('Writing step 1 of 4: Declaring a pointer')
+    const one = seen.at(-1)!.percent!
+    track({ kind: 'output', text: '{"title":"Pointer arith' })
+    expect(seen.at(-1)!.stage).toBe('Writing step 2 of 4: Pointer arith')
+    expect(seen.at(-1)!.percent!).toBeGreaterThan(one)
+    expect(seen.at(-1)!.percent!).toBeLessThan(0.9)
+  })
 })
 
 describe('multiple-choice shuffling', () => {

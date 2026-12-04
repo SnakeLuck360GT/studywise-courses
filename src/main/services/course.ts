@@ -14,7 +14,7 @@ import { paths } from '../paths'
 import { extractText, pdfPageCount, IMAGE_EXT, isImageFile } from '../files'
 import type { JobContext } from '../jobs'
 import { thresholdsFor } from './learn'
-import { planTracker, topicTracker } from './liveProgress'
+import { listTracker, planTracker, topicTracker } from './liveProgress'
 import { verdictFor } from '@shared/marking'
 import { isDue } from '@shared/sm2'
 import type { Mark } from '@shared/questions'
@@ -1674,7 +1674,7 @@ export async function writeWeekTest(weekId: string, ctx: JobContext, difficulty:
     : '(Not planned yet: work out the topics from the files.)'
   const count = weekTestCount(topics.length)
 
-  live({ stage: 'Sending it to Claude…', percent: 0.08, log: files.length ? files.map((f) => `Read ${f.name}`) : ['Using the written notes'] })
+  live({ stage: 'Sending it to Claude…', percent: 0.08, log: files.length ? files.map((f) => `Attached ${f.name}`) : ['Using the written notes'] })
   const r = await runAI<AiWeekTest>({
     task: 'course_week_test',
     vars: {
@@ -1690,7 +1690,8 @@ export async function writeWeekTest(weekId: string, ctx: JobContext, difficulty:
     },
     files: attach.length ? attach : undefined,
     deckId: ensureWeekDeck(weekId),
-    signal: ctx.signal
+    signal: ctx.signal,
+    onEvent: listTracker(live, 0.08, 0.96, { key: 'q', expected: count, noun: 'question' })
   })
   live({ stage: 'Checking the questions…', percent: 0.97 })
   const titles = new Map(topics.map((t) => [(t.content?.title ?? t.plan.title).toLowerCase(), t.content?.title ?? t.plan.title]))
@@ -1826,7 +1827,8 @@ export async function planCourseTest(courseId: string, setupIn: CourseTestSetup,
     },
     files: examples.files.length ? examples.files : undefined,
     deckId: ensureWeekDeck(weeks[0].week.id),
-    signal: ctx.signal
+    signal: ctx.signal,
+    onEvent: listTracker(live, 0.05, 0.94, { key: 'focus', expected: counts.mcq + counts.essay, noun: 'question', verb: 'Planning' })
   }).finally(examples.done)
   live({ stage: 'Checking the plan…', percent: 0.95 })
   const titles = new Map(weeks.flatMap((w) => w.topics).map((t) => [(t.content?.title ?? t.plan.title).toLowerCase(), t.content?.title ?? t.plan.title]))
@@ -1911,7 +1913,8 @@ export async function writeCourseTest(courseId: string, draft: CourseTestDraft, 
     },
     files: examples.files.length ? examples.files : undefined,
     deckId: ensureWeekDeck(weeks[0].week.id),
-    signal: ctx.signal
+    signal: ctx.signal,
+    onEvent: listTracker(live, 0.08, 0.96, { key: 'q', expected: plan.questions.length, noun: 'question' })
   }).finally(examples.done)
   live({ stage: 'Checking the questions…', percent: 0.97 })
   const questions = courseTestQuestions(r.data)

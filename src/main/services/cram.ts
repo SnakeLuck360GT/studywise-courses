@@ -25,6 +25,7 @@ import {
 } from '@shared/cram'
 import { courseTestQuestions, courseTestSource, courseTestTopics, ensureWeekDeck, priorityInstructions } from './course'
 import { examplesForAI } from './examples'
+import { listTracker } from './liveProgress'
 
 function courseInfo(courseId: string): { name: string; module: string; level: string; cram: Cram } {
   const r = getDb().prepare('SELECT name, module, level, cram FROM courses WHERE id = ?').get(courseId) as { name: string; module: string; level: string; cram: string | null } | undefined
@@ -141,7 +142,8 @@ export async function writeCramPaper(courseId: string, input: { minutes: number;
     },
     files: examples.files.length ? examples.files : undefined,
     deckId: ensureWeekDeck(weeks[0].week.id),
-    signal: ctx.signal
+    signal: ctx.signal,
+    onEvent: listTracker(live, 0.1, 0.96, { key: 'q', expected: lines.length, noun: 'question' })
   }).finally(examples.done)
   live({ stage: 'Checking the questions…', percent: 0.97 })
   const questions = courseTestQuestions(r.data)

@@ -146,3 +146,41 @@ export function simpleTracker(live: Live, from: number, to: number, label: strin
     live({ stage: label, log: t.log, thinking: false, percent: t.pct(0.3 + 0.7 * (1 - Math.exp(-t.out.length / 12_000))) })
   }
 }
+
+/**
+ * A JSON list being written (walkthrough steps, test questions): thinking
+ * first, then "Writing step 3 of 7: …" as each item's `key` comes in. `after`
+ * names the list's own key, when `key` is also used before it.
+ */
+export function listTracker(live: Live, from: number, to: number, o: { key: string; after?: string; expected: number; noun: string; verb?: string; preview?: string }): (e: AiLiveEvent) => void {
+  const t = new Tracker(live, from, to)
+  let reads = 0
+  return (e) => {
+    if (e.kind === 'read') reads++
+    const b = t.base(e)
+    if (b) {
+      // Reading takes the first 15% of this call, thinking creeps up to 30%.
+      const pre = e.kind === 'read' ? Math.min(0.15, reads * 0.05) : Math.min(0.3, 0.15 + t.tokens / 40_000)
+      return live({ ...b, stage: b.stage ?? (t.out ? undefined : `Thinking… (~${(t.tokens / 1000).toFixed(1)}k tokens)`), percent: t.out ? undefined : t.pct(pre) })
+    }
+    if (e.kind !== 'output') return
+    t.out += e.text
+    const at = o.after ? keyAt(t.out, o.after) : 0
+    if (at < 0) return live({ stage: 'Starting to write…', log: t.log, percent: t.pct(0.3), thinking: false })
+    const v = stringValues(t.out.slice(at), o.key)
+    const n = v.done.length + (v.open !== null ? 1 : 0)
+    if (!n) return live({ stage: 'Starting to write…', log: t.log, percent: t.pct(0.3), thinking: false })
+    const total = Math.max(o.expected, n, 1)
+    const current = (v.open ?? v.done[n - 1]).replace(/\s+/g, ' ').trim()
+    const short = current.length > 80 ? `${current.slice(0, 79)}…` : current
+    if (v.done.length) t.step(`${o.noun[0].toUpperCase()}${o.noun.slice(1)} ${v.done.length}: ${(v.done[v.done.length - 1] ?? '').replace(/\s+/g, ' ').slice(0, 60)}`)
+    live({
+      stage: `${o.verb ?? 'Writing'} ${o.noun} ${n} of ${total}: ${short}`,
+      log: t.log,
+      // Each item fills its share once the next one starts.
+      percent: t.pct(0.3 + 0.7 * Math.min(1, (n - 0.5) / total)),
+      preview: o.preview ? { heading: `${o.preview} ${n}`, text: current } : null,
+      thinking: false
+    })
+  }
+}
