@@ -245,6 +245,7 @@ const AI_CHANNELS = new Set([
   'gen.notes',
   'gen.cards',
   'gen.fixCard',
+  'decks.suggestRefactor',
   'courses.plan',
   'courses.writeWeekTest',
   'courses.planCourseTest',

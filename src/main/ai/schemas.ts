@@ -12,12 +12,14 @@ import {
 import type { TaskId } from '@shared/tasks'
 import { CourseOutline, AiTopic, CourseMarkOut, CourseTrimOut, CourseUpdate, CourseExtendOut, CourseDedupeOut, CourseCombineOut, AiWeekTest, AiCourseTestPlan, AiCourseTest } from '@shared/course'
 import { AiWalkthrough, CodeReviewOut } from '@shared/walkthrough'
+import { DeckRefactorOut } from '@shared/refactor'
 
 /** Output schemas for json presets. These live in code and are always appended,
  * so editing a prompt can change behaviour but never break parsing. */
 export const TASK_SCHEMAS: Partial<Record<TaskId, z.ZodType>> = {
   generate_cards: GeneratedCards,
   fix_cards: GeneratedCards,
+  refactor_cards: DeckRefactorOut,
   make_questions: AiQuestionBatch,
   make_categorize: AiCategorize,
   mark_free_answer: FreeAnswerMark,

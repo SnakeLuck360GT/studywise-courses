@@ -1213,7 +1213,7 @@ function PromptsTab() {
   }
 
   const groups: [string, TaskId[]][] = [
-    ['Generation', ['generate_notes', 'generate_cards', 'fix_cards']],
+    ['Generation', ['generate_notes', 'generate_cards', 'fix_cards', 'refactor_cards']],
     ['Learn', ['make_questions', 'make_categorize', 'mark_free_answer', 'mark_fill_blank', 'feedback_wrong', 'feedback_right', 'hint']],
     ['Explain', ['explain', 'explain_chat', 'custom_action']],
     ['Notes', ['note_simplify', 'note_shorten', 'note_fix_formatting', 'note_expand']]

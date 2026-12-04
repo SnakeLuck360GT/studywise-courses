@@ -32,6 +32,8 @@ import * as walk from './services/walkthrough'
 import * as codeAddons from './services/codeAddons'
 import * as profile from './services/profile'
 import * as profileBoard from './services/profileBoard'
+import * as refactor from './services/refactor'
+import { REFACTOR_REQUEST_MAX } from '@shared/refactor'
 import { runCode } from './codeRun'
 import { CODE_ADDON_IDS, addonFor } from '@shared/codeAddons'
 import { CARD_CUTS, COURSE_FOCUSES, COURSE_TEST_KINDS, COURSE_TEST_LEVELS, COURSE_TEST_MAX, CourseQuestion, NOTE_LEVELS, QUICK_MINUTES, WEEK_TEST_LEVELS } from '@shared/course'
@@ -343,7 +345,18 @@ export const handlers = {
     delete: h(z.object({ id }), (i) => repo.deleteDeck(i.id)),
     stats: h(z.object({ id }), (i) => repo.deckStats(i.id)),
     overview: h(none, () => repo.overview()),
-    due: h(z.object({ id }), (i) => repo.dueCards(i.id))
+    due: h(z.object({ id }), (i) => repo.dueCards(i.id)),
+    // Refactor: Claude suggests changes to the cards for a request you type; you pick which to apply.
+    suggestRefactor: h(z.object({ deckId: id, request: z.string().min(1).max(REFACTOR_REQUEST_MAX) }), (i) => refactor.suggestRefactor(i)),
+    applyRefactor: h(
+      z.object({
+        deckId: id,
+        edits: z.array(z.object({ cardId: id, front: z.string(), back: z.string() })).max(5000),
+        removeIds: z.array(id).max(5000),
+        adds: z.array(z.object({ afterCardId: z.string().nullable(), front: z.string(), back: z.string() })).max(5000)
+      }),
+      (i) => refactor.applyRefactor(i)
+    )
   },
 
   cards: {

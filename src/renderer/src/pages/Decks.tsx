@@ -9,6 +9,7 @@ import { askText, confirmDialog, chooseDialog } from '../lib/dialogs'
 import { groupByFolder, useCollapsedFolders, type FolderGroup } from '../lib/collapsed'
 import { Shell, PageTitle } from '../components/Shell'
 import { Button, Card, Empty, Input, Menu, MenuItem, Pill, ProgressBar, cx } from '../components/ui'
+import { RefactorDeckModal } from '../components/RefactorDeck'
 
 type DeckRow = Deck & { card_count: number; due_count: number }
 
@@ -19,6 +20,7 @@ export function Decks({ folderId }: { folderId: string | null }) {
   const [folders, setFolders] = useState<Folder[]>([])
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
+  const [refactoring, setRefactoring] = useState<DeckRow | null>(null)
 
   const load = () => {
     void api.decks.list().then(setDecks)
@@ -78,6 +80,7 @@ export function Decks({ folderId }: { folderId: string | null }) {
         >
           {(close) => (
             <>
+              <MenuItem onClick={() => (close(), setRefactoring(d))}>Refactor with AI…</MenuItem>
               <MenuItem onClick={() => (close(), renameDeck(d))}>Rename</MenuItem>
               <MenuItem onClick={() => (close(), moveDeck(d))}>Move to folder</MenuItem>
               <MenuItem danger onClick={() => (close(), deleteDeck(d))}>
@@ -203,6 +206,7 @@ export function Decks({ folderId }: { folderId: string | null }) {
           </div>
         )}
       </Shell>
+      {refactoring && <RefactorDeckModal deckId={refactoring.id} name={refactoring.name} cards={refactoring.card_count} onClose={() => setRefactoring(null)} />}
     </>
   )
 }

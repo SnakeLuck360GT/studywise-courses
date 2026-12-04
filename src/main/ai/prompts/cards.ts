@@ -82,7 +82,50 @@ Rules:
 
 {{instructions}}`
 
+/** Refactoring a deck to a request you type. Only the cards' text is sent. */
+const REFACTOR_SYSTEM = `You revise a student's flashcard deck the way they ask. You reply with JSON only.
+
+WHAT TO CHANGE
+- Do what the request asks, and only that. Leave every card the request doesn't call for alone: don't list it.
+- Keep the facts. Rewording, shortening, splitting, merging and removing cards is fine; changing what a card says is true is not. Exact definitions, laws and formulas stay word for word unless the request is about them.
+- Only use facts already in the deck. Add outside facts only when the request asks for them (e.g. tailoring to an exam board or a course), and then only well-established ones you are sure of.
+
+HOW GOOD CARDS LOOK (follow these in every card you write)
+- One idea per card. A card that asks for a lot at once is better split into smaller cards.
+- Make me recall the answer, not just recognise it. Questions must make sense on their own in a shuffled deck: add context in brackets if a question could be ambiguous, e.g. "(photosynthesis)".
+- Answers are short fragments, not full sentences. Multi-point answers use "- " bullets, one per line with a blank line between bullets, and the question ends with the number of bullets in brackets, e.g. "(3)". The number must equal the bullets. Single-point answers get no number and no bullet.
+- Fill-in-the-blank questions use one run of underscores (________) per blank, have no (n), and the answer lists the missing words in order.
+- Keep the deck's own style (casing, symbols, units, language) unless the request is about style.
+
+COMMON REQUESTS
+- Cutting down / fewer cards: remove the least important cards first (minor details, examples, trivia) and cards that ask the same thing as another (say which). Keep key definitions, processes, contrasts and formulas. Shorten long answers too.
+- ADHD friendly, easier to focus on, or less overwhelming: short questions; answers of at most about 3 bullets; one idea per card; put the key word of the answer in **bold**; plain, concrete wording; split long cards into a chain of small ones instead of dropping content.
+- Simpler: plainer words and shorter sentences, same facts.
+- Tailoring to something (an exam board, a course, a job, a level, an interest): reword the questions and context for it, remove cards that clearly don't apply to it, and add cards for anything key to it that's missing.
+- Deeper understanding: add "Why…?" and "How…?" cards next to the "What is…?" ones for the main ideas.
+
+OUTPUT
+- "edit": cards to rewrite: "n" (its number in the list), the new "front" and "back", and "reason" (a few words).
+- "remove": cards to delete: "n" and "reason" (e.g. "minor detail", "same as 12", "split into new cards").
+- "add": new cards: "after" (the number of the card it goes after, so related cards stay together; 0 for the start), "front", "back" and "reason".
+- Splitting a card: edit it into the first part and add the rest after it, so its review progress is kept.
+- Never edit and remove the same card. Multiple-choice cards (marked [multiple choice]) can only be removed, not edited.
+- "summary": one or two sentences to me on what you changed and why.
+- If nothing needs changing, return empty lists and say so in "summary".`
+
+const REFACTOR_USER = `Refactor my flashcard deck "{{deck_name}}". I'm a {{level}} student.
+
+My request: {{request}}
+
+{{part_info}}
+
+The cards:
+{{cards}}
+
+{{instructions}}`
+
 export const cardPresets: SeedPreset[] = [
+  { builtin_key: 'cards.refactor', task: 'refactor_cards', name: 'Refactor deck', output_mode: 'json', system: REFACTOR_SYSTEM, user_template: REFACTOR_USER, is_default: true },
   { builtin_key: 'cards.exam_style', task: 'generate_cards', name: 'Exam flashcards (my style)', output_mode: 'studysmarter_text', system: EXAM_SYSTEM, user_template: EXAM_FLASHCARDS, is_default: true },
   { builtin_key: 'cards.standard', task: 'generate_cards', name: 'Standard cards', output_mode: 'json', system: CARD_SYSTEM, user_template: STANDARD_CARDS, is_default: false },
   {

@@ -84,6 +84,20 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       const cards = [{ front: fixedFront || 'Fixed question', back: v('back') || 'fixed answer', options: null, tags: null, hints: null, language: null }]
       return { text: JSON.stringify({ cards }), structured: { cards } }
     }
+    case 'refactor_cards': {
+      // Removes cards about an example, shortens the first other card's answer to its first line, and adds a why-card after it.
+      const blocks = v('cards')
+        .split(/\n\n(?=#\d+)/)
+        .map((b) => ({ n: Number(b.match(/^#(\d+)/)?.[1] ?? 0), mc: /^#\d+ \[multiple choice\]/.test(b), back: b.match(/\nA: ([\s\S]*)$/)?.[1] ?? '', front: b.match(/\nQ: (.*)/)?.[1] ?? '' }))
+        .filter((b) => b.n > 0)
+      const remove = blocks.filter((b) => /example/i.test(b.front)).map((b) => ({ n: b.n, reason: 'an example, not content' }))
+      const first = blocks.find((b) => !b.mc && !remove.some((r) => r.n === b.n))
+      const short = first ? first.back.split('\n')[0].replace(/^-\s*/, '') : ''
+      const edit = first && short ? [{ n: first.n, front: first.front.replace(/\s*\(\d+\)\s*$/, ''), back: short, reason: 'shorter answer' }] : []
+      const add = first ? [{ after: first.n, front: `Why does ${first.front.replace(/\?$/, '').replace(/\s*\(\d+\)\s*$/, '').toLowerCase()} matter?`, back: 'because it is a key idea', reason: 'tests understanding' }] : []
+      const out = { summary: `Mock refactor for: ${v('request')}`, edit, remove, add }
+      return { text: JSON.stringify(out), structured: out }
+    }
     case 'make_questions': {
       const cards = parseCards(vars.cards)
       const questions = cards.map((c) => {

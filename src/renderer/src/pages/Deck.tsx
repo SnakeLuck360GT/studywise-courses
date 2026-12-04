@@ -33,6 +33,7 @@ import { Shell, PageTitle, Stat } from '../components/Shell'
 import { Button, Card, Empty, Field, Input, Menu, MenuItem, Modal, Pill, Select, Textarea, cx } from '../components/ui'
 import { Markdown } from '../components/Markdown'
 import { CardEditor, emptyDraft, type CardDraft } from '../components/CardEditor'
+import { RefactorDeckModal } from '../components/RefactorDeck'
 
 type Stats = Awaited<ReturnType<typeof api.decks.stats>>
 
@@ -50,6 +51,7 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
   const [cursor, setCursor] = useState(0)
   const [editing, setEditing] = useState<CardDraft | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [refactorOpen, setRefactorOpen] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -209,6 +211,9 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
                 <>
                   <MenuItem kbd="gen.cards" onClick={() => (close(), runCommand('gen.cards'))}>
                     Generate cards with AI
+                  </MenuItem>
+                  <MenuItem onClick={() => (close(), setRefactorOpen(true))}>
+                    Refactor deck with AI…
                   </MenuItem>
                   <MenuItem kbd="io.importCards" onClick={() => (close(), importInto())}>
                     Import cards (.txt .xlsx .csv .json .apkg)
@@ -425,6 +430,7 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
           }}
         />
       )}
+      {refactorOpen && <RefactorDeckModal deckId={id} name={deck.name} cards={cards.length} onClose={() => setRefactorOpen(false)} />}
       {settingsOpen && <DeckSettings deck={deck} onClose={() => setSettingsOpen(false)} onSaved={load} />}
     </Shell>
   )

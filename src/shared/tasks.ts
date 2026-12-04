@@ -2,6 +2,7 @@ export const TASKS = [
   'generate_notes',
   'generate_cards',
   'fix_cards',
+  'refactor_cards',
   'make_questions',
   'make_categorize',
   'explain',
@@ -73,6 +74,15 @@ export const TASK_INFO: Record<TaskId, TaskInfo> = {
     variables: ['front', 'back', 'problem', 'deck_name', 'instructions', 'source_text'],
     streams: false,
     long: false
+  },
+  refactor_cards: {
+    id: 'refactor_cards',
+    label: 'Refactor a deck',
+    defaultModel: 'sonnet',
+    modes: ['json'],
+    variables: ['deck_name', 'level', 'request', 'cards', 'part_info', 'instructions'],
+    streams: false,
+    long: true
   },
   make_questions: {
     id: 'make_questions',
