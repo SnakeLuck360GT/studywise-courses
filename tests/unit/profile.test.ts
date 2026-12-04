@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ACHIEVEMENTS, EGG_SPECIES, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, weekKey, weekStart, xpForLevel } from '@shared/profile'
+import { ACHIEVEMENTS, EGG_SPECIES, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
 
 let dir: string
 let profile: typeof import('../../src/main/services/profile')
@@ -205,6 +205,22 @@ describe('prefs', () => {
     expect(() => profile.setPrefs({ avatar: 'https://example.com/x.png' })).toThrow()
     const s = profile.setPrefs({ avatar: 'fox' })
     expect(s.achievements.map((a) => a.id)).toContain('make_it_yours')
+  })
+
+  it('lets you wear a banner you uploaded at any level, and only your own', () => {
+    const mine = 'studywise-file://attachments/0f3c2a9e-banner.jpg'
+    expect(profile.setPrefs({ banner: mine }).prefs.banner).toBe(mine)
+    expect(() => profile.setPrefs({ banner: 'https://example.com/x.png' })).toThrow(/no banner/)
+    expect(() => profile.setPrefs({ banner: 'studywise-file://courses/c1/figures/x.png' })).toThrow(/no banner/)
+    expect(() => profile.setPrefs({ banner: 'studywise-file://attachments/../secret' })).toThrow(/no banner/)
+    // Back to a built-in one.
+    expect(profile.setPrefs({ banner: 'plain' }).prefs.banner).toBe('plain')
+  })
+
+  it('shows the leaderboard Plain for an uploaded banner (the server only knows the built-in ones)', () => {
+    expect(publicBanner('dawn')).toBe('dawn')
+    expect(publicBanner('studywise-file://attachments/b.jpg')).toBe('plain')
+    expect(publicBanner('made-up')).toBe('plain')
   })
 
   it('earns nothing while rewards are off', () => {

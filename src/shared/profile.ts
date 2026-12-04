@@ -81,6 +81,21 @@ export const BANNERS: Cosmetic[] = [
   { id: 'dragon', name: 'Dragon’s hoard', achievement: 'legendary_pet' }
 ]
 
+/**
+ * A picture you uploaded (a profile picture or a banner), kept with your
+ * attachments so it syncs to your other devices.
+ */
+export const isUploadedPicture = (v: string) => /^studywise-file:\/\/attachments\/[\w.-]+$/.test(v)
+
+/** Banners you upload are cropped to this (3:1, the shape of the banner on the profile page). */
+export const BANNER_UPLOAD = { width: 1200, height: 400 } as const
+
+/**
+ * The banner others see on the leaderboard. The server only knows the built-in
+ * ones, so a banner you uploaded shows there as Plain.
+ */
+export const publicBanner = (banner: string) => (BANNERS.some((b) => b.id === banner) ? banner : 'plain')
+
 /** How your name is written. CSS in styles.css (.name-<id>). */
 export const NAME_STYLES: Cosmetic[] = [
   { id: 'plain', name: 'Plain', level: 1 },
@@ -407,6 +422,7 @@ export interface ProfilePrefs {
   enabled: boolean
   /** One of AVATARS, `pet:<id>` for a pet you own, or a picture you uploaded (studywise-file://…). */
   avatar: string
+  /** One of BANNERS, or a picture you uploaded (studywise-file://…). */
   banner: string
   nameStyle: string
   /** The pet in the top bar (its coin multiplier counts). */

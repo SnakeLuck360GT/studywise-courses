@@ -111,7 +111,18 @@ export function StyledName({ name, style, className }: { name: string; style: st
   )
 }
 
+/** A banner: one of the built-in ones, or a picture you uploaded (a studywise-file:// URL). */
 export function Banner({ id, className, children }: { id: string; className?: string; children?: ReactNode }) {
+  const file = id.startsWith('studywise-file://') ? id : null
+  const src = useFileUrl(file)
+  if (file) {
+    return (
+      <div className={cx('banner relative overflow-hidden', className)}>
+        {src && <img src={src} alt="" className="absolute inset-0 size-full object-cover" draggable={false} />}
+        {children}
+      </div>
+    )
+  }
   const known = BANNERS.some((b) => b.id === id) ? id : 'plain'
   return <div className={cx('banner relative overflow-hidden', `banner-${known}`, className)}>{children}</div>
 }

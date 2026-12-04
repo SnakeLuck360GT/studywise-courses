@@ -889,15 +889,16 @@ export const handlers = {
       z.object({
         enabled: z.boolean().optional(),
         avatar: z.string().min(1).max(300).optional(),
-        banner: z.string().min(1).max(50).optional(),
+        // A built-in banner's id, or a banner you uploaded (a studywise-file:// URL).
+        banner: z.string().min(1).max(300).optional(),
         nameStyle: z.string().min(1).max(50).optional(),
         activePet: z.string().max(100).nullable().optional(),
         leaderboard: z.boolean().optional()
       }),
       (i) => {
         const state = profile.setPrefs(i)
-        // A new picture, or leaving or joining the leaderboards, shows there straight away.
-        if (i.avatar !== undefined || i.leaderboard !== undefined || i.enabled !== undefined) profileBoard.pushNow()
+        // A new picture or banner, or leaving or joining the leaderboards, shows there straight away.
+        if (i.avatar !== undefined || i.banner !== undefined || i.leaderboard !== undefined || i.enabled !== undefined) profileBoard.pushNow()
         return state
       }
     ),

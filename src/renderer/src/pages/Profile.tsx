@@ -8,6 +8,7 @@ import {
   ACHIEVEMENTS,
   AVATARS,
   BANNERS,
+  BANNER_UPLOAD,
   COINS,
   DECK_MIN_REVIEWS,
   EGGS,
@@ -18,6 +19,7 @@ import {
   RARITY_INFO,
   XP,
   isUnlocked,
+  isUploadedPicture,
   rarityRank,
   speciesOf,
   type Cosmetic,
@@ -407,8 +409,9 @@ function Customise({ st, name, onPick }: { st: ProfileState; name: string | null
         </div>
       </Section>
 
-      <Section title="Banners" hint="Behind your name here and on the leaderboard. More unlock as you level up.">
+      <Section title="Banners" hint="Behind your name here and on the leaderboard. More unlock as you level up, or upload your own: it shows on your devices, and the leaderboard shows Plain for it.">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
+          <OwnBanner st={st} />
           {BANNERS.map((b) => {
             const open = isUnlocked(b, st.level, earned)
             const chosen = st.prefs.banner === b.id
@@ -521,15 +524,73 @@ function PetCard({ pet, st }: { pet: Pet; st: ProfileState }) {
   )
 }
 
-/** Shrinks a picture to 256px square (cropped to the middle) so it's small enough to sync. */
-async function squarePicture(file: File): Promise<Uint8Array<ArrayBuffer>> {
-  const bmp = await createImageBitmap(file)
-  const side = Math.min(bmp.width, bmp.height)
+/**
+ * Crops a picture to width × height (keeping the middle) and saves it as a
+ * JPEG, so it's small enough to sync: 256px square for a profile picture,
+ * BANNER_UPLOAD for a banner.
+ */
+async function cropPicture(file: File, width: number, height: number): Promise<Uint8Array<ArrayBuffer>> {
+  const bmp = await createImageBitmap(file).catch(() => {
+    throw new Error('Couldn’t read that picture. Try a PNG, JPEG or WebP.')
+  })
+  // The largest part of the picture with the shape we want, from its middle.
+  const scale = Math.min(bmp.width / width, bmp.height / height)
+  const sw = width * scale
+  const sh = height * scale
   const c = document.createElement('canvas')
-  c.width = c.height = 256
-  c.getContext('2d')!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256)
+  c.width = width
+  c.height = height
+  c.getContext('2d')!.drawImage(bmp, (bmp.width - sw) / 2, (bmp.height - sh) / 2, sw, sh, 0, 0, width, height)
+  bmp.close()
   const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Couldn’t read that picture'))), 'image/jpeg', 0.88))
   return new Uint8Array(await blob.arrayBuffer())
+}
+
+/** The first tile in Banners: upload a picture of your own, or replace the one you're wearing. */
+function OwnBanner({ st }: { st: ProfileState }) {
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const mine = isUploadedPicture(st.prefs.banner)
+  const upload = async (f: File | undefined) => {
+    if (!f) return
+    setBusy(true)
+    try {
+      const data = await cropPicture(f, BANNER_UPLOAD.width, BANNER_UPLOAD.height)
+      const url = await api.app.saveAttachment({ name: 'banner.jpg', data })
+      if (await savePrefs({ banner: url })) toast('Banner updated.', 'good')
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    } finally {
+      setBusy(false)
+      if (file.current) file.current.value = ''
+    }
+  }
+  return (
+    <>
+      <input ref={file} type="file" accept="image/*" className="hidden" onChange={(e) => void upload(e.target.files?.[0])} />
+      <button
+        disabled={busy}
+        onClick={() => file.current?.click()}
+        title={mine ? 'Replace your banner' : 'Upload a banner'}
+        className={cx('group overflow-hidden rounded-xl border bg-surface text-left transition-[border-color,transform] duration-200', mine ? 'border-accent ring-2 ring-accent/40' : 'border-dashed border-line hover:border-[color-mix(in_oklab,var(--ink)_25%,transparent)]')}
+      >
+        <Banner id={mine ? st.prefs.banner : 'plain'} className="h-16">
+          {(busy || !mine) && (
+            <span className="absolute inset-0 grid place-items-center">{busy ? <Spinner /> : <Upload className="size-4 text-ink/70" />}</span>
+          )}
+          {mine && !busy && (
+            <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-accent text-accent-ink">
+              <Check className="size-3" strokeWidth={3} />
+            </span>
+          )}
+        </Banner>
+        <div className="px-3 py-2">
+          <div className="text-[0.88rem] font-semibold">Your own</div>
+          <div className="text-[0.76rem] text-muted">{mine ? 'Wearing · click to replace' : 'Upload a picture'}</div>
+        </div>
+      </button>
+    </>
+  )
 }
 
 function AvatarPicker({ open, st, onClose }: { open: boolean; st: ProfileState; onClose: () => void }) {
@@ -542,7 +603,7 @@ function AvatarPicker({ open, st, onClose }: { open: boolean; st: ProfileState; 
     if (!f) return
     setBusy(true)
     try {
-      const url = await api.app.saveAttachment({ name: 'profile.jpg', data: await squarePicture(f) })
+      const url = await api.app.saveAttachment({ name: 'profile.jpg', data: await cropPicture(f, 256, 256) })
       await pick(url)
     } catch (e) {
       toast(errorText(e), 'bad')
