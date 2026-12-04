@@ -27,6 +27,8 @@ import { IS_MOBILE, mobile } from '../lib/platform'
 import { DEFAULT_VOICE_PROMPT, VOICE_MODELS, modelHasTags, type VoiceOption, type VoiceStatus } from '@shared/voice'
 import { setVoiceStatus, speak, stopVoice, useSpeaking } from '../lib/voice'
 import { HOME_PANEL_SETTING, type HomePanel } from '@shared/deadlines'
+import { DEFAULT_SCHEDULER } from '@shared/scheduler'
+import { DEFAULT_RETENTION, RETENTIONS } from '@shared/fsrs'
 
 // Fewer, bigger tabs: related settings share one, each under its own heading.
 const DESKTOP_TABS = [
@@ -179,6 +181,8 @@ function General() {
   }
   const th = (s.thresholds as Thresholds) ?? DEFAULT_THRESHOLDS
   const questions: QuestionAmount = isQuestionAmount(s['course.questions']) ? s['course.questions'] : 'usual'
+  const scheduler = (s['review.scheduler'] as string) ?? DEFAULT_SCHEDULER
+  const retention = RETENTIONS.find((r) => r === s['review.fsrsRetention']) ?? DEFAULT_RETENTION
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <OfflineCard />
@@ -239,22 +243,34 @@ function General() {
       <Card className="flex flex-col gap-4">
         <h3 className="text-lg font-semibold">Spaced repetition</h3>
         <Segmented
-          value={(s['review.scheduler'] as string) ?? 'studysmarter'}
+          value={scheduler}
           onChange={(v) => set('review.scheduler', v)}
           options={[
             { value: 'studysmarter', label: 'StudySmarter' },
+            { value: 'fsrs', label: 'FSRS' },
             { value: 'adaptive', label: 'Difficulty-based' },
             { value: 'sm2', label: 'SM-2' }
           ]}
         />
         {!IS_MOBILE && <Toggle checked={s['anki.keepSchedule'] !== false} onChange={(v) => set('anki.keepSchedule', v)} label="Keep review progress when importing Anki decks" />}
         <p className="text-[0.88rem] text-muted">
-          {((s['review.scheduler'] as string) ?? 'studysmarter') === 'studysmarter'
+          {scheduler === 'studysmarter'
             ? 'Red, yellow and green, like StudySmarter. A new card is learnt after two greens (the first makes it light green); yellow sends it to the back of the pile and red brings it back three cards later. A learnt card comes back after 1 day, then 3, 7, 14, 30, 60… days, a step further each time you get it green. Yellow or red on a review means learning it again, and the gaps start over at 1 day.'
-            : ((s['review.scheduler'] as string) ?? 'studysmarter') === 'adaptive'
+            : scheduler === 'fsrs'
+            ? 'FSRS, the scheduler Anki uses. Each card gets its own gaps from how you’ve rated it: easy cards spread out fast and hard ones come back sooner, each due on the day your chance of remembering it drops to the target below. Forgetting a card shortens its gap without starting it over. Cards you’ve already reviewed carry on from their history. Learning a new card in a set works as before: two greens.'
+            : scheduler === 'adaptive'
             ? 'Cards start at difficulty 0.60 with three 1-day steps, then intervals grow fast (≈3, 8, 20, 115, 280+ days). A card comes back after interval × (0.694 − 0.187 × difficulty), so harder cards return sooner.'
             : 'Classic SuperMemo-2: ease factor starts at 2.5, intervals go 1 → 6 → interval × ease. Again resets the card.'}
         </p>
+        {scheduler === 'fsrs' && (
+          <Field label="Chance of remembering a card when it comes back" hint="Higher means more reviews and fewer cards forgotten. 90% suits most people.">
+            <Segmented<string>
+              value={String(retention)}
+              onChange={(v) => set('review.fsrsRetention', Number(v))}
+              options={RETENTIONS.map((r) => ({ value: String(r), label: `${Math.round(r * 100)}%` }))}
+            />
+          </Field>
+        )}
       </Card>
       <Card className="flex flex-col gap-4">
         <h3 className="text-lg font-semibold">Free-answer marking</h3>

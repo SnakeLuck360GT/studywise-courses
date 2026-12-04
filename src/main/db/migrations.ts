@@ -356,6 +356,9 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 23))}
+  `,
+  /* 24: FSRS keeps each card's stability (days until the chance of remembering it falls to 90%); 0 until FSRS has scheduled it */ `
+  ALTER TABLE review_state ADD COLUMN stability REAL NOT NULL DEFAULT 0;
   `
 ]
 

@@ -5,6 +5,7 @@ import { parseRequiredPoints, countBlanks } from '@shared/ssText'
 import { isDue, masteryOf } from '@shared/sm2'
 import { courseFocusInstructions, examPhase, effectiveDue, examAdjustedDue } from '@shared/course'
 import { schedule, newState, withDefaults, DEFAULT_SCHEDULER, type SchedulerKind } from '@shared/scheduler'
+import { DEFAULT_RETENTION, type PastReview } from '@shared/fsrs'
 import { SYNCED_SETTINGS } from '@shared/syncTables'
 
 // ---------- settings ----------
@@ -372,14 +373,14 @@ export function noteSection(noteId: string, section?: string): string {
 }
 
 // ---------- review / spaced repetition ----------
-export function writeReviewState(r: ReviewState): void {
-  const full = { ...r, difficulty: r.difficulty ?? 0.6, sr_state: r.sr_state ?? 0, good_count: r.good_count ?? 0 }
+export function writeReviewState(r: Omit<ReviewState, 'stability'> & { stability?: number }): void {
+  const full = { ...r, difficulty: r.difficulty ?? 0.6, sr_state: r.sr_state ?? 0, good_count: r.good_count ?? 0, stability: r.stability ?? 0 }
   getDb()
     .prepare(
-      `INSERT INTO review_state (card_id, ease, interval, repetitions, lapses, due, last_reviewed, difficulty, sr_state, good_count)
-       VALUES (@card_id, @ease, @interval, @repetitions, @lapses, @due, @last_reviewed, @difficulty, @sr_state, @good_count)
+      `INSERT INTO review_state (card_id, ease, interval, repetitions, lapses, due, last_reviewed, difficulty, sr_state, good_count, stability)
+       VALUES (@card_id, @ease, @interval, @repetitions, @lapses, @due, @last_reviewed, @difficulty, @sr_state, @good_count, @stability)
        ON CONFLICT(card_id) DO UPDATE SET ease=@ease, interval=@interval, repetitions=@repetitions, lapses=@lapses, due=@due,
-       last_reviewed=@last_reviewed, difficulty=@difficulty, sr_state=@sr_state, good_count=@good_count`
+       last_reviewed=@last_reviewed, difficulty=@difficulty, sr_state=@sr_state, good_count=@good_count, stability=@stability`
     )
     .run(full)
 }
@@ -397,7 +398,12 @@ export function applyReview(cardId: string, rating: 1 | 2 | 3 | 4, source: 'flas
   const existing = getReviewState(cardId)
   const cur = existing ? withDefaults(existing) : newState(at)
   const kind = getSetting<SchedulerKind>('review.scheduler', DEFAULT_SCHEDULER)
-  const s = schedule(kind, cur, rating, at)
+  // FSRS works out a card it hasn't scheduled before (another scheduler's, or an imported one) from its past ratings.
+  const history =
+    kind === 'fsrs' && existing && !(existing.stability > 0)
+      ? (getDb().prepare('SELECT rating, at FROM review_log WHERE card_id = ? ORDER BY at').all(cardId) as PastReview[])
+      : []
+  const s = schedule(kind, cur, rating, at, { history, retention: getSetting<number>('review.fsrsRetention', DEFAULT_RETENTION) })
   // A course card's next review follows its exam: further out while it's far off,
   // closer in during revision, never after the last look before it.
   s.due = examAdjustedDue(s.due, at, examDateOfDeck(card.deck_id))
@@ -411,7 +417,8 @@ export function applyReview(cardId: string, rating: 1 | 2 | 3 | 4, source: 'flas
     last_reviewed: s.last_reviewed,
     difficulty: s.difficulty,
     sr_state: s.sr_state,
-    good_count: s.good_count
+    good_count: s.good_count,
+    stability: s.stability
   }
   const d = getDb()
   d.transaction(() => {

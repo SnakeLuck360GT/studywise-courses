@@ -143,13 +143,15 @@ Arrow keys move between the buttons and links on screen (`src/renderer/src/lib/a
 
 ## Spaced repetition
 
-Three schedulers, switchable in Settings → General.
+Four schedulers, switchable in Settings → General. The choice is per device.
 
 **StudySmarter (default)**, red, yellow and green (`trafficReview` in `src/shared/scheduler.ts`). A new card is learnt after two greens: the first makes it light green, the second learnt (dark green, with a tick). Yellow sends it to the back of the pile and red brings it back three cards later (`RED_GAP`), and neither undoes a green. Until it's learnt the card stays due. A learnt card comes back after 1 day, then 3, 7, 14, 30, 60, 120 and 240 days (`REVIEW_DAYS`), doubling after that; one green on review counts as reviewed and moves it a step on. A yellow or red on review means learning it again (two greens), and its next review is back to 1 day.
 
 **Difficulty-based**, modelled on real scheduling data: cards start at difficulty 0.60 with three 1-day steps, then intervals grow quickly (roughly 3, 8, 20, 115, 280 days and on) and shrink for harder cards. A card comes back after `interval × (0.694 − 0.187 × difficulty)` days. Success lowers difficulty, and forgetting a card sends it back to relearning.
 
 **SM-2**: ease starts at 2.5, intervals go 1, 6, then interval × ease.
+
+**FSRS**, the scheduler Anki uses (`src/shared/fsrs.ts`, the maths from `ts-fsrs`: FSRS-6 with its default parameters). Each card has a stability (days until your chance of remembering it falls to 90%, in `review_state.stability`) and a difficulty, both learnt from how you rate it, and comes back on the day your chance of remembering it is expected to drop to the target you pick under it in Settings (85, 90 or 95%; 90% by default, `review.fsrsRetention`). Easy cards spread out fast (a card you keep knowing comes back after about 2, 11, 46, 163 days), hard ones come back sooner, and forgetting a card shortens its gap rather than starting it over. It only schedules in whole days: learning a card within a set is the usual pile (two greens), and only your first rating of a card in a session goes to FSRS. A card another scheduler looked after is worked out from its past ratings in `review_log` the first time FSRS rates it (and any other scheduler clears the stability, so switching back does the same); an Anki deck scheduled with FSRS keeps its stability when imported. Exam dates work as with the others. The Knew it button shows the gap FSRS will give.
 
 Flashcard mode works like StudySmarter's: cards come in sets of 15, rated **Didn't know** (red, `1` or `←`), **Sort of** (yellow, `2`) or **Knew it** (green, `3` or `→`); `Space`, `↑` or `↓` turns the card over. A row of bars at the top shows the set in pile order, each in its card's colour: cards you've finished on the left, then the pile, the card you're on outlined, and a card sent to the back slides to the end. After a set, **Next 15 cards** carries on. With the StudySmarter scheduler every rating goes to the schedule (the pile is its learning pipeline); with the other two only your first rating of a card in a set does, as Again / Hard / Good. Course topics' key-term cards use the same pile and the same rules. Learn results feed the same schedule, and the Dock badge shows how many cards are due today.
 

@@ -296,10 +296,13 @@ export function scheduleFrom(c: CardRow, crt: number, lastReview: number | null,
   const interval = c.type === 2 ? Math.max(1, c.ivl) : Math.max(0, c.ivl > 0 ? c.ivl : 0)
   const ease = c.factor > 0 ? c.factor / 1000 : 2.5
   let difficulty = clamp(0.6 - (ease - 2.5) * 0.5, 0.1, 0.95)
+  // A deck Anki scheduled with FSRS keeps its stability, so FSRS here carries straight on.
+  let stability = 0
   if (c.data) {
     try {
-      const d = (JSON.parse(c.data) as { d?: number }).d
+      const { d, s } = JSON.parse(c.data) as { d?: number; s?: number }
       if (typeof d === 'number' && d >= 1 && d <= 10) difficulty = clamp((d - 1) / 9, 0.05, 0.95)
+      if (typeof s === 'number' && s > 0 && c.type === 2) stability = s
     } catch {
       /* not FSRS */
     }
@@ -314,7 +317,8 @@ export function scheduleFrom(c: CardRow, crt: number, lastReview: number | null,
     last_reviewed: new Date(lastReview ?? Math.min(now, due - interval * DAY)).toISOString(),
     difficulty,
     sr_state: srState,
-    good_count: c.type === 2 ? 2 : Math.min(c.reps, 1)
+    good_count: c.type === 2 ? 2 : Math.min(c.reps, 1),
+    stability
   }
 }
 

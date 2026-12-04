@@ -17,6 +17,10 @@
 //
 // "sm2" is the classic SuperMemo-2 algorithm (see sm2.ts).
 //
+// "fsrs" is FSRS, the scheduler Anki uses: each card's gap comes from how
+// you've rated it, aiming to bring it back when your chance of remembering it
+// drops to a target (see fsrs.ts).
+//
 // "studysmarter" (the default) works the way StudySmarter's flashcards do,
 // with three colours: red (didn't know), yellow (sort of), green (knew it).
 //   - learning: a card is learnt after two greens (the first makes it light
@@ -29,8 +33,9 @@
 //     (two greens) and its next review is back to 1 day.
 
 import { review as sm2Review, type Sm2State } from './sm2'
+import { fsrsReview, type PastReview } from './fsrs'
 
-export type SchedulerKind = 'studysmarter' | 'adaptive' | 'sm2'
+export type SchedulerKind = 'studysmarter' | 'adaptive' | 'sm2' | 'fsrs'
 export const DEFAULT_SCHEDULER: SchedulerKind = 'studysmarter'
 
 /** sr_state: -1 relearning, 0 unlearned, 1 learned, 2 mastered */
@@ -41,6 +46,8 @@ export interface SchedState extends Sm2State {
   sr_state: SrState
   /** Good-or-better ratings so far (a card is learned after two). */
   good_count: number
+  /** FSRS only: days until the chance of remembering it falls to 90%. 0 until FSRS has scheduled it. */
+  stability: number
 }
 
 export const START_DIFFICULTY = 0.6
@@ -51,7 +58,7 @@ const MASTERED_DAYS = 115
 const DAY = 86_400_000
 
 export function newState(now = new Date()): SchedState {
-  return { ease: 2.5, interval: 0, repetitions: 0, lapses: 0, due: now.toISOString(), last_reviewed: null, difficulty: START_DIFFICULTY, sr_state: 0, good_count: 0 }
+  return { ease: 2.5, interval: 0, repetitions: 0, lapses: 0, due: now.toISOString(), last_reviewed: null, difficulty: START_DIFFICULTY, sr_state: 0, good_count: 0, stability: 0 }
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
@@ -165,7 +172,19 @@ export function trafficReview(s: SchedState, rating: 1 | 2 | 3 | 4, now = new Da
   return { ...s, good_count, interval, repetitions: 0, sr_state: 1, due: dueAfter(now, interval), last_reviewed: at }
 }
 
-export function schedule(kind: SchedulerKind, s: SchedState, rating: 1 | 2 | 3 | 4, now = new Date()): SchedState {
+/** For FSRS: the card's past ratings (to work out a card another scheduler looked after) and the target chance of remembering. */
+export interface ScheduleOptions {
+  history?: PastReview[]
+  retention?: number
+}
+
+export function schedule(kind: SchedulerKind, s: SchedState, rating: 1 | 2 | 3 | 4, now = new Date(), opts: ScheduleOptions = {}): SchedState {
+  if (kind === 'fsrs') return fsrsReview(s, rating, now, opts.history, opts.retention)
+  // Another scheduler moves the card on, so FSRS's stability is out of date: FSRS works it out again from the card's history if you switch back.
+  return { ...otherReview(kind, s, rating, now), stability: 0 }
+}
+
+function otherReview(kind: Exclude<SchedulerKind, 'fsrs'>, s: SchedState, rating: 1 | 2 | 3 | 4, now: Date): SchedState {
   if (kind === 'studysmarter') return trafficReview(s, rating, now)
   if (kind === 'sm2') {
     const r = sm2Review(s, rating, now)
@@ -177,6 +196,6 @@ export function schedule(kind: SchedulerKind, s: SchedState, rating: 1 | 2 | 3 |
 }
 
 /** Fill in fields older rows don't have. */
-export function withDefaults(s: Sm2State & { difficulty?: number; sr_state?: number; good_count?: number }): SchedState {
-  return { ...s, difficulty: s.difficulty ?? START_DIFFICULTY, sr_state: (s.sr_state ?? 0) as SrState, good_count: s.good_count ?? 0 }
+export function withDefaults(s: Sm2State & { difficulty?: number; sr_state?: number; good_count?: number; stability?: number }): SchedState {
+  return { ...s, difficulty: s.difficulty ?? START_DIFFICULTY, sr_state: (s.sr_state ?? 0) as SrState, good_count: s.good_count ?? 0, stability: s.stability ?? 0 }
 }

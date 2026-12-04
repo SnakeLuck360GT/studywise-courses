@@ -360,7 +360,7 @@ export const handlers = {
       z.object({
         cardId: id,
         state: z
-          .object({ ease: z.number(), interval: z.number(), repetitions: z.number(), lapses: z.number(), due: z.string(), last_reviewed: z.string().nullable(), difficulty: z.number().optional(), sr_state: z.number().optional(), good_count: z.number().optional() })
+          .object({ ease: z.number(), interval: z.number(), repetitions: z.number(), lapses: z.number(), due: z.string(), last_reviewed: z.string().nullable(), difficulty: z.number().optional(), sr_state: z.number().optional(), good_count: z.number().optional(), stability: z.number().optional() })
           .nullable()
       }),
       async (i) => {

@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { keyLabel } from '@shared/keymap'
 import { X, Undo2, Pencil, MessageCircleQuestion, PartyPopper, Check } from 'lucide-react'
 import type { Card as CardT, ReviewState } from '@shared/types'
-import { DEFAULT_SCHEDULER, isLearnt, nextReviewDays, type SchedulerKind } from '@shared/scheduler'
+import { DEFAULT_SCHEDULER, isLearnt, nextReviewDays, schedule, withDefaults, type SchedulerKind } from '@shared/scheduler'
+import { DEFAULT_RETENTION } from '@shared/fsrs'
 import { RED_GAP } from '@shared/cardPile'
 import { useStore, toast } from '../lib/store'
 import { useStudySession } from '../lib/lastSession'
@@ -103,6 +104,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
   const [editing, setEditing] = useState<CardDraft | null>(null)
   const [deckName, setDeckName] = useState('')
   const [kind, setKind] = useState<SchedulerKind>(DEFAULT_SCHEDULER)
+  const [retention, setRetention] = useState(DEFAULT_RETENTION)
   const [busy, setBusy] = useState(false)
   // Cards rated this review, and whether finishing it has been reported for rewards.
   const reviewedRef = useRef(0)
@@ -113,7 +115,14 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
   const allDone = !!all && (all.length === 0 || (finished && setStart + SET_SIZE >= all.length))
   // Home offers Continue for a review left with cards still to go.
   useStudySession(all ? { name: 'flashcards', deckId, mode, ...(courseId ? { courseId } : {}), ...(deckIds ? { deckIds } : {}) } : null, deckName, allDone)
-  useEffect(() => void api.settings.all().then((s) => setKind((s['review.scheduler'] as SchedulerKind) ?? DEFAULT_SCHEDULER)), [])
+  useEffect(
+    () =>
+      void api.settings.all().then((s) => {
+        setKind((s['review.scheduler'] as SchedulerKind) ?? DEFAULT_SCHEDULER)
+        if (typeof s['review.fsrsRetention'] === 'number') setRetention(s['review.fsrsRetention'])
+      }),
+    []
+  )
   // The end of a set is a break: a level-up or a hatched egg waiting for one shows now.
   useEffect(() => {
     useProfile.setState({ studyPause: finished })
@@ -182,6 +191,13 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
     if (!card) return ''
     if (r === 1) return learnt ? 'Learn it again · 3 cards on' : 'Back in 3 cards'
     if (r === 2) return learnt ? 'Learn it again · at the back' : 'To the back'
+    if (kind === 'fsrs') {
+      // FSRS sets each card's gap: show it when it already knows the card (one from another scheduler is worked out when you rate it).
+      const st = states[card.id]
+      if (!learnt) return colour === 'light' ? 'Learnt' : 'Light green · to the back'
+      if (!st?.stability) return 'Reviewed · FSRS picks the next gap'
+      return `Reviewed · next in about ${days(schedule('fsrs', withDefaults(st), 3, new Date(), { retention }).interval)}`
+    }
     if (learnt) return `Reviewed · next in ${days(nextReviewDays(states[card.id]?.interval ?? 0))}`
     return colour === 'light' ? 'Learnt · next in 1 day' : 'Light green · to the back'
   }
@@ -245,7 +261,8 @@ export function Flashcards({ deckId, mode, courseId, deckIds }: { deckId: string
               last_reviewed: p.last_reviewed,
               difficulty: p.difficulty,
               sr_state: p.sr_state,
-              good_count: p.good_count
+              good_count: p.good_count,
+              stability: p.stability
             }
           : null
       })
