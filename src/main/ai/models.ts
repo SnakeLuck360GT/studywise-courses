@@ -2,7 +2,14 @@ import { TASK_INFO, TASKS, ollamaKey, type TaskId } from '@shared/tasks'
 import type { AiProvider, ModelChoice } from '@shared/types'
 import { getSetting, setSetting, getDeck } from '../db/repo'
 
+/** The phone app, running AI itself with Ollama, uses nothing else: a deck's or course's Claude choice falls back to Ollama there. */
+let lockedProvider: AiProvider | null = null
+export function lockProvider(p: AiProvider | null): void {
+  lockedProvider = p
+}
+
 export function activeProvider(): AiProvider {
+  if (lockedProvider) return lockedProvider
   return getSetting<string>('ai.provider', 'claude') === 'ollama' ? 'ollama' : 'claude'
 }
 
@@ -77,7 +84,7 @@ export function modelFor(task: TaskId, deckId?: string | null, provider: AiProvi
  * usage ping uses "haiku") fall back to the task's Ollama model.
  */
 export function resolveModel(task: TaskId, deckId: string | null | undefined, explicit?: ModelChoice): ModelChoice {
-  if (explicit?.provider) return explicit
+  if (explicit?.provider && (!lockedProvider || explicit.provider === lockedProvider)) return explicit
   const provider = activeProvider()
   if (explicit?.model) {
     if (provider === 'claude') return { ...explicit, provider }

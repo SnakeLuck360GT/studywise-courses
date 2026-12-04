@@ -15,7 +15,8 @@ const pkg = JSON.parse(readFileSync(r('package.json'), 'utf8')) as { version: st
 /** Desktop modules replaced by phone versions, by file. */
 const SWAPS: Record<string, string> = {
   [r('src/main/db/index.ts')]: r('src/mobile/db.ts'),
-  [r('src/main/ai/index.ts')]: r('src/mobile/shims/ai.ts'),
+  // No Claude Code on a phone; the rest of src/main/ai runs there, for Ollama (see src/mobile/phoneAi.ts).
+  [r('src/main/ai/cli.ts')]: r('src/mobile/shims/cli.ts'),
   [r('src/main/paths.ts')]: r('src/mobile/shims/paths.ts'),
   [r('src/main/files.ts')]: r('src/mobile/shims/files.ts')
 }
@@ -38,7 +39,8 @@ export default defineConfig({
   root: r('src/mobile'),
   base: './',
   plugins: [swapDesktopModules(), react(), tailwindcss()],
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  // Desktop code checks process.env (AI_MOCK, OLLAMA_API_KEY); there's no process on a phone.
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), 'process.env': '{}' },
   resolve: {
     alias: [
       { find: '@shared', replacement: r('src/shared') },

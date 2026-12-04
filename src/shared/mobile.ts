@@ -48,4 +48,25 @@ export interface MobileApi {
   resetLibrary(): Promise<void>
   /** A studywise-file:// image → a URL an <img> can show (cached on the phone), or null. */
   fileUrl(url: string): Promise<string | null>
+  /** Ollama on the phone, for study features without the computer. */
+  ai: {
+    status(): Promise<PhoneAiStatus>
+    /** Change any of these; key null removes it. */
+    configure(input: { on?: boolean; baseUrl?: string; key?: string | null; model?: string }): Promise<PhoneAiStatus>
+    /** The server's models (needs the key for Ollama Cloud). */
+    models(): Promise<string[]>
+    /** One short call with the model: its reply, or an error saying what's wrong. */
+    test(): Promise<string>
+  }
+}
+
+/** Ollama on the phone: whether it's on and set up. The key itself never comes back. */
+export interface PhoneAiStatus {
+  on: boolean
+  baseUrl: string
+  cloud: boolean
+  hasKey: boolean
+  model: string
+  /** On, with a model, and a key when it's Ollama Cloud: study features run on the phone. */
+  ready: boolean
 }

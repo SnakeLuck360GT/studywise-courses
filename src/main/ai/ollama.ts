@@ -64,6 +64,17 @@ export function ollamaStatus(): OllamaStatus {
   }
 }
 
+/**
+ * How requests reach Ollama. The phone app swaps in native HTTP: a WebView
+ * page can't call ollama.com (or a server on the network) itself.
+ */
+export type OllamaFetch = (url: string, init: { method?: string; headers: Record<string, string>; body?: string; signal?: AbortSignal; timeoutMs: number }) => Promise<Response>
+let ollamaFetch: OllamaFetch = (url, init) => fetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal })
+export function setOllamaFetch(f: OllamaFetch): void {
+  ollamaFetch = f
+  modelCache = null
+}
+
 function headers(): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' }
   const key = getOllamaKey()
@@ -89,7 +100,7 @@ export async function listOllamaModels(force = false): Promise<OllamaModel[]> {
   }
   let res: Response
   try {
-    res = await fetch(`${url}/api/tags`, { headers: headers(), signal: AbortSignal.timeout(20_000) })
+    res = await ollamaFetch(`${url}/api/tags`, { headers: headers(), signal: AbortSignal.timeout(20_000), timeoutMs: 20_000 })
   } catch (e) {
     throw new CliError(`Couldn't reach Ollama at ${url}: ${(e as Error).message}`, 'failed')
   }
@@ -292,7 +303,7 @@ export async function runOllama(req: OllamaRequest): Promise<CliResult> {
   try {
     let res: Response
     try {
-      res = await fetch(`${url}/api/chat`, { method: 'POST', headers: headers(), body: JSON.stringify(body), signal: ctl.signal })
+      res = await ollamaFetch(`${url}/api/chat`, { method: 'POST', headers: headers(), body: JSON.stringify(body), signal: ctl.signal, timeoutMs: req.timeoutMs })
     } catch (e) {
       return fail(e)
     }
@@ -339,8 +350,12 @@ export async function runOllama(req: OllamaRequest): Promise<CliResult> {
     }
     try {
       const decoder = new TextDecoder()
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        lineBuf += decoder.decode(chunk, { stream: true })
+      // A reader rather than for-await: older Android WebViews can't iterate a stream.
+      const reader = res.body!.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        lineBuf += decoder.decode(value, { stream: true })
         let i: number
         while ((i = lineBuf.indexOf('\n')) !== -1) {
           handle(lineBuf.slice(0, i))

@@ -21,6 +21,7 @@ import { Markdown } from '../components/Markdown'
 import { UsageBars } from '../components/UsageMeter'
 import { OllamaModelOptions, useOllamaModels } from '../components/OllamaModels'
 import { DesktopPhoneTab, MobileSyncTab } from '../components/PhoneSync'
+import { PhoneAiTab } from '../components/PhoneAi'
 import { MarketSetup } from '../components/MarketSetup'
 import { ProfileSettings } from '../components/ProfileBits'
 import { IS_MOBILE, mobile } from '../lib/platform'
@@ -52,10 +53,11 @@ function Part({ id, title, children }: { id: string; title: string; children: Re
     </section>
   )
 }
-// On the phone, AI is set up on the computer; what's left is the phone's own settings and syncing.
+// On the phone, AI runs on the computer (or with Ollama on the phone); the rest is the phone's own settings and syncing.
 const MOBILE_TABS = [
   { id: 'general', label: 'General', icon: Gear },
   { id: 'profile', label: 'Profile', icon: UserRound },
+  { id: 'phoneai', label: 'AI', icon: Terminal },
   { id: 'sync', label: 'Sync', icon: Laptop },
   { id: 'jobs', label: 'Jobs', icon: ListChecks }
 ] as const
@@ -140,6 +142,7 @@ export function Settings({ tab = 'general' }: { tab?: string }) {
           </div>
         )}
         {cur === 'sync' && <MobileSyncTab />}
+        {cur === 'phoneai' && <PhoneAiTab />}
         {cur === 'jobs' && <Jobs embedded />}
       </div>
     </Shell>
@@ -313,7 +316,7 @@ function General() {
         </p>
         <UpdateCheck />
         <p className="text-[0.92rem] text-muted">
-          {IS_MOBILE && 'On the phone, AI features run on your paired computer. '}AI features run through the Claude Code CLI on this computer with your own Claude subscription, or through Ollama if you switch to it under AI provider. Studywise never sees your Claude login. Use is subject to each provider’s terms.
+          {IS_MOBILE && 'On the phone, AI features run on your paired computer, or study features with Ollama on the phone (Settings → AI). '}AI features run through the Claude Code CLI on this computer with your own Claude subscription, or through Ollama if you switch to it under AI provider. Studywise never sees your Claude login. Use is subject to each provider’s terms.
         </p>
       </Card>
     </div>

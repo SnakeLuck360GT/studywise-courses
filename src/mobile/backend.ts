@@ -18,6 +18,7 @@ import * as learn from '../main/services/learn'
 import * as deadlines from '../main/services/deadlines'
 import * as profile from '../main/services/profile'
 import * as phone from './phoneSync'
+import { configurePhoneAi, phoneAiActive, phoneAiChannels, phoneAiModels, phoneAiStatus, testPhoneAi } from './phoneAi'
 import * as updater from './updater'
 import { idb } from './idb'
 import * as code from './codeRun'
@@ -285,12 +286,17 @@ const AI_CHANNELS = new Set([
   'models.test'
 ])
 
+/** Study features answered on the phone while Ollama on the phone is on (see phoneAi.ts). */
+const phoneAi = phoneAiChannels((ev) => emit(ev))
+
 async function call(channel: string, input: unknown): Promise<unknown> {
   if (isOffline()) {
     const off = offlineLocal[channel]
     if (off) return await (off as (i: unknown) => unknown)(input)
     if (AI_CHANNELS.has(channel)) throw new OfflineError()
   }
+  const ai = phoneAi[channel]
+  if (ai && phoneAiActive()) return await (ai as (i: unknown) => unknown)(input)
   const fn = local[channel]
   if (fn) return await (fn as (i: unknown) => unknown)(input)
   for (const [prefix, msg] of Object.entries(NEEDS)) if (channel.startsWith(prefix)) throw new Error(msg)
@@ -328,7 +334,15 @@ export function installBackend(): void {
       await idb.clear('files')
       location.reload()
     },
-    fileUrl: (url) => phone.fileUrl(url)
+    fileUrl: (url) => phone.fileUrl(url),
+    ai: {
+      status: async () => phoneAiStatus(),
+      configure: async (i) => configurePhoneAi(i),
+      models: () => phoneAiModels(),
+      test: () => testPhoneAi()
+    }
   }
+  // Ollama on the phone, if it was left on, is what AI calls here use.
+  configurePhoneAi({})
   window.studywiseMobile = mobileApi
 }
