@@ -782,7 +782,9 @@ function ReleaseBanner({ status, onLater }: { status: UpdateStatus; onLater: () 
     : downloading
       ? (status.stage ?? `Downloading version ${status.version}…`)
       : failed
-        ? `Version ${status.version} didn’t download`
+        ? status.ready
+          ? `Version ${status.version} didn’t install`
+          : `Version ${status.version} didn’t download`
         : status.ready
           ? `Version ${status.version} is ready`
           : `Version ${status.version} is out`
