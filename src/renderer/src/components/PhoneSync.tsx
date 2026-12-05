@@ -623,8 +623,11 @@ export function SiteSignIn({ onDone }: { onDone?: () => void }) {
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  // Said here, in the form: on the welcome screen a toast would be hidden behind it.
+  const [error, setError] = useState<string | null>(null)
   const submit = async () => {
     setBusy(true)
+    setError(null)
     try {
       await mobile().sync.signIn({ name, password })
       void checkTerms()
@@ -632,7 +635,7 @@ export function SiteSignIn({ onDone }: { onDone?: () => void }) {
       useStore.getState().bump()
       onDone?.()
     } catch (e) {
-      toast(errorText(e), 'bad')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -658,6 +661,11 @@ export function SiteSignIn({ onDone }: { onDone?: () => void }) {
         <Field label="Password">
           <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
+        {error && (
+          <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-[0.88rem] text-bad">
+            {error}
+          </p>
+        )}
         <Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !password}>
           Sign in
         </Button>
