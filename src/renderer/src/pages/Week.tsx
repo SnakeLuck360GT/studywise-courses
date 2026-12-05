@@ -5,7 +5,10 @@ import {
   BellRing,
   AlertTriangle,
   Captions,
+  Check,
   CheckCircle2,
+  CircleCheckBig,
+  CircleDashed,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -854,10 +857,49 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
   const headings = ready ? t.content!.sections.map((s) => s.heading) : t.plan.sections
   // Added by "Add new notes": sections you haven't reviewed yet, or a whole new topic.
   const fresh = new Set(unreviewedSections(t))
+  // Mark it complete without going through it (you know it already), or not complete again.
+  // Either way, Undo puts back exactly where you were.
+  const setDone = async (done: boolean) => {
+    const before = p
+    const after = done ? { ...p, done: true, marked: true, section: t.content?.sections.length ?? p.section, step: null } : { ...p, done: false, marked: false, section: 0, step: null }
+    try {
+      await api.courses.progress({ topicId: t.id, progress: after })
+      reload()
+      toast(done ? 'Marked as complete' : 'Marked as not complete', 'good', {
+        label: 'Undo',
+        run: () => void api.courses.progress({ topicId: t.id, progress: before }).then(reload, (e) => toast(errorText(e), 'bad'))
+      })
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
+  }
   return (
     <li className="rounded-xl border border-line bg-surface transition-[border-color,box-shadow] duration-300 ease-out-soft hover:border-[color-mix(in_oklab,var(--ink)_22%,transparent)]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:gap-x-4 sm:px-5 sm:py-4">
-        <div className={cx('grid size-8 shrink-0 place-items-center rounded-full text-[0.9rem] font-semibold transition-colors duration-500 sm:size-9', p.done ? 'bg-good text-white' : 'bg-surface-2')}>{p.done ? <CheckCircle2 className="size-5" /> : n}</div>
+        {ready ? (
+          <button
+            type="button"
+            onClick={() => void setDone(!p.done)}
+            aria-pressed={p.done}
+            aria-label={p.done ? 'Mark as not complete' : 'Mark as complete'}
+            title={p.done ? 'Complete. Click to mark as not complete' : 'Mark as complete'}
+            className={cx(
+              'group/done grid size-8 shrink-0 place-items-center rounded-full text-[0.9rem] font-semibold transition-colors duration-300 sm:size-9',
+              p.done ? 'bg-good text-white hover:bg-good/80' : 'bg-surface-2 hover:bg-good/15 hover:text-good'
+            )}
+          >
+            {p.done ? (
+              <CheckCircle2 className="size-5" />
+            ) : (
+              <>
+                <span className="group-hover/done:hidden">{n}</span>
+                <Check className="hidden size-4 group-hover/done:block" />
+              </>
+            )}
+          </button>
+        ) : (
+          <div className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-[0.9rem] font-semibold sm:size-9">{n}</div>
+        )}
         <button className="min-w-[min(12rem,100%)] flex-1 text-left" onClick={() => headings.length && setOpen((v) => !v)} aria-expanded={open}>
           <div className="flex flex-wrap items-center gap-1.5 font-semibold">
             {t.content?.title ?? t.plan.title}
@@ -931,6 +973,9 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
                   <>
                     <MenuItem icon={<NotebookPen className="size-4" />} onClick={() => (close(), void saveNote(t))}>
                       Open notes
+                    </MenuItem>
+                    <MenuItem icon={p.done ? <CircleDashed className="size-4" /> : <CircleCheckBig className="size-4" />} onClick={() => (close(), void setDone(!p.done))}>
+                      {p.done ? 'Mark as not complete' : 'Mark as complete'}
                     </MenuItem>
                     <MenuItem icon={<RotateCcw className="size-4" />} onClick={() => (close(), void api.courses.resetProgress({ topicId: t.id }).then(reload))}>
                       Reset progress

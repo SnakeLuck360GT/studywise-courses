@@ -282,9 +282,11 @@ interface TopicRow {
   plan: string
   progress: string
 }
+// A topic marked complete from its week (without going through it) doesn't pay.
 const isDone = (t: TopicRow) => {
   try {
-    return !!JSON.parse(t.progress || '{}').done
+    const p = JSON.parse(t.progress || '{}')
+    return !!p.done && !p.marked
   } catch {
     return false
   }

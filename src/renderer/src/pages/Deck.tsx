@@ -40,6 +40,13 @@ type Stats = Awaited<ReturnType<typeof api.decks.stats>>
 /** Cards drawn at a time in the list. */
 const ROWS_AT_ONCE = 60
 
+// A deck that was just made opens with the card editor, so you can start adding cards.
+let addOnArrive: string | null = null
+export const openDeckToAddCards = (deckId: string) => {
+  addOnArrive = deckId
+  useStore.getState().go({ name: 'deck', id: deckId })
+}
+
 export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string }) {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
@@ -72,6 +79,11 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
   useEffect(() => {
     void load()
   }, [load, version])
+  useEffect(() => {
+    if (!deck || deck.id !== id || addOnArrive !== id) return
+    addOnArrive = null
+    setEditing(emptyDraft(id))
+  }, [deck, id])
   useEffect(() => void api.actions.list().then((a) => setActions(a.filter((x) => x.placements.includes('card')))), [])
   useEffect(() => {
     if (!focusCardId || !cards.length) return
@@ -406,6 +418,7 @@ export function DeckPage({ id, focusCardId }: { id: string; focusCardId?: string
             toast('Card saved', 'good')
             void load()
           }}
+          onAdded={() => void load()}
         />
       )}
       {refactorOpen && <RefactorDeckModal deckId={id} name={deck.name} cards={cards.length} onClose={() => setRefactorOpen(false)} />}

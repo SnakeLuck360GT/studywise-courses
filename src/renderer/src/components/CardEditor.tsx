@@ -62,9 +62,25 @@ function MdField({ label, value, onChange, rows, autoFocus, hint }: { label: str
   )
 }
 
-export function CardEditor({ draft, onClose, onSaved }: { draft: CardDraft | null; onClose: () => void; onSaved: (c: Card) => void }) {
+/** A blank card like the one just added: same deck, format, kind, tags and language, so the next one is quick. */
+const nextDraft = (d: CardDraft): CardDraft => ({
+  ...emptyDraft(d.deck_id, d.format),
+  kind: d.kind,
+  tags: d.tags,
+  language: d.language,
+  options: d.kind === 'multiple_choice' ? [{ text: '', correct: true }, { text: '', correct: false }, { text: '', correct: false }, { text: '', correct: false }] : []
+})
+
+/**
+ * Edits a card, or adds new ones. With onAdded, adding a card keeps the editor
+ * open on a fresh card so you can add the next one straight away; Done closes it.
+ */
+export function CardEditor({ draft, onClose, onSaved, onAdded }: { draft: CardDraft | null; onClose: () => void; onSaved: (c: Card) => void; onAdded?: (c: Card) => void }) {
   const [d, setD] = useState<CardDraft | null>(draft)
   const [saving, setSaving] = useState(false)
+  // How many cards were added since it opened, and a key that remounts the fields (and focuses the front) for the next one.
+  const [added, setAdded] = useState(0)
+  const [round, setRound] = useState(0)
   useEffect(() => setD(draft), [draft])
   if (!d) return null
   const set = (p: Partial<CardDraft>) => setD({ ...d, ...p })
@@ -89,7 +105,12 @@ export function CardEditor({ draft, onClose, onSaved }: { draft: CardDraft | nul
     try {
       const { id, ...rest } = next
       const saved = id ? await api.cards.update({ id, patch: rest }) : (await api.cards.create({ cards: [rest] }))[0]
-      onSaved(saved)
+      if (!id && onAdded) {
+        onAdded(saved)
+        setAdded((n) => n + 1)
+        setD(nextDraft(next))
+        setRound((r) => r + 1)
+      } else onSaved(saved)
     } catch (e) {
       toast(errorText(e), 'bad')
     } finally {
@@ -105,9 +126,12 @@ export function CardEditor({ draft, onClose, onSaved }: { draft: CardDraft | nul
       title={d.id ? 'Edit card' : 'New card'}
       footer={
         <>
-          <span className="mr-auto text-[0.8rem] text-muted">{keyLabel("⌘↩ to save")}</span>
+          <span className="mr-auto text-[0.8rem] text-muted">
+            {added > 0 ? `${added} card${added === 1 ? '' : 's'} added · ` : ''}
+            {keyLabel(!d.id && onAdded ? '⌘↩ to add and start the next' : '⌘↩ to save')}
+          </span>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {added > 0 ? 'Done' : 'Cancel'}
           </Button>
           <Button variant="primary" onClick={save} loading={saving}>
             {d.id ? 'Save' : 'Add card'}
@@ -116,6 +140,7 @@ export function CardEditor({ draft, onClose, onSaved }: { draft: CardDraft | nul
       }
     >
       <div
+        key={round}
         className="flex flex-col gap-4"
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {

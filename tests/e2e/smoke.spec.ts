@@ -23,12 +23,15 @@ test.afterAll(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+/** Adds a card and closes the editor (which otherwise stays open for the next one). */
 async function addCard(front: string, back: string) {
-  await win.getByRole('button', { name: /^Add card/ }).first().click()
+  if (!(await win.locator('[data-modal] textarea').count())) await win.getByRole('button', { name: /^Add card/ }).first().click()
   const areas = win.locator('[data-modal] textarea')
   await areas.nth(0).fill(front)
   await areas.nth(1).fill(back)
   await win.locator('[data-modal]').getByRole('button', { name: 'Add card' }).click()
+  await expect(areas.nth(0)).toHaveValue('')
+  await win.locator('[data-modal]').getByRole('button', { name: 'Done' }).click()
   await expect(win.locator('[data-modal]')).toHaveCount(0)
 }
 

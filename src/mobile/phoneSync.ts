@@ -277,6 +277,9 @@ async function doSync(): Promise<PhoneSyncStatus> {
     await saveNow()
     changed()
   }
+  // Cards rated while it ran weren't in it (writes during a sync don't start one):
+  // send them in a few seconds instead of waiting for the next minute.
+  if (!lastError && status().pending > 0) setTimeout(() => canSync() && void syncNow(), 4000)
   return status()
 }
 

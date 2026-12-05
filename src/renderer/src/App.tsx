@@ -30,7 +30,7 @@ import { Home } from './pages/Home'
 import { useStudyTimer } from './lib/studyTime'
 import { Onboarding } from './components/Onboarding'
 import { Decks } from './pages/Decks'
-import { DeckPage } from './pages/Deck'
+import { DeckPage, openDeckToAddCards } from './pages/Deck'
 import { Flashcards } from './pages/Flashcards'
 import { Notes } from './pages/Notes'
 import { Jobs } from './pages/Jobs'
@@ -284,7 +284,7 @@ export function App() {
     if (!name) return
     const d = await api.decks.create({ name })
     useStore.getState().bump()
-    go({ name: 'deck', id: d.id })
+    openDeckToAddCards(d.id)
   }
 
   useCommands(

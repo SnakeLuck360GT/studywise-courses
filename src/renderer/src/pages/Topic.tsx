@@ -288,7 +288,8 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
   const save = (p: Partial<TopicProgress>) => {
     if (!progress.current || !topic) return
     const before = progress.current
-    progress.current = { ...before, ...p }
+    // Finishing it for real: no longer just marked complete, so it earns its experience.
+    progress.current = { ...before, ...p, ...(p.done ? { marked: false } : {}) }
     // Just opening a topic where you were doesn't save: that would stamp this device's
     // copy as newer and could undo progress another device hasn't synced yet.
     const keys = Object.keys(p) as (keyof TopicProgress)[]

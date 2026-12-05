@@ -79,7 +79,7 @@ test('a mixed-depth week: numbered in order, and the depth picker filters', asyn
   await expect(rows).toHaveCount(4)
 
   // Numbered 1–4 down the page.
-  const numbers = await rows.evaluateAll((lis) => lis.map((li) => (li as unknown as { querySelector: (s: string) => { textContent: string } }).querySelector('div > div')?.textContent?.trim()))
+  const numbers = await rows.evaluateAll((lis) => lis.map((li) => (li as unknown as { querySelector: (s: string) => { textContent: string } }).querySelector('div > :first-child')?.textContent?.trim()))
   expect(numbers).toEqual(['1', '2', '3', '4'])
 
   // All topics to start with; Standard shows the standard ones (keeping their numbers), and says what's hidden.
