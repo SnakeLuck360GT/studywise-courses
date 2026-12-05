@@ -80,3 +80,24 @@ export function withoutCards(all: Record<string, ReviewAllProgress | null> | nul
   }
   return changed ? out : null
 }
+
+/**
+ * Saved runs with cards that were merged into another (duplicates removed)
+ * pointing at the card they were merged into, each card once, keeping the
+ * run's order. A run that had finished either copy has finished the card.
+ * Null when nothing changed.
+ */
+export function mergeCardsInRuns(all: Record<string, ReviewAllProgress | null> | null | undefined, into: Map<string, string>): Record<string, ReviewAllProgress> | null {
+  if (!all || !into.size) return null
+  let changed = false
+  const once = (ids: string[]) => [...new Set(ids.map((id) => into.get(id) ?? id))]
+  const out: Record<string, ReviewAllProgress> = {}
+  for (const [deck, p] of Object.entries(all)) {
+    if (!p) continue
+    const ids = once(p.ids)
+    const done = once(p.done).filter((id) => ids.includes(id))
+    if (ids.length !== p.ids.length || done.length !== p.done.length || ids.some((id, i) => id !== p.ids[i]) || done.some((id, i) => id !== p.done[i])) changed = true
+    out[deck] = { ...p, ids, done }
+  }
+  return changed ? out : null
+}

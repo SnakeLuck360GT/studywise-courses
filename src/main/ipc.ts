@@ -19,6 +19,7 @@ import * as learn from './services/learn'
 import * as updates from './updater'
 import * as explain from './services/explain'
 import * as course from './services/course'
+import * as dedupe from './services/dedupe'
 import * as cram from './services/cram'
 import * as examples from './services/examples'
 import { CRAM_DAYS_MAX, CRAM_MINUTES, MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT } from '@shared/cram'
@@ -369,6 +370,10 @@ export const handlers = {
     stats: h(z.object({ id }), (i) => repo.deckStats(i.id)),
     overview: h(none, () => repo.overview()),
     due: h(z.object({ id }), (i) => repo.dueCards(i.id)),
+    /** Cards that are the same card twice (identical content): which would stay and which would go. Changes nothing. */
+    duplicates: h(z.object({ deckId: id }), (i) => dedupe.findDuplicates(i.deckId)),
+    /** Removes them, merging each copy's study progress into the card that stays. */
+    removeDuplicates: h(z.object({ deckId: id }), (i) => dedupe.removeDuplicates(i.deckId)),
     // Refactor: Claude suggests changes to the cards for a request you type; you pick which to apply.
     suggestRefactor: h(z.object({ deckId: id, request: z.string().min(1).max(REFACTOR_REQUEST_MAX) }), (i) => refactor.suggestRefactor(i)),
     applyRefactor: h(

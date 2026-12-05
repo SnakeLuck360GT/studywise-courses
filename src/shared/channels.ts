@@ -33,6 +33,8 @@ export const CHANNELS = [
   'decks.stats',
   'decks.overview',
   'decks.due',
+  'decks.duplicates',
+  'decks.removeDuplicates',
   'decks.suggestRefactor',
   'decks.applyRefactor',
   'cards.list',

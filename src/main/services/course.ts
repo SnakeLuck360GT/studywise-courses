@@ -2591,7 +2591,7 @@ export async function setTopicLevel(topicId: string, level: NoteLevel): Promise<
 }
 
 /** Change a topic's content at every level it's written at (the one shown and the ones put aside). */
-function editAllLevels(topicId: string, fn: (c: TopicContent) => void): void {
+export function editAllLevels(topicId: string, fn: (c: TopicContent) => void): void {
   const row = getDb().prepare('SELECT * FROM topics WHERE id = ?').get(topicId) as TopicRow | undefined
   if (!row) return
   const content = row.content ? json<TopicContent | null>(row.content, null) : null
