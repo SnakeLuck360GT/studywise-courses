@@ -14,6 +14,13 @@ The phone also sends cards you rate while a sync is running a few seconds later,
 
 **Update the app on your phone and your computer** so they both sync these.
 
+**Also in this release:**
+
+- **Faster on slow computers.** Long decks draw quicker and pages load ahead in the background. Settings has **Optimised performance** (off, on, or automatic on low-end devices), which stills the pet and banners, drops the blur and draws long decks a screenful at a time. You can also show or hide your pet in the top bar.
+- **"Still studying?"** If you leave in the middle of a set for 2 minutes, you get a reminder (on the computer and the website; turn it off in Settings).
+- **Signing in to the cloud on the website and phone** lets you in straight away; your library fills in as it arrives instead of looking stuck on a slow connection. If signing in on the website goes wrong, it now says why.
+- **Marketplace terms of use.** When your marketplace's admin turns on terms of use, the app asks you to accept them before it connects.
+
 ## Download
 
 Windows: if you have 1.8.3 or later, Studywise offers this update by itself: it downloads in the background and installs when you restart. Otherwise, download `Studywise-Courses-Setup.exe` and run it. If Windows warns you, click More info, then Run anyway.
