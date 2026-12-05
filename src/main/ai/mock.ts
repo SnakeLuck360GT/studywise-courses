@@ -36,7 +36,11 @@ function parseCards(v: unknown): MockCard[] {
 
 const firstLine = (s: string) => String(s ?? '').split('\n').find((l) => l.trim())?.replace(/^[-*]\s*/, '').trim() ?? ''
 
+/** Tests: the prompts the mock was sent for each task, as they would have gone to the AI. */
+export const mockPrompts: Partial<Record<TaskId, string[]>> = {}
+
 export function mockResponse(task: TaskId, mode: string, vars: Record<string, unknown>, prompt: string): { text: string; structured: unknown } {
+  ;(mockPrompts[task] ??= []).push(prompt)
   const v = (k: string) => String(vars[k] ?? '')
   // Tests: a first reply in the wrong shape, so the repair step runs.
   if (vars.mock_bad_json && !prompt.includes('<reply>')) return { text: JSON.stringify({ wrong_shape: true, padding: 'x'.repeat(300) }), structured: null }

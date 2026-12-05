@@ -58,3 +58,25 @@ export function reviewAllSummary(p: ReviewAllProgress | null | undefined): { don
   const done = p.done.filter((id) => ids.has(id)).length
   return done < p.ids.length ? { done, total: p.ids.length } : null
 }
+
+/**
+ * Saved runs with these cards taken out (cards that were deleted, e.g. cut
+ * down), so "Continue" counts only cards that are still there. Runs left with
+ * no cards go. Null when nothing changed.
+ */
+export function withoutCards(all: Record<string, ReviewAllProgress | null> | null | undefined, gone: Set<string>): Record<string, ReviewAllProgress> | null {
+  if (!all || !gone.size) return null
+  let changed = false
+  const out: Record<string, ReviewAllProgress> = {}
+  for (const [deck, p] of Object.entries(all)) {
+    if (!p) {
+      changed = true
+      continue
+    }
+    const ids = p.ids.filter((id) => !gone.has(id))
+    const done = p.done.filter((id) => !gone.has(id))
+    if (ids.length !== p.ids.length || done.length !== p.done.length) changed = true
+    if (ids.length) out[deck] = { ...p, ids, done }
+  }
+  return changed ? out : null
+}

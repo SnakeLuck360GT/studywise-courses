@@ -1,3 +1,4 @@
+import { REVIEW_ALL_SETTING, withoutCards, type ReviewAllProgress } from '@shared/reviewAll'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
@@ -2138,47 +2139,120 @@ export function cutInstructions(cut: CardCut, total: number): string {
   return `${head}\n${how[cut]}\nFor these, "reason" says why it's less important in a few words (e.g. "minor detail", "covered by 12").`
 }
 
+/** How much of a week's material goes with its cards when trimming or cutting down (characters). */
+export const TRIM_REFERENCE_CHARS = 150_000
+/** The most text you can paste to steer a trim or cut down. */
+export const TRIM_INSTRUCTIONS_MAX = 50_000
+
+/**
+ * What a week's cards are judged against: the text of the week's own files
+ * (slides, notes, the spec: whatever was added to it) and its written topic
+ * notes, shared out within TRIM_REFERENCE_CHARS. `names` says what's in it.
+ * Empty when the week has nothing readable (no files with text, nothing written).
+ */
+export async function weekReference(week: Pick<WeekRow, 'id' | 'course_id' | 'label'>): Promise<{ text: string; names: string[] }> {
+  const blocks: { name: string; body: string; notes: boolean }[] = []
+  for (const f of listFiles(week.course_id).filter((f) => f.week_id === week.id && existsSync(f.path))) {
+    const body = (await fileText(f).catch(() => null))?.trim()
+    if (body) blocks.push({ name: f.name, body, notes: false })
+  }
+  for (const t of listTopics(week.course_id).filter((t) => t.week_id === week.id && t.content)) {
+    const c = t.content!
+    const body = c.sections
+      .map((s) => `## ${s.heading}\n${s.notes}`)
+      .join('\n\n')
+      .trim()
+    if (body) blocks.push({ name: `My notes: ${c.title}`, body, notes: true })
+  }
+  if (!blocks.length) return { text: '', names: [] }
+  const share = Math.floor(TRIM_REFERENCE_CHARS / blocks.length)
+  const notes = blocks.filter((b) => b.notes).length
+  return {
+    text: blocks.map((b) => fileBlock(b.name, b.body.slice(0, share))).join('\n\n'),
+    names: [...blocks.filter((b) => !b.notes).map((b) => b.name), ...(notes ? [`notes for ${notes} topic${notes === 1 ? '' : 's'}`] : [])]
+  }
+}
+
+/** The part of a trim prompt that says what to judge the cards against (added after the cards). */
+export function trimGrounding(week: string, reference: string, pasted: string): string {
+  const parts = [
+    `JUDGE THE CARDS AGAINST THE SOURCE. Don't decide from the cards alone: below is ${reference ? `the material for ${week} (its slides, notes and spec as I added them)` : `what I pasted for ${week}`}. Keep a card when the source teaches what it tests as content the exam can ask about, and weigh how much the source stresses it (how much space it gets, whether it's a heading, a definition, a list, or flagged as important). Remove a card when the source doesn't cover it, or only mentions it in passing, as an example or an aside. When a card and the source disagree, the source is right: say so in "reason".`
+  ]
+  if (pasted.trim()) parts.push(`FROM ME, follow this when deciding what to keep (for example the spec for this week):\n<from_me>\n${pasted.trim()}\n</from_me>`)
+  if (reference) parts.push(`SOURCE MATERIAL for ${week}:\n${reference}`)
+  return parts.join('\n\n')
+}
+
+/** No material and nothing pasted: trimming would be blind, so it doesn't run. */
+export class NoTrimReferenceError extends Error {
+  constructor(weeks: string[]) {
+    const names = weeks.length === 1 ? weeks[0] : `${weeks.slice(0, -1).join(', ')} and ${weeks[weeks.length - 1]}`
+    super(
+      `${names} ${weeks.length === 1 ? 'has' : 'have'} nothing to judge the cards against (no slides, notes or spec with readable text, and no written topics). Add the week’s files, or paste the spec in the box, then try again.`
+    )
+    this.name = 'NoTrimReferenceError'
+  }
+}
+
 /**
  * Asks which recall cards aren't pure course content: one week's (or just one
- * topic's), or a whole course's at once so duplicates across weeks are caught.
- * With `cut`, it also cuts the cards down to the key content, by how much you
- * picked. Only the cards' text is sent, so it's cheap. Nothing is removed
- * here: the student picks from the suggestions.
+ * topic's), or a whole course's, week by week. Each week's cards go with that
+ * week's material (weekReference) and anything you pasted (`instructions`), so
+ * the AI judges them against the source, never from the cards alone: a week
+ * with neither is refused (NoTrimReferenceError) before anything is sent. The
+ * material goes in `instructions`, which runAI adds even to a prompt you've
+ * edited. With `cut`, it also cuts the cards down to the key content, by how
+ * much you picked. Nothing is removed here: the student picks from the
+ * suggestions. `reference` names what the cards were judged against.
  */
-export async function suggestTrim(scope: ({ weekId: string; topicId?: string } | { courseId: string }) & { cut?: CardCut }): Promise<{ total: number; remove: TrimSuggestion[] }> {
+export async function suggestTrim(
+  scope: ({ weekId: string; topicId?: string } | { courseId: string }) & { cut?: CardCut; instructions?: string }
+): Promise<{ total: number; remove: TrimSuggestion[]; reference: string[] }> {
   const courseId = 'courseId' in scope ? scope.courseId : weekRow(scope.weekId).course_id
   const c = courseRow(courseId)
   const weeks = (getDb().prepare('SELECT * FROM weeks WHERE course_id = ? ORDER BY position').all(courseId) as WeekRow[]).filter((w) => !('weekId' in scope) || w.id === scope.weekId)
   const titles = new Map(listTopics(c.id).map((t) => [t.id, t.content?.title ?? t.plan.title]))
-  const entries = weeks.flatMap((w) =>
-    deckExists(w.deck_id)
-      ? repo
-          .listCards(w.deck_id)
-          .map((card) => ({ card, week: w.label, topicId: card.source?.type === 'topic' ? (card.source.ref ?? null) : null }))
-          .filter((x) => !('topicId' in scope) || !scope.topicId || x.topicId === scope.topicId)
-      : []
-  )
-  if (!entries.length) return { total: 0, remove: [] }
+  const pasted = (scope.instructions ?? '').slice(0, TRIM_INSTRUCTIONS_MAX)
+  const groups = weeks
+    .map((w) => ({
+      week: w,
+      entries: deckExists(w.deck_id)
+        ? repo
+            .listCards(w.deck_id)
+            .map((card) => ({ card, topicId: card.source?.type === 'topic' ? (card.source.ref ?? null) : null }))
+            .filter((x) => !('topicId' in scope) || !scope.topicId || x.topicId === scope.topicId)
+        : []
+    }))
+    .filter((g) => g.entries.length)
+  const total = groups.reduce((n, g) => n + g.entries.length, 0)
+  if (!total) return { total: 0, remove: [], reference: [] }
+  // Every week's material first: refuse before any call if one would be judged blind.
+  const refs = await Promise.all(groups.map((g) => weekReference(g.week)))
+  const blind = groups.filter((_, i) => !refs[i].text).map((g) => g.week.label)
+  if (blind.length && !pasted.trim()) throw new NoTrimReferenceError(blind)
+
   const oneLine = (s: string) => s.replace(/\s*\n\s*-\s*/g, '; ').replace(/^-\s*/, '').replace(/\s+/g, ' ').trim()
   const whole = 'courseId' in scope
   const remove: TrimSuggestion[] = []
-  for (let start = 0; start < entries.length; start += TRIM_BATCH) {
-    const batch = entries.slice(start, start + TRIM_BATCH)
-    const list = batch
-      .map((x, i) => `${i + 1}. [${whole ? `${x.week} · ` : ''}${x.topicId ? titles.get(x.topicId) ?? 'Topic' : 'Added by hand'}] Q: ${oneLine(x.card.front)} | A: ${oneLine(x.card.back)}`)
-      .join('\n')
-    const instructions = scope.cut ? cutInstructions(scope.cut, batch.length) : ''
-    const r = await runAI<CourseTrimOut>({ task: 'course_trim', vars: { module: c.module || c.name, level: c.level, cards: list, instructions }, deckId: courseDeckId(courseId) })
-    const seen = new Set<number>()
-    for (const x of r.data.remove) {
-      if (x.n < 1 || x.n > batch.length || seen.has(x.n)) continue
-      seen.add(x.n)
-      const { card, topicId: tid, week } = batch[x.n - 1]
-      const topic = tid ? titles.get(tid) ?? '' : 'Added by hand'
-      remove.push({ cardId: card.id, topicId: tid, topicTitle: whole ? `${week} · ${topic}` : topic, front: card.front, back: card.back, reason: x.reason })
+  for (const [gi, { week, entries }] of groups.entries()) {
+    const grounding = trimGrounding(week.label, refs[gi].text, pasted)
+    for (let start = 0; start < entries.length; start += TRIM_BATCH) {
+      const batch = entries.slice(start, start + TRIM_BATCH)
+      const list = batch.map((x, i) => `${i + 1}. [${x.topicId ? (titles.get(x.topicId) ?? 'Topic') : 'Added by hand'}] Q: ${oneLine(x.card.front)} | A: ${oneLine(x.card.back)}`).join('\n')
+      const instructions = [grounding, scope.cut ? cutInstructions(scope.cut, batch.length) : ''].filter(Boolean).join('\n\n')
+      const r = await runAI<CourseTrimOut>({ task: 'course_trim', vars: { module: c.module || c.name, level: c.level, cards: list, instructions }, deckId: courseDeckId(courseId) })
+      const seen = new Set<number>()
+      for (const x of r.data.remove) {
+        if (x.n < 1 || x.n > batch.length || seen.has(x.n)) continue
+        seen.add(x.n)
+        const { card, topicId: tid } = batch[x.n - 1]
+        const topic = tid ? (titles.get(tid) ?? '') : 'Added by hand'
+        remove.push({ cardId: card.id, topicId: tid, topicTitle: whole ? `${week.label} · ${topic}` : topic, front: card.front, back: card.back, reason: x.reason })
+      }
     }
   }
-  return { total: entries.length, remove }
+  const reference = [...new Set([...refs.flatMap((r) => r.names), ...(pasted.trim() ? ['what you pasted'] : [])])]
+  return { total, remove, reference }
 }
 
 /** Removes recall cards, and the same cards from their topics' section flashcards. */
@@ -2198,6 +2272,9 @@ export function removeTopicCards(cardIds: string[]): number {
       editAllLevels(topicId, (content) => {
         for (const s of content.sections) if (s.cards) s.cards = s.cards.filter((c) => !c.id || !ids.has(c.id))
       })
+    // Review-all runs in progress: without these cards, so Continue counts what's left.
+    const runs = withoutCards(repo.getSetting<Record<string, ReviewAllProgress | null> | null>(REVIEW_ALL_SETTING, null), ids)
+    if (runs) repo.setSetting(REVIEW_ALL_SETTING, runs)
   })()
   return cardIds.length
 }

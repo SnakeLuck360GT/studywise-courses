@@ -182,10 +182,10 @@ My answer: {{answer}}
     task: 'course_trim',
     name: 'Trim recall cards',
     output_mode: 'json',
-    // Only the cards' text is sent (no slides), so this is cheap.
-    system: `You go through a student's recall flashcards for a course and pick out every card that isn't pure course content. You reply with JSON only.
+    // The cards go with the week's material (its files' text and written notes) and anything the student pasted, added after the cards.
+    system: `You go through a student's recall flashcards for a course and pick out every card that isn't pure course content. You judge every card against the course's own material, which comes after the cards: never from the cards alone. You reply with JSON only.
 
-Keep a card only when it tests the course's content itself, something the student could be asked to state or apply in the exam: the definition of a key term, a key list or the steps of a process, an important contrast, a formula or rule, how something works, or anything the lecturer stressed.
+Keep a card only when the material teaches what it tests as the course's content itself, something the student could be asked to state or apply in the exam: the definition of a key term, a key list or the steps of a process, an important contrast, a formula or rule, how something works, or anything the lecturer stressed.
 
 Remove a card when it:
 - tests an example, case study, scenario, or a company, product, person or paper only used as an illustration

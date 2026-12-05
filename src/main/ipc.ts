@@ -715,7 +715,14 @@ export const handlers = {
     ),
     /** Which of a week's (or a topic's) recall cards aren't worth keeping. Only card text is sent. */
     /** `cut`: also cut the cards down to the key content, by that much. */
-    suggestTrim: h(z.union([z.object({ weekId: id, topicId: z.string().optional(), cut: z.enum(CARD_CUTS).optional() }), z.object({ courseId: id, cut: z.enum(CARD_CUTS).optional() })]), (i) => course.suggestTrim(i)),
+    /** `instructions`: text you pasted to steer it (e.g. the week's spec), sent with the cards and the week's material. */
+    suggestTrim: h(
+      z.union([
+        z.object({ weekId: id, topicId: z.string().optional(), cut: z.enum(CARD_CUTS).optional(), instructions: z.string().max(course.TRIM_INSTRUCTIONS_MAX).optional() }),
+        z.object({ courseId: id, cut: z.enum(CARD_CUTS).optional(), instructions: z.string().max(course.TRIM_INSTRUCTIONS_MAX).optional() })
+      ]),
+      (i) => course.suggestTrim(i)
+    ),
     /** Remove recall cards you picked, from the deck and from their topics. */
     removeCards: h(z.object({ cardIds: z.array(id).max(2000) }), (i) => course.removeTopicCards(i.cardIds)),
     /** Turn a week's recall on or off (its cards stay). */
