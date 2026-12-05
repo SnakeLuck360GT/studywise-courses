@@ -2,7 +2,7 @@
 // the celebrations (a new level, a pet hatching) waiting to be shown.
 
 import { create } from 'zustand'
-import { ACHIEVEMENTS, PET_ASLEEP_SETTING, type ProfileGain, type ProfilePrefs, type ProfileState } from '@shared/profile'
+import { PET_ASLEEP_SETTING, type ProfileGain, type ProfilePrefs, type ProfileState } from '@shared/profile'
 import { api, errorText } from './api'
 import { toast, useStore } from './store'
 
@@ -78,12 +78,6 @@ export function setPetAsleep(asleep: boolean): void {
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 
-/** Toasts held until the level-up and hatch popups have all been seen. */
-const afterCelebrations: (() => void)[] = []
-export function flushAfterCelebrations(): void {
-  for (const fn of afterCelebrations.splice(0)) fn()
-}
-
 /** Pages where you're in the middle of studying: a level-up or a hatch waits until you finish or leave. */
 const STUDY_PAGES = new Set(['flashcards', 'learn', 'topic', 'weektest', 'coursetest', 'cram', 'walkthrough'])
 export const studyingNow = (route: { name: string }, pause: boolean) => STUDY_PAGES.has(route.name) && !pause
@@ -93,30 +87,21 @@ export function onProfileGains(gains: ProfileGain[]): void {
   void refreshProfile()
   // Several levels at once are one celebration (of the highest, with every level's coins and unlocks).
   const levels = gains.filter((g) => g.kind === 'level')
+  const earned = gains.filter((x) => x.kind === 'achievement')
+  // Today's login first, then levels and pets, then achievements (after the egg's opened, so "Rare find" doesn't give away what's in it).
   const celebrate = [
+    ...gains.filter((g) => g.kind === 'login' && g.streak),
     ...(levels.length
       ? [{ ...levels[levels.length - 1], coins: levels.reduce((n, g) => n + g.coins, 0), fromLevel: Math.min(...levels.map((g) => g.level ?? 2)), level: Math.max(...levels.map((g) => g.level ?? 2)) }]
       : []),
-    ...gains.filter((g) => g.kind === 'hatch')
+    ...gains.filter((g) => g.kind === 'hatch'),
+    ...(earned.length ? [{ ...earned[0], earned }] : [])
   ]
   if (celebrate.length) useProfile.setState((s) => ({ queue: [...s.queue, ...celebrate] }))
   if (celebrate.some((g) => g.kind === 'hatch') && studyingNow(useStore.getState().route, useProfile.getState().studyPause))
     toast('🥚 Your egg is ready to hatch! It’ll hatch when you finish this set.', 'good')
-  const earned = gains.filter((x) => x.kind === 'achievement')
-  const seeThem = { label: 'See them', run: () => useStore.getState().go({ name: 'profile', tab: 'achievements' }) }
-  const announce = () => {
-    if (earned.length > 2) toast(`🏅 ${earned.length} achievements: ${earned.map((g) => g.label).join(', ')} · +${plural(earned.reduce((n, g) => n + g.coins, 0), 'coin')}`, 'good', seeThem)
-    else
-      for (const g of earned) {
-        const a = ACHIEVEMENTS.find((x) => x.id === g.achievement)
-        toast(`${a?.emoji ?? '🏅'} Achievement: ${g.label}${g.coins ? ` · +${g.coins} coins` : ''}`, 'good')
-      }
-  }
-  // A hatch's achievements ("Rare find") would give away what's in the egg: they wait until it's been opened.
-  if (earned.length && celebrate.some((g) => g.kind === 'hatch')) afterCelebrations.push(announce)
-  else announce()
   // Everything else in one toast: what it was for, and what it came to.
-  const rest = gains.filter((g) => g.kind !== 'achievement' && g.kind !== 'level' && g.kind !== 'hatch' && g.kind !== 'buy')
+  const rest = gains.filter((g) => g.kind !== 'achievement' && g.kind !== 'level' && g.kind !== 'hatch' && g.kind !== 'buy' && !(g.kind === 'login' && g.streak))
   if (!rest.length) return
   const xp = rest.reduce((n, g) => n + g.xp, 0)
   const coins = rest.reduce((n, g) => n + g.coins, 0)

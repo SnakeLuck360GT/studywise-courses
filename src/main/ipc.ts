@@ -905,6 +905,7 @@ export const handlers = {
     ),
     buyEgg: h(z.object({ kind: z.enum(EGG_KINDS) }), (i) => profile.buyEgg(i.kind)),
     renamePet: h(z.object({ id, name: z.string().max(60) }), (i) => profile.renamePet(i.id, i.name)),
+    found: h(none, () => profile.found()),
     /** Your marketplace name. */
     whoami: h(none, () => profileBoard.whoami()),
     leaderboard: h(none, () => profileBoard.leaderboard()),

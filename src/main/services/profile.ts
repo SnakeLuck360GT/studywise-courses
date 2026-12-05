@@ -142,7 +142,10 @@ function streaks(today = localDay(new Date())): { streak: number; best: number }
 
 const earnedIds = () => new Set((getDb().prepare("SELECT id FROM profile_events WHERE kind = 'achievement'").all() as { id: string }[]).map((r) => r.id.slice('achievement:'.length)))
 
-function stats(extra: { nightOwl?: boolean; earlyBird?: boolean } = {}): ProfileStats {
+/** One-off things just seen, for the achievements that remember them once earned. */
+type Extra = { nightOwl?: boolean; earlyBird?: boolean; found?: boolean }
+
+function stats(extra: Extra = {}): ProfileStats {
   const count = (kind: string) => sum('SELECT COUNT(*) n FROM profile_events WHERE kind = ?', kind)
   const earned = earnedIds()
   const pets = items().filter((r) => r.kind === 'pet')
@@ -163,7 +166,8 @@ function stats(extra: { nightOwl?: boolean; earlyBird?: boolean } = {}): Profile
     downloads: [...paidDownloads().values()].reduce((a, b) => a + b, 0),
     customised: p.avatar !== DEFAULT_PREFS.avatar && p.banner !== DEFAULT_PREFS.banner,
     nightOwl: earned.has('night_owl') || !!extra.nightOwl,
-    earlyBird: earned.has('early_bird') || !!extra.earlyBird
+    earlyBird: earned.has('early_bird') || !!extra.earlyBird,
+    found: earned.has('cheat_code') || !!extra.found
   }
 }
 
@@ -230,7 +234,7 @@ function levelUps(): ProfileGain[] {
   return out
 }
 
-function achievementsDue(extra: { nightOwl?: boolean; earlyBird?: boolean } = {}): ProfileGain[] {
+function achievementsDue(extra: Extra = {}): ProfileGain[] {
   const s = stats(extra)
   const earned = earnedIds()
   const out: ProfileGain[] = []
@@ -272,7 +276,7 @@ function warmEggs(): ProfileGain[] {
 }
 
 /** Levels, eggs and achievements after something changed. */
-function settle(extra: { nightOwl?: boolean; earlyBird?: boolean } = {}): ProfileGain[] {
+function settle(extra: Extra = {}): ProfileGain[] {
   return [...levelUps(), ...warmEggs(), ...achievementsDue(extra)]
 }
 
@@ -338,6 +342,12 @@ function reviewed(at: Date): void {
   tell(settle({ nightOwl: h < 4, earlyBird: h >= 5 && h < 7 }))
 }
 onReview(reviewed)
+
+/** Found the secret on Home. */
+export function found(): ProfileGain[] {
+  if (!on()) return []
+  return tell(settle({ found: true }))
+}
 
 /** Got through a whole flashcard review. key names the deck (deck:<id>, course:<id>, picked). */
 export function deckDone(key: string, name: string, cardsReviewed: number): { gains: ProfileGain[]; why?: string } {
@@ -407,7 +417,7 @@ export function checkIn(): { gains: ProfileGain[]; caughtUp: { xp: number; coins
   const run = loginDays().includes(dayBefore(today)) ? streak + 1 : 1
   const gains: ProfileGain[] = []
   const g = award(`login:${today}`, 'login', run > 1 ? `Day ${run} in a row` : 'Daily login', 0, loginCoins(run), true)
-  if (g) gains.push(g)
+  if (g) gains.push({ ...g, streak: run })
   // Topics finished on another device and synced here, and weeks shared before profiles existed.
   gains.push(...topicRewards(), ...shareRewards(), ...settle())
   return { gains: tell(gains), caughtUp }

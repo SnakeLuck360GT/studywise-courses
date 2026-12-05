@@ -333,6 +333,8 @@ export interface ProfileStats {
   customised: boolean
   nightOwl: boolean
   earlyBird: boolean
+  /** Optional: stats from an older version have none. */
+  found?: boolean
 }
 
 export interface AchievementDef {
@@ -343,6 +345,8 @@ export interface AchievementDef {
   coins: number
   /** How far along you are, for a progress bar: [have, need]. */
   progress: (s: ProfileStats) => [number, number]
+  /** Not listed (or counted) until it's earned. */
+  hidden?: boolean
 }
 
 const count = (key: keyof ProfileStats, need: number) => (s: ProfileStats) => [Math.min(Number(s[key]), need), need] as [number, number]
@@ -388,8 +392,13 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'downloads_100', name: 'Crowd favourite', description: 'Have weeks you shared added 100 times', emoji: '🌍', coins: 300, progress: count('downloads', 100) },
   { id: 'big_spender', name: 'Big spender', description: 'Spend 500 coins', emoji: '🛍️', coins: 50, progress: count('coinsSpent', 500) },
   { id: 'make_it_yours', name: 'Make it yours', description: 'Pick a profile picture and a banner', emoji: '🎨', coins: 15, progress: flag((s) => s.customised) },
-  { id: 'champion', name: 'Weekly champion', description: 'Top the weekly leaderboard', emoji: '👑', coins: 200, progress: count('weeklyWins', 1) }
+  { id: 'champion', name: 'Weekly champion', description: 'Top the weekly leaderboard', emoji: '👑', coins: 200, progress: count('weeklyWins', 1) },
+  { id: 'holy_cow', name: 'Holy cow!', description: 'Hatch the Holy Cow', emoji: '🐄', coins: 500, hidden: true, progress: flag((s) => s.rarities.includes('mythical')) },
+  { id: 'cheat_code', name: 'Cheat code', description: 'Find the secret on Home', emoji: '🕹️', coins: 100, hidden: true, progress: flag((s) => !!s.found) }
 ]
+
+/** The achievements to show: every one that isn't hidden, and hidden ones once earned. */
+export const shownAchievements = (earned: { has(id: string): boolean }) => ACHIEVEMENTS.filter((a) => !a.hidden || earned.has(a.id))
 
 export const achievementDone = (a: AchievementDef, s: ProfileStats) => {
   const [have, need] = a.progress(s)
@@ -493,6 +502,10 @@ export interface ProfileGain {
   egg?: EggKind
   pet?: Pet
   achievement?: string
+  /** For a daily login: the days in a row, today included. */
+  streak?: number
+  /** Several achievements at once, celebrated together. */
+  earned?: ProfileGain[]
 }
 
 /** The largest profile picture the server takes (it checks too). */

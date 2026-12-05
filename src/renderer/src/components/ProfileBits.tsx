@@ -3,9 +3,9 @@
 // along the top bar, and the celebration when you level up or a pet hatches.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AVATARS, BANNERS, NAME_STYLES, RARITY_INFO, aOrAn, speciesOf, type EggKind, type Pet, type ProfileGain, type Rarity } from '@shared/profile'
+import { ACHIEVEMENTS, AVATARS, BANNERS, NAME_STYLES, RARITY_INFO, aOrAn, loginCoins, speciesOf, type EggKind, type Pet, type ProfileGain, type Rarity } from '@shared/profile'
 import { useStore, toast } from '../lib/store'
-import { useProfile, setPetAsleep, refreshProfile, savePrefs, studyingNow, flushAfterCelebrations } from '../lib/profile'
+import { useProfile, setPetAsleep, refreshProfile, savePrefs, studyingNow } from '../lib/profile'
 import { api, errorText } from '../lib/api'
 import { IS_MOBILE, mobile } from '../lib/platform'
 import { Button, Card, Field, Input, Modal, Select, Toggle, cx } from './ui'
@@ -283,21 +283,166 @@ export function PetLane({ className }: { className?: string }) {
   )
 }
 
-/** The newest level or pet, shown big, one after another. */
+/** Today's login, a new level, a pet or achievements, shown big, one after another. */
 export function Celebrations() {
   const queue = useProfile((s) => s.queue)
   const st = useProfile((s) => s.state)
   const pause = useProfile((s) => s.studyPause)
   const route = useStore((s) => s.route)
   const g = queue[0] as ProfileGain | undefined
-  const close = () => {
-    useProfile.setState((s) => ({ queue: s.queue.slice(1) }))
-    // Anything held back so it wouldn't spoil the surprise (achievements a hatch earned) shows once it's all been seen.
-    if (useProfile.getState().queue.length === 0) flushAfterCelebrations()
-  }
+  const close = () => useProfile.setState((s) => ({ queue: s.queue.slice(1) }))
   // Mid-study it waits for a break: the end of a flashcard set, or leaving the page.
   if (!g || (st && !st.prefs.enabled) || studyingNow(route, pause)) return null
-  return g.kind === 'level' ? <LevelUp gain={g} onClose={close} /> : g.pet ? <Hatched pet={g.pet} egg={g.egg ?? 'basic'} onClose={close} /> : null
+  // Keyed, so two of a kind in a row each start their animation afresh.
+  const key = `${queue.length}:${g.kind}:${g.label}`
+  if (g.kind === 'login') return <LoginStreak key={key} gain={g} onClose={close} />
+  if (g.kind === 'level') return <LevelUp key={key} gain={g} onClose={close} />
+  if (g.kind === 'achievement') return <AchievementsEarned key={key} gains={g.earned ?? [g]} onClose={close} />
+  return g.pet ? <Hatched key={key} pet={g.pet} egg={g.egg ?? 'basic'} onClose={close} /> : null
+}
+
+/** Confetti flying out from the middle of its parent (which needs `relative`). */
+function Confetti({ count, colors = CONFETTI, spread = 70 }: { count: number; colors?: string[]; spread?: number }) {
+  return (
+    <span className="pointer-events-none absolute inset-0">
+      {Array.from({ length: count }, (_, i) => {
+        const a = (i / count) * Math.PI * 2 + (i % 2) * 0.3
+        const d = spread + (i % 3) * 18
+        return (
+          <span
+            key={i}
+            className="hatch-confetti absolute top-1/2 left-1/2 block h-2.5 w-1.5 rounded-[2px]"
+            style={{ background: colors[i % colors.length], ['--x' as string]: `${Math.cos(a) * d}px`, ['--y' as string]: `${Math.sin(a) * d}px`, ['--r' as string]: `${(i * 67) % 360}deg`, animationDelay: `${(i % 4) * 40}ms` }}
+          />
+        )
+      })}
+    </span>
+  )
+}
+
+const FLAME = ['#ffb347', '#ff7a3d', '#ffd54a', '#ff5f6d']
+const dayLetter = (d: Date) => d.toLocaleDateString(undefined, { weekday: 'narrow' })
+
+/** Opening the app today: how many days in a row, the week so far, and what tomorrow pays. */
+function LoginStreak({ gain, onClose }: { gain: ProfileGain; onClose: () => void }) {
+  const streak = gain.streak ?? 1
+  const tomorrow = loginCoins(streak + 1)
+  // This run's place in a week: days already done light up, today pulses, the rest are to come.
+  const lit = ((streak - 1) % 7) + 1
+  const days = Array.from({ length: 7 }, (_, i) => new Date(Date.now() + (i - (lit - 1)) * 86_400_000))
+  const milestone = streak > 1 && streak % 7 === 0
+  return (
+    <Modal open onClose={onClose}>
+      <div className="flex flex-col items-center gap-3 pt-6 text-center">
+        <div className="relative grid size-28 place-items-center">
+          <span className="hatch-burst pointer-events-none absolute inset-0 rounded-full" style={{ background: 'radial-gradient(circle, #ffb347 0%, transparent 65%)' }} />
+          {(milestone || streak === 1) && <Confetti count={milestone ? 22 : 12} colors={FLAME} />}
+          <div className="level-burst relative flex flex-col items-center leading-none">
+            <span className="text-[3.4rem]">🔥</span>
+            <span className="-mt-1 text-[1.6rem] font-bold tabular">{streak}</span>
+          </div>
+        </div>
+        <h2 className="text-2xl font-semibold tracking-tight">{streak === 1 ? 'Welcome back!' : milestone ? `${streak / 7} week${streak === 7 ? '' : 's'} in a row!` : `${streak} days in a row!`}</h2>
+        <p className="flex items-center gap-1.5 text-muted">
+          {streak === 1 ? 'Today’s login' : 'Your streak'} earned <Coin /> <span className="font-semibold text-ink">{gain.coins} coins</span>
+        </p>
+        <div className="mt-1 flex gap-2">
+          {days.map((d, i) => {
+            const done = i < lit - 1
+            const today = i === lit - 1
+            return (
+              <div key={i} className="flex flex-col items-center gap-1">
+                <span
+                  className={cx(
+                    'grid size-9 place-items-center rounded-full text-[1rem]',
+                    today ? 'pop-in bg-[#ff7a3d] text-white shadow-[0_0_0_4px_color-mix(in_oklab,#ff7a3d_25%,transparent)]' : done ? 'bg-[color-mix(in_oklab,#ff7a3d_22%,transparent)]' : 'border border-dashed border-line'
+                  )}
+                  style={today ? { animationDelay: '250ms' } : undefined}
+                >
+                  {done || today ? '🔥' : ''}
+                </span>
+                <span className={cx('text-[0.72rem]', today ? 'font-semibold text-ink' : 'text-muted')}>{dayLetter(d)}</span>
+              </div>
+            )
+          })}
+        </div>
+        <p className="mt-1 text-[0.86rem] text-muted">
+          {tomorrow > gain.coins ? (
+            <>
+              Come back tomorrow for <span className="font-semibold text-ink">{tomorrow} coins</span>.
+            </>
+          ) : (
+            'You’re at the most a login pays. Keep it going!'
+          )}
+        </p>
+        <Button variant="primary" className="mt-2" onClick={onClose}>
+          Let’s go
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+/** One or more achievements just earned. Hidden ones say so. */
+function AchievementsEarned({ gains, onClose }: { gains: ProfileGain[]; onClose: () => void }) {
+  const go = useStore((s) => s.go)
+  const list = gains.map((g) => ({ g, a: ACHIEVEMENTS.find((x) => x.id === g.achievement) }))
+  const coins = gains.reduce((n, g) => n + g.coins, 0)
+  const secret = list.some((x) => x.a?.hidden)
+  const one = list.length === 1 ? list[0] : null
+  const see = () => {
+    onClose()
+    go({ name: 'profile', tab: 'achievements' })
+  }
+  return (
+    <Modal open onClose={onClose}>
+      <div className="flex flex-col items-center gap-3 pt-6 text-center">
+        <div className="relative grid size-28 place-items-center">
+          <span className="hatch-burst pointer-events-none absolute inset-0 rounded-full" style={{ background: `radial-gradient(circle, ${secret ? '#c79bff' : '#ffd54a'} 0%, transparent 65%)` }} />
+          {secret && <span className="hatch-rays hatch-rays-rainbow pointer-events-none absolute -inset-10 rounded-full" />}
+          <Confetti count={secret ? 26 : 16} />
+          <div className="level-burst relative grid size-20 place-items-center rounded-2xl bg-surface text-[2.6rem] shadow-[0_6px_24px_-6px_rgba(0,0,0,0.35)]">{one?.a?.emoji ?? '🏅'}</div>
+        </div>
+        <div className={cx('text-[0.78rem] font-semibold tracking-[0.08em] uppercase', secret ? 'text-[#9b6bff]' : 'text-[#b7791f] dark:text-[#f5c451]')}>
+          {secret ? (one ? 'Secret achievement' : 'Achievements, one of them secret') : one ? 'Achievement unlocked' : `${list.length} achievements unlocked`}
+        </div>
+        {one ? (
+          <>
+            <h2 className="-mt-1 text-2xl font-semibold tracking-tight">{one.g.label}</h2>
+            {one.a && <p className="text-muted">{one.a.description}</p>}
+          </>
+        ) : (
+          <div className="mt-1 flex max-h-[40vh] w-full flex-col gap-2 overflow-y-auto text-left">
+            {list.map(({ g, a }, i) => (
+              <div key={g.achievement ?? i} className="pop-in flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2" style={{ animationDelay: `${150 + i * 70}ms` }}>
+                <span className="text-[1.5rem]">{a?.emoji ?? '🏅'}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold">{g.label}</div>
+                  {a && <div className="text-[0.82rem] text-muted">{a.description}</div>}
+                </div>
+                {g.coins > 0 && (
+                  <span className="tabular flex shrink-0 items-center gap-1 text-[0.82rem] font-semibold text-[#b7791f] dark:text-[#f5c451]">
+                    <Coin className="size-3.5" /> {g.coins}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {coins > 0 && (
+          <p className="flex items-center gap-1.5 text-muted">
+            You got <Coin /> <span className="font-semibold text-ink">{coins} coins</span>
+          </p>
+        )}
+        <div className="mt-2 flex gap-2">
+          <Button onClick={see}>See all</Button>
+          <Button variant="primary" onClick={onClose}>
+            Nice!
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
 }
 
 function LevelUp({ gain, onClose }: { gain: ProfileGain; onClose: () => void }) {

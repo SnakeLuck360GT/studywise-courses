@@ -187,6 +187,7 @@ const local: Record<string, Fn> = {
   'profile.setPrefs': (i: Parameters<typeof profile.setPrefs>[0]) => profile.setPrefs(i),
   'profile.buyEgg': (i: { kind: Parameters<typeof profile.buyEgg>[0] }) => profile.buyEgg(i.kind),
   'profile.renamePet': (i: { id: string; name: string }) => profile.renamePet(i.id, i.name),
+  'profile.found': () => profile.found(),
   'profile.whoami': () => remoteOr('profile.whoami', undefined, profile.getPrefs().marketName),
   'stats.home': () => repo.homeStats(),
   'stats.addTime': (i: { seconds: number }) => repo.addStudyTime(Math.max(0, Math.min(600, i.seconds))),

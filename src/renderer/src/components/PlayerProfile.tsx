@@ -4,7 +4,7 @@
 // coins aren't shared.
 
 import { useEffect, useState } from 'react'
-import { ACHIEVEMENTS, RARITIES, RARITY_INFO, SPECIES, rarityRank, speciesOf, type PlayerProfile } from '@shared/profile'
+import { RARITIES, shownAchievements, RARITY_INFO, SPECIES, rarityRank, speciesOf, type PlayerProfile } from '@shared/profile'
 import { api, errorText } from '../lib/api'
 import { Modal, Spinner, cx } from './ui'
 import { Avatar, Banner, RarityPill, StyledName } from './ProfileBits'
@@ -92,7 +92,7 @@ function Player({ p }: { p: PlayerProfile }) {
             <Tile label="Best streak" value={`${s.bestStreak} day${s.bestStreak === 1 ? '' : 's'}`} />
             <Tile label="Weekly wins" value={`${n(s.weeklyWins)} 👑`} />
             <Tile label="Weeks shared" value={n(s.shares)} sub={`added ${n(s.downloads)} time${s.downloads === 1 ? '' : 's'}`} />
-            <Tile label="Achievements" value={`${earned.size} / ${ACHIEVEMENTS.length}`} />
+            <Tile label="Achievements" value={`${earned.size} / ${shownAchievements(earned).length}`} />
           </div>
 
           {s.history.length > 0 && <WeeklyChart weeks={s.history.map((h) => ({ ...h, start: h.start ?? new Date().toISOString() }))} metrics={['xp', 'reviews']} />}
@@ -102,7 +102,7 @@ function Player({ p }: { p: PlayerProfile }) {
               <h3 className="mb-3 font-semibold">Achievements</h3>
               {earned.size ? (
                 <div className="flex flex-wrap gap-2">
-                  {ACHIEVEMENTS.filter((a) => earned.has(a.id)).map((a) => (
+                  {shownAchievements(earned).filter((a) => earned.has(a.id)).map((a) => (
                     <span key={a.id} title={a.description} className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-[0.8rem] font-medium">
                       <span>{a.emoji}</span>
                       {a.name}

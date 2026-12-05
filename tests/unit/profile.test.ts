@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ACHIEVEMENTS, EGG_SPECIES, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
+import { ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
 
 let dir: string
 let profile: typeof import('../../src/main/services/profile')
@@ -88,6 +88,16 @@ describe('levels and weeks', () => {
     // Stats from an older version have no species list.
     expect(deep.progress(base)).toEqual([0, 1])
   })
+  it('keeps the hidden achievements out of the list until they are earned', () => {
+    const base = { topics: 0, weeks: 0, decks: 0, reviews: 0, bestStreak: 0, level: 1, pets: 1, rarities: [], weeklyWins: 0, coinsSpent: 0, shares: 0, downloads: 0, customised: false, nightOwl: false, earlyBird: false }
+    const cow = ACHIEVEMENTS.find((a) => a.id === 'holy_cow')!
+    expect(cow.progress({ ...base, rarities: ['legendary'] })).toEqual([0, 1])
+    expect(cow.progress({ ...base, rarities: ['common', 'mythical'] })).toEqual([1, 1])
+    const shown = shownAchievements(new Set())
+    expect(shown.some((a) => a.hidden)).toBe(false)
+    expect(shown.length).toBe(ACHIEVEMENTS.length - ACHIEVEMENTS.filter((a) => a.hidden).length)
+    expect(shownAchievements(new Set(['holy_cow'])).map((a) => a.id)).toContain('holy_cow')
+  })
   it('very rarely hatches the unlisted one, from either egg', () => {
     let found = 0
     let first = ''
@@ -113,12 +123,17 @@ describe('earning', () => {
     db.getDb().prepare("UPDATE topics SET progress = ? WHERE id = 'old'").run(JSON.stringify({ done: true }))
     const first = profile.checkIn()
     expect(first.caughtUp?.xp).toBe(XP.topic + XP.week)
-    expect(first.gains.some((g) => g.kind === 'login')).toBe(true)
+    expect(first.gains.find((g) => g.kind === 'login')?.streak).toBe(1)
     // A caught-up topic with no study date doesn't count towards this week's leaderboard.
     expect(profile.getState().weekXp).toBe(0)
     const again = profile.checkIn()
     expect(again.caughtUp).toBeNull()
     expect(again.gains.some((g) => g.kind === 'login')).toBe(false)
+  })
+  it('pays for finding the secret on Home once', () => {
+    expect(profile.found().map((g) => g.achievement)).toEqual(['cheat_code'])
+    expect(profile.found()).toEqual([])
+    expect(profile.getState().achievements.map((a) => a.id)).toContain('cheat_code')
   })
 
   it('dates caught-up topics by when they were studied, so this week’s count this week', () => {

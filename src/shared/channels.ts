@@ -192,6 +192,7 @@ export const CHANNELS = [
   'profile.setPrefs',
   'profile.buyEgg',
   'profile.renamePet',
+  'profile.found',
   'profile.whoami',
   'profile.leaderboard',
   'profile.player',
