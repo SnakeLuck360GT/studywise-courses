@@ -7,7 +7,7 @@ import { ACHIEVEMENTS, AVATARS, BANNERS, NAME_STYLES, RARITY_INFO, aOrAn, loginC
 import { useStore, toast } from '../lib/store'
 import { useProfile, setPetAsleep, refreshProfile, savePrefs, studyingNow } from '../lib/profile'
 import { api, errorText } from '../lib/api'
-import { IS_MOBILE, mobile } from '../lib/platform'
+import { IS_MOBILE, PHONE_UI, mobile } from '../lib/platform'
 import { Button, Card, Field, Input, Modal, Select, Toggle, cx } from './ui'
 import { PetArt, EggArt, hasSprite } from './PetArt'
 
@@ -283,8 +283,9 @@ export function PetLane({ className }: { className?: string }) {
   )
 }
 
-/** Today's login, a new level, a pet or achievements, shown big, one after another. */
-export function Celebrations() {
+/** Today's login, a new level or a pet, shown big, one after another. */
+/** `hold`: something else has the screen (onboarding on a first launch); they wait. */
+export function Celebrations({ hold = false }: { hold?: boolean }) {
   const queue = useProfile((s) => s.queue)
   const st = useProfile((s) => s.state)
   const pause = useProfile((s) => s.studyPause)
@@ -292,12 +293,11 @@ export function Celebrations() {
   const g = queue[0] as ProfileGain | undefined
   const close = () => useProfile.setState((s) => ({ queue: s.queue.slice(1) }))
   // Mid-study it waits for a break: the end of a flashcard set, or leaving the page.
-  if (!g || (st && !st.prefs.enabled) || studyingNow(route, pause)) return null
+  if (!g || hold || (st && !st.prefs.enabled) || studyingNow(route, pause)) return null
   // Keyed, so two of a kind in a row each start their animation afresh.
   const key = `${queue.length}:${g.kind}:${g.label}`
   if (g.kind === 'login') return <LoginStreak key={key} gain={g} onClose={close} />
   if (g.kind === 'level') return <LevelUp key={key} gain={g} onClose={close} />
-  if (g.kind === 'achievement') return <AchievementsEarned key={key} gains={g.earned ?? [g]} onClose={close} />
   return g.pet ? <Hatched key={key} pet={g.pet} egg={g.egg ?? 'basic'} onClose={close} /> : null
 }
 
@@ -339,7 +339,7 @@ function LoginStreak({ gain, onClose }: { gain: ProfileGain; onClose: () => void
           {(milestone || streak === 1) && <Confetti count={milestone ? 22 : 12} colors={FLAME} />}
           <div className="level-burst relative flex flex-col items-center leading-none">
             <span className="text-[3.4rem]">🔥</span>
-            <span className="-mt-1 text-[1.6rem] font-bold tabular">{streak}</span>
+            <span className="mt-1.5 text-[1.6rem] font-bold tabular">{streak}</span>
           </div>
         </div>
         <h2 className="text-2xl font-semibold tracking-tight">{streak === 1 ? 'Welcome back!' : milestone ? `${streak / 7} week${streak === 7 ? '' : 's'} in a row!` : `${streak} days in a row!`}</h2>
@@ -383,65 +383,74 @@ function LoginStreak({ gain, onClose }: { gain: ProfileGain; onClose: () => void
   )
 }
 
-/** One or more achievements just earned. Hidden ones say so. */
-function AchievementsEarned({ gains, onClose }: { gains: ProfileGain[]; onClose: () => void }) {
+/** How long an achievement stays out: shorter while more are waiting. */
+const SLIDE_MS = 5000
+const SLIDE_BUSY_MS = 3000
+
+/** Achievements just earned, sliding in at the side one after another. Hidden ones say so. */
+export function AchievementSlides() {
+  const slides = useProfile((s) => s.slides)
+  const hatching = useProfile((s) => s.queue.some((g) => g.kind === 'hatch'))
+  const st = useProfile((s) => s.state)
   const go = useStore((s) => s.go)
-  const list = gains.map((g) => ({ g, a: ACHIEVEMENTS.find((x) => x.id === g.achievement) }))
-  const coins = gains.reduce((n, g) => n + g.coins, 0)
-  const secret = list.some((x) => x.a?.hidden)
-  const one = list.length === 1 ? list[0] : null
-  const see = () => {
-    onClose()
-    go({ name: 'profile', tab: 'achievements' })
+  const g = slides[0] as ProfileGain | undefined
+  const [leaving, setLeaving] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const ms = slides.length > 1 ? SLIDE_BUSY_MS : SLIDE_MS
+  const show = !!g && !hatching && !(st && !st.prefs.enabled)
+  const next = () => {
+    setLeaving(false)
+    setPaused(false)
+    useProfile.setState((s) => ({ slides: s.slides.slice(1) }))
   }
+  // Out when its timer bar runs down (which stops while the pointer's on it), then the next one in.
+  useEffect(() => {
+    if (!leaving) return
+    const t = setTimeout(next, 320)
+    return () => clearTimeout(t)
+  }, [leaving])
+  if (!show) return null
+  const a = ACHIEVEMENTS.find((x) => x.id === g.achievement)
+  const secret = !!a?.hidden
   return (
-    <Modal open onClose={onClose}>
-      <div className="flex flex-col items-center gap-3 pt-6 text-center">
-        <div className="relative grid size-28 place-items-center">
-          <span className="hatch-burst pointer-events-none absolute inset-0 rounded-full" style={{ background: `radial-gradient(circle, ${secret ? '#c79bff' : '#ffd54a'} 0%, transparent 65%)` }} />
-          {secret && <span className="hatch-rays hatch-rays-rainbow pointer-events-none absolute -inset-10 rounded-full" />}
-          <Confetti count={secret ? 26 : 16} />
-          <div className="level-burst relative grid size-20 place-items-center rounded-2xl bg-surface text-[2.6rem] shadow-[0_6px_24px_-6px_rgba(0,0,0,0.35)]">{one?.a?.emoji ?? '🏅'}</div>
-        </div>
-        <div className={cx('text-[0.78rem] font-semibold tracking-[0.08em] uppercase', secret ? 'text-[#9b6bff]' : 'text-[#b7791f] dark:text-[#f5c451]')}>
-          {secret ? (one ? 'Secret achievement' : 'Achievements, one of them secret') : one ? 'Achievement unlocked' : `${list.length} achievements unlocked`}
-        </div>
-        {one ? (
-          <>
-            <h2 className="-mt-1 text-2xl font-semibold tracking-tight">{one.g.label}</h2>
-            {one.a && <p className="text-muted">{one.a.description}</p>}
-          </>
-        ) : (
-          <div className="mt-1 flex max-h-[40vh] w-full flex-col gap-2 overflow-y-auto text-left">
-            {list.map(({ g, a }, i) => (
-              <div key={g.achievement ?? i} className="pop-in flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2" style={{ animationDelay: `${150 + i * 70}ms` }}>
-                <span className="text-[1.5rem]">{a?.emoji ?? '🏅'}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold">{g.label}</div>
-                  {a && <div className="text-[0.82rem] text-muted">{a.description}</div>}
-                </div>
-                {g.coins > 0 && (
-                  <span className="tabular flex shrink-0 items-center gap-1 text-[0.82rem] font-semibold text-[#b7791f] dark:text-[#f5c451]">
-                    <Coin className="size-3.5" /> {g.coins}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
+    <div className={cx('pointer-events-none fixed right-4 z-[85] top-[calc(var(--nav-h)+12px)]', PHONE_UI ? 'left-4' : 'w-[340px]')} aria-live="polite">
+      <button
+        key={`${slides.length}:${g.achievement}`}
+        type="button"
+        onClick={() => {
+          setLeaving(true)
+          go({ name: 'profile', tab: 'achievements' })
+        }}
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        className={cx(
+          'pointer-events-auto relative flex w-full items-center gap-3 overflow-hidden rounded-xl border p-3 text-left shadow-2xl',
+          secret ? 'border-[#9b6bff]/60 bg-[#1a1230] text-white' : 'border-[#f5c451]/50 bg-ink text-bg',
+          leaving ? 'ach-out' : 'ach-in'
         )}
-        {coins > 0 && (
-          <p className="flex items-center gap-1.5 text-muted">
-            You got <Coin /> <span className="font-semibold text-ink">{coins} coins</span>
-          </p>
+      >
+        <span className="ach-shine pointer-events-none absolute inset-0" />
+        <span className={cx('ach-pop relative grid size-12 shrink-0 place-items-center rounded-lg text-[1.7rem]', secret ? 'bg-[#9b6bff]/25' : 'bg-white/10')}>{a?.emoji ?? '🏅'}</span>
+        <span className="relative min-w-0 flex-1">
+          <span className={cx('block text-[0.72rem] font-semibold tracking-[0.08em] uppercase', secret ? 'text-[#c9a8ff]' : 'text-[#f5c451]')}>{secret ? 'Secret achievement' : 'Achievement unlocked'}</span>
+          <span className="block truncate font-semibold">{g.label}</span>
+          {a && <span className="block truncate text-[0.8rem] opacity-70">{a.description}</span>}
+        </span>
+        {g.coins > 0 && (
+          <span className="relative flex shrink-0 items-center gap-1 text-[0.85rem] font-semibold text-[#f5c451] tabular">
+            <Coin className="size-3.5" /> {g.coins}
+          </span>
         )}
-        <div className="mt-2 flex gap-2">
-          <Button onClick={see}>See all</Button>
-          <Button variant="primary" onClick={onClose}>
-            Nice!
-          </Button>
-        </div>
-      </div>
-    </Modal>
+        <span
+          className={cx('ach-timer pointer-events-none absolute bottom-0 left-0 h-[3px] w-full origin-left', secret ? 'bg-[#9b6bff]' : 'bg-[#f5c451]')}
+          style={{ animationDuration: `${ms}ms`, animationPlayState: paused || leaving ? 'paused' : 'running' }}
+          onAnimationEnd={(e) => {
+            e.stopPropagation()
+            setLeaving(true)
+          }}
+        />
+      </button>
+    </div>
   )
 }
 

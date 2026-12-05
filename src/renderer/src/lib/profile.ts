@@ -10,8 +10,10 @@ interface ProfileStore {
   state: ProfileState | null
   /** Your marketplace name (null: not connected). */
   name: string | null
-  /** Level-ups and hatched pets to celebrate, oldest first. */
+  /** Today's login, level-ups and hatched pets to celebrate, oldest first. */
   queue: ProfileGain[]
+  /** Achievements to slide in at the side, oldest first. */
+  slides: ProfileGain[]
   /** This device's pet is asleep. */
   asleep: boolean
   /** On a study page but at a break (a flashcard set finished), so celebrations can show. */
@@ -23,6 +25,7 @@ export const useProfile = create<ProfileStore>((set) => ({
   state: null,
   name: null,
   queue: [],
+  slides: [],
   asleep: false,
   studyPause: false,
   set: (state) => set({ state })
@@ -87,17 +90,18 @@ export function onProfileGains(gains: ProfileGain[]): void {
   void refreshProfile()
   // Several levels at once are one celebration (of the highest, with every level's coins and unlocks).
   const levels = gains.filter((g) => g.kind === 'level')
-  const earned = gains.filter((x) => x.kind === 'achievement')
-  // Today's login first, then levels and pets, then achievements (after the egg's opened, so "Rare find" doesn't give away what's in it).
+  // Today's login first, then levels and pets.
   const celebrate = [
     ...gains.filter((g) => g.kind === 'login' && g.streak),
     ...(levels.length
       ? [{ ...levels[levels.length - 1], coins: levels.reduce((n, g) => n + g.coins, 0), fromLevel: Math.min(...levels.map((g) => g.level ?? 2)), level: Math.max(...levels.map((g) => g.level ?? 2)) }]
       : []),
-    ...gains.filter((g) => g.kind === 'hatch'),
-    ...(earned.length ? [{ ...earned[0], earned }] : [])
+    ...gains.filter((g) => g.kind === 'hatch')
   ]
   if (celebrate.length) useProfile.setState((s) => ({ queue: [...s.queue, ...celebrate] }))
+  // Achievements slide in at the side (held while a hatch waits, so "Rare find" doesn't give away what's in the egg).
+  const earned = gains.filter((x) => x.kind === 'achievement')
+  if (earned.length) useProfile.setState((s) => ({ slides: [...s.slides, ...earned] }))
   if (celebrate.some((g) => g.kind === 'hatch') && studyingNow(useStore.getState().route, useProfile.getState().studyPause))
     toast('🥚 Your egg is ready to hatch! It’ll hatch when you finish this set.', 'good')
   // Everything else in one toast: what it was for, and what it came to.

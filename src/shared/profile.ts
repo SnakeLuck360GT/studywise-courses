@@ -504,8 +504,6 @@ export interface ProfileGain {
   achievement?: string
   /** For a daily login: the days in a row, today included. */
   streak?: number
-  /** Several achievements at once, celebrated together. */
-  earned?: ProfileGain[]
 }
 
 /** The largest profile picture the server takes (it checks too). */

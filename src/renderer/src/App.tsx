@@ -49,7 +49,7 @@ import { AWAY_REMINDER_SETTING } from './lib/awayReminder'
 import { offerCloudSync } from './components/PhoneSync'
 import { MobileTopBar, MobileTabBar, MobileOnboarding, STUDY_ROUTES } from './components/MobileShell'
 import { startProfile, onProfileGains } from './lib/profile'
-import { Celebrations } from './components/ProfileBits'
+import { AchievementSlides, Celebrations } from './components/ProfileBits'
 
 const pages = {
   learn: () => import('./pages/Learn'),
@@ -501,7 +501,8 @@ export function App() {
       <MarketMatchesHost />
       <DropChooser />
       <Toasts />
-      <Celebrations />
+      <Celebrations hold={onboarding} />
+      <AchievementSlides />
       <TermsGate />
       {onboarding && (IS_MOBILE ? <MobileOnboarding onDone={() => setOnboarding(false)} /> : <Onboarding onDone={() => setOnboarding(false)} />)}
       {dragging && !IS_MOBILE && (
