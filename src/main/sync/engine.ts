@@ -293,7 +293,8 @@ export const CLOUD_PEER = 'cloud'
  * that came down from the cloud aren't sent back up: after each page pulled,
  * if nothing else was written here meanwhile, what it logged counts as sent.
  */
-export async function syncWithCloud(db: SqlDb, transport: SyncTransport): Promise<SyncResult> {
+/** `onPage`: rows applied from each page as it comes down, so a big first sync can show itself filling in. */
+export async function syncWithCloud(db: SqlDb, transport: SyncTransport, opts: { onPage?: (applied: number) => void } = {}): Promise<SyncResult> {
   let peer = getPeer(db, CLOUD_PEER) ?? savePeer(db, { id: CLOUD_PEER, name: 'Cloud' })
   let sent = 0
   let received = 0
@@ -307,9 +308,11 @@ export async function syncWithCloud(db: SqlDb, transport: SyncTransport): Promis
   for (;;) {
     const page = await transport.pull(peer.got_seq)
     const before = maxSeq(db)
-    received += applyChanges(db, page.changes, { final: !page.more }).applied
+    const applied = applyChanges(db, page.changes, { final: !page.more }).applied
+    received += applied
     const upToDate = peer.sent_seq >= before
     peer = savePeer(db, { id: CLOUD_PEER, got_seq: page.next, ...(upToDate ? { sent_seq: maxSeq(db) } : {}) })
+    if (applied) opts.onPage?.(applied)
     if (!page.more) break
   }
   savePeer(db, { id: CLOUD_PEER, last_sync: new Date().toISOString() })

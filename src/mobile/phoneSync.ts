@@ -194,20 +194,20 @@ export async function useCloud(input?: { url: string; key: string }): Promise<Ph
     auth = r.data as { url: string; key: string }
   }
   if (!auth.url || !auth.key) throw new Error('Type the cloud’s address and an API key.')
+  // Check the address and key straight away, then let the library come down in the background (it fills in as it
+  // arrives): a big one can take a while, and you shouldn't have to wait for all of it to get in.
+  const host = auth.url.replace(/^https?:\/\//, '')
+  const check = await http({ method: 'GET', url: `${auth.url}/api/cloud`, headers: { Authorization: `Bearer ${auth.key}` }, timeoutMs: 20_000 }).catch(() => null)
+  if (!check) throw new Error(`Can’t reach ${host}. Check your connection and try again.`)
+  if (check.status === 401) throw new Error(`${host} didn’t accept the key. Sign in again, or make a new key there.`)
+  // (403 can be the server's terms of use, which the app asks you to accept: TermsGate.)
+  if (check.status >= 500 || check.status === 404) throw new Error(`${host} isn’t answering properly (${check.status}). Try again in a minute.`)
   repo.setSetting(CLOUD_KEY, auth)
   cloud = null
   lastError = null
   await saveNow()
-  const s = await syncNow()
-  // Refused only because the terms haven't been accepted yet: keep the key, and the app asks for them (TermsGate).
-  if (s.error && (await cloudTerms())?.needed) return s
-  if (s.error) {
-    repo.setSetting(CLOUD_KEY, null)
-    cloud = null
-    await saveNow()
-    throw new Error(s.error)
-  }
-  return s
+  void syncNow()
+  return status()
 }
 
 /** Stop syncing through the cloud: back to syncing with the paired computer over Wi‑Fi. */
@@ -249,11 +249,20 @@ async function doSync(): Promise<PhoneSyncStatus> {
   try {
     ensureBackfill(db())
     // Through the cloud when it's on (the computer is then only for AI), else with the computer.
-    const r = cc ? await syncWithCloud(db(), cc.transport()) : await syncWith(db(), d!.desktopId, c!.transport())
+    // A big library comes down a page at a time: show what's arrived as it goes (at most every 1.5 s), rather than all at the end.
+    let shown = 0
+    let lastShown = Date.now()
+    const onPage = (applied: number) => {
+      shown += applied
+      if (Date.now() - lastShown < 1500) return
+      lastShown = Date.now()
+      emitEvent({ type: 'sync', received: applied })
+    }
+    const r = cc ? await syncWithCloud(db(), cc.transport(), { onPage }) : await syncWith(db(), d!.desktopId, c!.transport())
     await uploadAttachments(cc ?? c!)
     if (!cc) online = true
     lastError = null
-    if (r.received) emitEvent({ type: 'sync', received: r.received })
+    if (r.received || shown) emitEvent({ type: 'sync', received: r.received || shown })
     void prefetchFigures()
   } catch (e) {
     if (!cc) online = false
