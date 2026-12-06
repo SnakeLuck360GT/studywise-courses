@@ -32,6 +32,7 @@ import { setVoiceStatus, speak, stopVoice, useSpeaking } from '../lib/voice'
 import { HOME_PANEL_SETTING, type HomePanel } from '@shared/deadlines'
 import { DEFAULT_SCHEDULER } from '@shared/scheduler'
 import { DEFAULT_RETENTION, RETENTIONS } from '@shared/fsrs'
+import { InstallCard } from '../components/InstallApp'
 
 // Fewer, bigger tabs: related settings share one, each under its own heading.
 const DESKTOP_TABS = [
@@ -191,6 +192,7 @@ function General() {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <OfflineCard />
+      <InstallCard />
       <Card className="flex flex-col gap-4">
         <h3 className="text-lg font-semibold">Appearance</h3>
         <Field label="Theme">

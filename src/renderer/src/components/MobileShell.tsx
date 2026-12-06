@@ -10,6 +10,7 @@ import { Logo } from './GooNav'
 import { OfflineButton } from './Offline'
 import { ProfileButton, PetLane } from './ProfileBits'
 import { usePhoneSync, MobileSyncTab, SiteSignIn } from './PhoneSync'
+import { InstallCard } from './InstallApp'
 import { api } from '../lib/api'
 
 const TABS: { label: string; route: Route; match: Route['name'][]; icon: typeof House }[] = [
@@ -182,6 +183,7 @@ function SiteOnboarding({ onDone }: { onDone: () => void }) {
           </p>
         </div>
         <SiteSignIn onDone={onDone} />
+        <InstallCard />
         <Button variant="ghost" onClick={onDone}>
           Look around first
         </Button>

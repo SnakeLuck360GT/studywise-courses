@@ -7,6 +7,7 @@
 
 import { resolve, dirname } from 'node:path'
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { defineConfig, normalizePath, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -38,10 +39,44 @@ function swapDesktopModules(): Plugin {
   }
 }
 
+/**
+ * The website as an app you can put on your home screen: the manifest and icons
+ * (src/mobile/pwa, copied as they are), the tags for them, and the service worker
+ * (src/mobile/sw.js) told this build's files, so it can open with no connection.
+ */
+function siteApp(): Plugin {
+  return {
+    name: 'studywise-site-app',
+    transformIndexHtml: (html) =>
+      html.replace(
+        '<link rel="icon" href="data:," />',
+        [
+          '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />',
+          '<link rel="manifest" href="/manifest.json" />',
+          '<link rel="apple-touch-icon" href="/apple-touch-icon.png" />',
+          '<meta name="mobile-web-app-capable" content="yes" />',
+          '<meta name="apple-mobile-web-app-capable" content="yes" />',
+          '<meta name="apple-mobile-web-app-title" content="Studywise" />',
+          '<meta name="apple-mobile-web-app-status-bar-style" content="default" />',
+          '<meta name="application-name" content="Studywise" />',
+          '<meta name="description" content="Your courses, flashcards and notes from the Studywise app, on any device." />'
+        ].join('\n    ')
+      ),
+    generateBundle(_, bundle) {
+      const files = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort().map((f) => `/${f}`)
+      const build = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12)
+      const source = readFileSync(r('src/mobile/sw.js'), 'utf8').replace('__BUILD__', build).replace('__FILES__', JSON.stringify(files))
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source })
+    }
+  }
+}
+
 export default defineConfig({
   root: r('src/mobile'),
   base: SITE ? '/' : './',
-  plugins: [swapDesktopModules(), react(), tailwindcss()],
+  // The website's manifest and icons; the phone app has its own.
+  publicDir: SITE ? r('src/mobile/pwa') : false,
+  plugins: [swapDesktopModules(), react(), tailwindcss(), ...(SITE ? [siteApp()] : [])],
   // Desktop code checks process.env (AI_MOCK, OLLAMA_API_KEY); there's no process on a phone.
   define: { __APP_VERSION__: JSON.stringify(pkg.version), __SITE__: JSON.stringify(SITE), 'process.env': '{}' },
   resolve: {

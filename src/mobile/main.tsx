@@ -8,13 +8,19 @@ import { startAutoSync } from './phoneSync'
 import { persistStorage } from './idb'
 import { setupNative } from './native'
 import { SITE_PHONE_QUERY } from '@shared/mobile'
+import { startInstall, startOffline } from '../renderer/src/lib/install'
 
 async function boot() {
   // The website on a wide screen looks like the desktop app; on a narrow one, like the phone app.
   const phoneLayout = !__SITE__ || matchMedia(SITE_PHONE_QUERY).matches
   document.documentElement.classList.toggle('is-mobile', phoneLayout)
   document.documentElement.classList.add('is-win')
-  if (__SITE__) document.documentElement.classList.add('is-site')
+  if (__SITE__) {
+    document.documentElement.classList.add('is-site')
+    // Add to home screen, and opening with no connection (not in web:dev, where files change).
+    startInstall()
+    if (import.meta.env.PROD) startOffline()
+  }
   persistStorage()
   await initMobileDb()
   installBackend()

@@ -12,6 +12,7 @@ import { ResumeCard, useResumable } from '../components/ResumeCard'
 import { TaskBanner } from '../components/MarketRequests'
 import { DeadlinesPanel } from '../components/DeadlinesPanel'
 import { HomeSecret } from '../components/HomeSecret'
+import { InstallCard } from '../components/InstallApp'
 import { HOME_PANEL_SETTING } from '@shared/deadlines'
 import { ReviewPicker, useReviewPick, useTracker } from '../components/ReviewPicker'
 import { SlidersHorizontal, Star } from 'lucide-react'
@@ -165,6 +166,9 @@ export function Home() {
         {/* Time studied this week, or (Settings → Home) your next deadline and tasks. */}
         {panel === 'deadlines' ? <DeadlinesPanel /> : <StudyPanel stats={stats} />}
       </section>
+
+      {/* The website: put it on the home screen (until put away; it stays in Settings). */}
+      <InstallCard dismissible className="mb-10" />
 
       {running.length > 0 && (
         <button onClick={() => go({ name: 'jobs' })} className="mb-10 flex w-full items-center gap-3 rounded-xl bg-accent-soft px-4 py-3 text-left text-[0.92rem]">
