@@ -11,6 +11,7 @@ import * as repo from '../main/db/repo'
 import { getDb } from '../main/db'
 import { wipeDb } from './db'
 import * as course from '../main/services/course'
+import * as dedupe from '../main/services/dedupe'
 import * as cram from '../main/services/cram'
 import * as examples from '../main/services/examples'
 import * as walk from '../main/services/walkthrough'
@@ -100,6 +101,8 @@ const local: Record<string, Fn> = {
   'decks.stats': (i: { id: string }) => repo.deckStats(i.id),
   'decks.overview': () => repo.overview(),
   'decks.due': (i: { id: string }) => repo.dueCards(i.id),
+  'decks.duplicates': (i: { deckId: string }) => dedupe.findDuplicates(i.deckId),
+  'decks.removeDuplicates': (i: { deckId: string }) => dedupe.removeDuplicates(i.deckId),
 
   'cards.list': (i: { deckId: string }) => repo.listCards(i.deckId),
   'cards.wrong': (i: { deckId?: string; courseId?: string }) => (i.courseId ? course.wrongCards(i.courseId) : i.deckId ? repo.wrongCards([i.deckId]) : []),
@@ -187,6 +190,7 @@ const local: Record<string, Fn> = {
   'profile.setPrefs': (i: Parameters<typeof profile.setPrefs>[0]) => profile.setPrefs(i),
   'profile.buyEgg': (i: { kind: Parameters<typeof profile.buyEgg>[0] }) => profile.buyEgg(i.kind),
   'profile.renamePet': (i: { id: string; name: string }) => profile.renamePet(i.id, i.name),
+  'profile.found': () => profile.found(),
   'profile.whoami': () => remoteOr('profile.whoami', undefined, profile.getPrefs().marketName),
   'stats.home': () => repo.homeStats(),
   'stats.addTime': (i: { seconds: number }) => repo.addStudyTime(Math.max(0, Math.min(600, i.seconds))),

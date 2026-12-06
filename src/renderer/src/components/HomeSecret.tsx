@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { useEffect, useState } from 'react'
 import { Modal } from './ui'
+import { api } from '../lib/api'
 import speed from '../assets/speed-messi.webp'
 
 const CODE = ['ArrowUp', 'ArrowDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight']
@@ -18,6 +19,7 @@ export function HomeSecret() {
       if (at === CODE.length) {
         at = 0
         setOpen(true)
+        void api.profile.found().catch(() => {})
       }
     }
     window.addEventListener('keydown', onKey)

@@ -43,6 +43,7 @@ function getSyncedSetting<T>(key: string, fallback: T): T {
   movedSetting(key)
   const rows = getDb().prepare('SELECT item, value FROM synced_settings WHERE key = ? ORDER BY rowid').all(key) as { item: string; value: string }[]
   if (!rows.length) return fallback
+  if (SYNCED_SETTINGS[key] === 'value') return json<T>(rows[0].value, fallback)
   return (SYNCED_SETTINGS[key] === 'list' ? rows.map((r) => r.item) : Object.fromEntries(rows.map((r) => [r.item, json<unknown>(r.value, null)]))) as T
 }
 
@@ -50,7 +51,10 @@ function getSyncedSetting<T>(key: string, fallback: T): T {
 function setSyncedSetting(key: string, value: unknown): void {
   movedSetting(key)
   const next = new Map<string, string>()
-  if (SYNCED_SETTINGS[key] === 'list') {
+  // A single value is one row (item ''); null takes it away.
+  if (SYNCED_SETTINGS[key] === 'value') {
+    if (value != null) next.set('', JSON.stringify(value))
+  } else if (SYNCED_SETTINGS[key] === 'list') {
     if (Array.isArray(value)) for (const v of value) next.set(String(v), 'true')
   } else if (value && typeof value === 'object' && !Array.isArray(value)) {
     for (const [k, v] of Object.entries(value)) if (v !== undefined) next.set(k, JSON.stringify(v))
@@ -64,9 +68,16 @@ function setSyncedSetting(key: string, value: unknown): void {
     for (const [item, v] of next) if (cur.get(item) !== v) put.run(key, item, v)
   })()
 }
+/** Every setting, the synced ones (from synced_settings) included. */
 export function allSettings(): Record<string, unknown> {
+  moveSyncedSettings()
   const rows = getDb().prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[]
-  return Object.fromEntries(rows.map((r) => [r.key, json(r.value, null)]))
+  const out: Record<string, unknown> = Object.fromEntries(rows.map((r) => [r.key, json(r.value, null)]))
+  for (const key of Object.keys(SYNCED_SETTINGS)) {
+    const v = getSyncedSetting<unknown>(key, undefined)
+    if (v !== undefined) out[key] = v
+  }
+  return out
 }
 
 // ---------- folders ----------

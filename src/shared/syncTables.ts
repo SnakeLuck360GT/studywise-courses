@@ -48,7 +48,7 @@ export const SYNC_TABLES: SyncTable[] = [
  * record of which weeks you added and published, and which of your courses
  * each marketplace course goes into; they name weeks and courses, which sync.
  */
-export const SYNCED_SETTINGS: Record<string, 'map' | 'list'> = {
+export const SYNCED_SETTINGS: Record<string, 'map' | 'list' | 'value'> = {
   'market.added': 'map',
   'market.published': 'map',
   'market.publishedHash': 'map',
@@ -60,7 +60,20 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list'> = {
   'home.deadlines': 'map',
   'home.tasks': 'map',
   // Your profile picture, banner, name style, active pet, and whether rewards are on.
-  'profile.prefs': 'map'
+  'profile.prefs': 'map',
+  // Flashcards: every device schedules your cards the same way, so progress made on one
+  // reads the same on the others (a 'value' is one row: the last device to change it wins).
+  'review.scheduler': 'value',
+  'review.fsrsRetention': 'value',
+  // Where you got to in each deck's "Review all cards" run, by deck.
+  'review.allProgress': 'map',
+  // Cards taken off "Cards you got wrong" in a review of them, by card.
+  'review.wrongCleared': 'map',
+  // The weeks picked to review on Home.
+  'review.pick': 'value',
+  // Home's Continue: the review or topic you were last in, on whichever device.
+  'ui.lastSession': 'value',
+  'ui.lastCourseSession': 'value'
 }
 
 export const KEY_SEP = '\x1f'

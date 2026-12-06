@@ -106,8 +106,11 @@ describe('cutting flashcards down to key content (mock AI)', () => {
     const w = svc.addWeek(course.id)
     const deckId = svc.ensureWeekDeck(w.id)
     repo.createCards(Array.from({ length: 8 }, (_, i) => ({ deck_id: deckId, front: `What is term ${i}?`, back: `Meaning ${i}` })) as never)
-    const trim = await svc.suggestTrim({ weekId: w.id })
-    const cut = await svc.suggestTrim({ weekId: w.id, cut: 'medium' })
+    // Nothing to judge them against (no files, notes or spec): refused rather than cut blind.
+    await expect(svc.suggestTrim({ weekId: w.id, cut: 'medium' })).rejects.toThrow(/nothing to judge/)
+    const spec = 'Spec: every term in this week is examinable.'
+    const trim = await svc.suggestTrim({ weekId: w.id, instructions: spec })
+    const cut = await svc.suggestTrim({ weekId: w.id, cut: 'medium', instructions: spec })
     expect(trim.total).toBe(8)
     expect(trim.remove.length).toBe(0)
     expect(cut.remove.length).toBe(4)

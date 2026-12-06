@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Award, BarChart3, Check, Crown, Flame, Lock, Palette, PawPrint, Pencil, ShoppingBag, Sparkles, Trophy, Upload, User } from 'lucide-react'
 import {
   ACHIEVEMENTS,
+  shownAchievements,
   AVATARS,
   BANNERS,
   BANNER_UPLOAD,
@@ -214,7 +215,7 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
   const tiles: [string, string, string][] = [
     ['Cards reviewed', n(s.reviews), '🧠'],
     ['Best streak', `${s.bestStreak} day${s.bestStreak === 1 ? '' : 's'}`, '🔥'],
-    ['Achievements', `${st.achievements.length} / ${ACHIEVEMENTS.length}`, '🏅']
+    ['Achievements', `${st.achievements.length} / ${shownAchievements(new Set(st.achievements.map((a) => a.id))).length}`, '🏅']
   ]
   const recent = allRecent ? st.recent : st.recent.slice(0, 8)
   return (
@@ -720,11 +721,11 @@ function Shop({ st }: { st: ProfileState }) {
 
 function Achievements({ st }: { st: ProfileState }) {
   const when = new Map(st.achievements.map((a) => [a.id, a.at]))
-  const list = [...ACHIEVEMENTS].sort((a, b) => Number(when.has(b.id)) - Number(when.has(a.id)))
+  const list = shownAchievements(when).sort((a, b) => Number(when.has(b.id)) - Number(when.has(a.id)))
   return (
     <div className="flex flex-col gap-4">
       <p className="text-muted">
-        {st.achievements.length} of {ACHIEVEMENTS.length} earned. Each one pays coins.
+        {st.achievements.length} of {list.length} earned. Each one pays coins.
       </p>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
         {list.map((a) => {

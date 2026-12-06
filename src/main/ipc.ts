@@ -19,6 +19,7 @@ import * as learn from './services/learn'
 import * as updates from './updater'
 import * as explain from './services/explain'
 import * as course from './services/course'
+import * as dedupe from './services/dedupe'
 import * as cram from './services/cram'
 import * as examples from './services/examples'
 import { CRAM_DAYS_MAX, CRAM_MINUTES, MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT } from '@shared/cram'
@@ -369,6 +370,10 @@ export const handlers = {
     stats: h(z.object({ id }), (i) => repo.deckStats(i.id)),
     overview: h(none, () => repo.overview()),
     due: h(z.object({ id }), (i) => repo.dueCards(i.id)),
+    /** Cards that are the same card twice (identical content): which would stay and which would go. Changes nothing. */
+    duplicates: h(z.object({ deckId: id }), (i) => dedupe.findDuplicates(i.deckId)),
+    /** Removes them, merging each copy's study progress into the card that stays. */
+    removeDuplicates: h(z.object({ deckId: id }), (i) => dedupe.removeDuplicates(i.deckId)),
     // Refactor: Claude suggests changes to the cards for a request you type; you pick which to apply.
     suggestRefactor: h(z.object({ deckId: id, request: z.string().min(1).max(REFACTOR_REQUEST_MAX) }), (i) => refactor.suggestRefactor(i)),
     applyRefactor: h(
@@ -661,7 +666,8 @@ export const handlers = {
           checkScore: z.number().nullable(),
           checkTotal: z.number().nullable(),
           lastStudied: z.string().nullable(),
-          step: z.object({ kind: z.enum(['notes', 'cards', 'q']), section: z.number().int().min(0), index: z.number().int().min(0).optional() }).nullable().optional()
+          step: z.object({ kind: z.enum(['notes', 'cards', 'q']), section: z.number().int().min(0), index: z.number().int().min(0).optional() }).nullable().optional(),
+          marked: z.boolean().optional()
         })
       }),
       (i) => course.saveProgress(i.topicId, i.progress)
@@ -714,7 +720,14 @@ export const handlers = {
     ),
     /** Which of a week's (or a topic's) recall cards aren't worth keeping. Only card text is sent. */
     /** `cut`: also cut the cards down to the key content, by that much. */
-    suggestTrim: h(z.union([z.object({ weekId: id, topicId: z.string().optional(), cut: z.enum(CARD_CUTS).optional() }), z.object({ courseId: id, cut: z.enum(CARD_CUTS).optional() })]), (i) => course.suggestTrim(i)),
+    /** `instructions`: text you pasted to steer it (e.g. the week's spec), sent with the cards and the week's material. */
+    suggestTrim: h(
+      z.union([
+        z.object({ weekId: id, topicId: z.string().optional(), cut: z.enum(CARD_CUTS).optional(), instructions: z.string().max(course.TRIM_INSTRUCTIONS_MAX).optional() }),
+        z.object({ courseId: id, cut: z.enum(CARD_CUTS).optional(), instructions: z.string().max(course.TRIM_INSTRUCTIONS_MAX).optional() })
+      ]),
+      (i) => course.suggestTrim(i)
+    ),
     /** Remove recall cards you picked, from the deck and from their topics. */
     removeCards: h(z.object({ cardIds: z.array(id).max(2000) }), (i) => course.removeTopicCards(i.cardIds)),
     /** Turn a week's recall on or off (its cards stay). */
@@ -904,6 +917,7 @@ export const handlers = {
     ),
     buyEgg: h(z.object({ kind: z.enum(EGG_KINDS) }), (i) => profile.buyEgg(i.kind)),
     renamePet: h(z.object({ id, name: z.string().max(60) }), (i) => profile.renamePet(i.id, i.name)),
+    found: h(none, () => profile.found()),
     /** Your marketplace name. */
     whoami: h(none, () => profileBoard.whoami()),
     leaderboard: h(none, () => profileBoard.leaderboard()),

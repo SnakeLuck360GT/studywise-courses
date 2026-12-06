@@ -39,18 +39,22 @@ test('quitting mid-session opens on home with Continue', async () => {
   await win.locator('[data-modal] input').fill('Optics')
   await win.locator('[data-modal]').getByRole('button', { name: 'Create' }).click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Optics')
-  for (const [front, back] of [
+  // A new deck opens with the card editor, which stays open for the next card.
+  const cards = [
     ['Speed of light?', '3 × 10⁸ m/s'],
     ['Unit of frequency?', 'hertz'],
     ['What does a lens do?', 'It **refracts** light']
-  ]) {
-    await win.getByRole('button', { name: /^Add card/ }).first().click()
+  ]
+  for (const [i, [front, back]] of cards.entries()) {
     const areas = win.locator('[data-modal] textarea')
     await areas.nth(0).fill(front)
     await areas.nth(1).fill(back)
     await win.locator('[data-modal]').getByRole('button', { name: 'Add card' }).click()
-    await expect(win.locator('[data-modal]')).toHaveCount(0)
+    await expect(win.locator('[data-modal]').getByText(`${i + 1} card${i ? 's' : ''} added`)).toBeVisible()
+    await expect(areas.nth(0)).toHaveValue('')
   }
+  await win.locator('[data-modal]').getByRole('button', { name: 'Done' }).click()
+  await expect(win.locator('[data-modal]')).toHaveCount(0)
 
   // Start Learn, and quit while the first question is up.
   await win.getByRole('button', { name: /^Learn/ }).first().click()

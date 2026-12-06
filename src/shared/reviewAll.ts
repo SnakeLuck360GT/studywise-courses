@@ -58,3 +58,46 @@ export function reviewAllSummary(p: ReviewAllProgress | null | undefined): { don
   const done = p.done.filter((id) => ids.has(id)).length
   return done < p.ids.length ? { done, total: p.ids.length } : null
 }
+
+/**
+ * Saved runs with these cards taken out (cards that were deleted, e.g. cut
+ * down), so "Continue" counts only cards that are still there. Runs left with
+ * no cards go. Null when nothing changed.
+ */
+export function withoutCards(all: Record<string, ReviewAllProgress | null> | null | undefined, gone: Set<string>): Record<string, ReviewAllProgress> | null {
+  if (!all || !gone.size) return null
+  let changed = false
+  const out: Record<string, ReviewAllProgress> = {}
+  for (const [deck, p] of Object.entries(all)) {
+    if (!p) {
+      changed = true
+      continue
+    }
+    const ids = p.ids.filter((id) => !gone.has(id))
+    const done = p.done.filter((id) => !gone.has(id))
+    if (ids.length !== p.ids.length || done.length !== p.done.length) changed = true
+    if (ids.length) out[deck] = { ...p, ids, done }
+  }
+  return changed ? out : null
+}
+
+/**
+ * Saved runs with cards that were merged into another (duplicates removed)
+ * pointing at the card they were merged into, each card once, keeping the
+ * run's order. A run that had finished either copy has finished the card.
+ * Null when nothing changed.
+ */
+export function mergeCardsInRuns(all: Record<string, ReviewAllProgress | null> | null | undefined, into: Map<string, string>): Record<string, ReviewAllProgress> | null {
+  if (!all || !into.size) return null
+  let changed = false
+  const once = (ids: string[]) => [...new Set(ids.map((id) => into.get(id) ?? id))]
+  const out: Record<string, ReviewAllProgress> = {}
+  for (const [deck, p] of Object.entries(all)) {
+    if (!p) continue
+    const ids = once(p.ids)
+    const done = once(p.done).filter((id) => ids.includes(id))
+    if (ids.length !== p.ids.length || done.length !== p.done.length || ids.some((id, i) => id !== p.ids[i]) || done.some((id, i) => id !== p.done[i])) changed = true
+    out[deck] = { ...p, ids, done }
+  }
+  return changed ? out : null
+}

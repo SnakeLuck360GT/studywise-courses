@@ -30,7 +30,7 @@ import { Home } from './pages/Home'
 import { useStudyTimer } from './lib/studyTime'
 import { Onboarding } from './components/Onboarding'
 import { Decks } from './pages/Decks'
-import { DeckPage } from './pages/Deck'
+import { DeckPage, openDeckToAddCards } from './pages/Deck'
 import { Flashcards } from './pages/Flashcards'
 import { Notes } from './pages/Notes'
 import { Jobs } from './pages/Jobs'
@@ -49,7 +49,7 @@ import { AWAY_REMINDER_SETTING } from './lib/awayReminder'
 import { offerCloudSync } from './components/PhoneSync'
 import { MobileTopBar, MobileTabBar, MobileOnboarding, STUDY_ROUTES } from './components/MobileShell'
 import { startProfile, onProfileGains } from './lib/profile'
-import { Celebrations } from './components/ProfileBits'
+import { AchievementSlides, Celebrations } from './components/ProfileBits'
 
 const pages = {
   learn: () => import('./pages/Learn'),
@@ -284,7 +284,7 @@ export function App() {
     if (!name) return
     const d = await api.decks.create({ name })
     useStore.getState().bump()
-    go({ name: 'deck', id: d.id })
+    openDeckToAddCards(d.id)
   }
 
   useCommands(
@@ -501,7 +501,8 @@ export function App() {
       <MarketMatchesHost />
       <DropChooser />
       <Toasts />
-      <Celebrations />
+      <Celebrations hold={onboarding} />
+      <AchievementSlides />
       <TermsGate />
       {onboarding && (IS_MOBILE ? <MobileOnboarding onDone={() => setOnboarding(false)} /> : <Onboarding onDone={() => setOnboarding(false)} />)}
       {dragging && !IS_MOBILE && (
@@ -781,7 +782,9 @@ function ReleaseBanner({ status, onLater }: { status: UpdateStatus; onLater: () 
     : downloading
       ? (status.stage ?? `Downloading version ${status.version}…`)
       : failed
-        ? `Version ${status.version} didn’t download`
+        ? status.ready
+          ? `Version ${status.version} didn’t install`
+          : `Version ${status.version} didn’t download`
         : status.ready
           ? `Version ${status.version} is ready`
           : `Version ${status.version} is out`

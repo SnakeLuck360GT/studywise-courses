@@ -32,6 +32,12 @@ const RELEASE_CHECK_EVERY_MS = 30 * 60_000
 /** Coming back to the window checks again, if the last check was at least this long ago. */
 const FOCUS_CHECK_AFTER_MS = 10 * 60_000
 const FIRST_CHECK_MS = 15_000
+/**
+ * Installing: the app quits and the installer takes over within a few seconds.
+ * Still running after this long means it didn't: say so and offer Try again,
+ * instead of "Installing the update…" for good.
+ */
+export const INSTALL_TIMEOUT_MS = 30_000
 const RELEASES_URL = 'https://github.com/SnakeLuck360GT/studywise-courses/releases'
 
 // `app` is missing when this is loaded outside Electron (unit tests).
@@ -103,12 +109,22 @@ export function updateStatus(): UpdateStatus {
 
 type AutoUpdater = (typeof import('electron-updater'))['autoUpdater']
 let updater: AutoUpdater | null = null
+let installWatch: ReturnType<typeof setTimeout> | null = null
+
+/** Tests only: stand in for electron-updater. */
+export function setReleaseUpdaterForTests(u: AutoUpdater): void {
+  updater = null
+  wire(u)
+}
 
 /** electron-updater, set up on first use (it's only ever loaded in an installed build). */
 function releaseUpdater(): AutoUpdater {
   if (updater) return updater
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const u = (require('electron-updater') as typeof import('electron-updater')).autoUpdater
+  return wire((require('electron-updater') as typeof import('electron-updater')).autoUpdater)
+}
+
+function wire(u: AutoUpdater): AutoUpdater {
   u.autoDownload = CAN_INSTALL
   u.autoInstallOnAppQuit = CAN_INSTALL
   u.allowPrerelease = false
@@ -133,6 +149,8 @@ function releaseUpdater(): AutoUpdater {
   u.on('download-progress', (p) => set({ stage: `Downloading version ${status.version}… ${Math.round(p.percent)}%` }))
   u.on('update-downloaded', (info) => set({ state: 'idle', stage: null, ready: true, version: info.version }))
   u.on('error', (e) => {
+    // Installing failed (the installer couldn't be started, or the download was gone).
+    if (status.state === 'restarting') return installFailed(e?.message)
     console.warn('[update] release check failed:', e?.message)
     // A download that failed: say so (Try again downloads it again). A failed
     // check (offline, or GitHub having a moment) just tries again later.
@@ -161,14 +179,38 @@ async function applyRelease(): Promise<UpdateStatus> {
     await shell.openExternal(status.downloadUrl ?? `${RELEASES_URL}/latest`)
     return status
   }
-  // The download failed: try it again.
-  if (status.state === 'error') return checkRelease()
+  if (status.state === 'restarting') return status
+  // The download failed: try it again. (An install that failed keeps the download: install it again.)
+  if (status.state === 'error' && !status.ready) return checkRelease()
   if (!status.ready) throw new Error('The update is still downloading.')
   if (runningJobCount() > 0) throw new Error('Wait for the running jobs to finish first (see the Jobs page), then update.')
-  set({ state: 'restarting', stage: 'Installing the update…' })
+  set({ state: 'restarting', stage: 'Installing the update…', error: null })
   // Silent install, then open the new version.
-  setTimeout(() => releaseUpdater().quitAndInstall(true, true), 300)
+  setTimeout(() => {
+    if (status.state !== 'restarting') return
+    try {
+      releaseUpdater().quitAndInstall(true, true)
+    } catch (e) {
+      return installFailed((e as Error).message)
+    }
+    if (status.state !== 'restarting') return // failed straight away ('error' above)
+    installWatch = setTimeout(() => installFailed('Studywise didn’t close for the installer.'), INSTALL_TIMEOUT_MS)
+  }, 300)
   return status
+}
+
+/** Installing didn't happen: back to a banner with Try again, the download kept. */
+function installFailed(reason?: string): void {
+  if (installWatch) clearTimeout(installWatch)
+  installWatch = null
+  console.warn('[update] install failed:', reason ?? 'unknown reason')
+  // electron-updater ignores every later install once one was started; let Try again (or quitting) install it.
+  if (updater) (updater as unknown as { quitAndInstallCalled: boolean }).quitAndInstallCalled = false
+  set({
+    state: 'error',
+    stage: null,
+    error: `Version ${status.version} didn’t install. Try again, or quit Studywise and it installs then.`
+  })
 }
 
 // ---------------------------------------------------------------------------

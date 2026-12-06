@@ -3,11 +3,11 @@
 // along the top bar, and the celebration when you level up or a pet hatches.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AVATARS, BANNERS, NAME_STYLES, RARITY_INFO, aOrAn, speciesOf, type EggKind, type Pet, type ProfileGain, type Rarity } from '@shared/profile'
+import { ACHIEVEMENTS, AVATARS, BANNERS, NAME_STYLES, RARITY_INFO, aOrAn, loginCoins, speciesOf, type EggKind, type Pet, type ProfileGain, type Rarity } from '@shared/profile'
 import { useStore, toast } from '../lib/store'
-import { useProfile, setPetAsleep, refreshProfile, savePrefs, studyingNow, flushAfterCelebrations } from '../lib/profile'
+import { useProfile, setPetAsleep, refreshProfile, savePrefs, studyingNow } from '../lib/profile'
 import { api, errorText } from '../lib/api'
-import { IS_MOBILE, mobile } from '../lib/platform'
+import { IS_MOBILE, PHONE_UI, mobile } from '../lib/platform'
 import { Button, Card, Field, Input, Modal, Select, Toggle, cx } from './ui'
 import { PetArt, EggArt, hasSprite } from './PetArt'
 
@@ -283,21 +283,175 @@ export function PetLane({ className }: { className?: string }) {
   )
 }
 
-/** The newest level or pet, shown big, one after another. */
-export function Celebrations() {
+/** Today's login, a new level or a pet, shown big, one after another. */
+/** `hold`: something else has the screen (onboarding on a first launch); they wait. */
+export function Celebrations({ hold = false }: { hold?: boolean }) {
   const queue = useProfile((s) => s.queue)
   const st = useProfile((s) => s.state)
   const pause = useProfile((s) => s.studyPause)
   const route = useStore((s) => s.route)
   const g = queue[0] as ProfileGain | undefined
-  const close = () => {
-    useProfile.setState((s) => ({ queue: s.queue.slice(1) }))
-    // Anything held back so it wouldn't spoil the surprise (achievements a hatch earned) shows once it's all been seen.
-    if (useProfile.getState().queue.length === 0) flushAfterCelebrations()
-  }
+  const close = () => useProfile.setState((s) => ({ queue: s.queue.slice(1) }))
   // Mid-study it waits for a break: the end of a flashcard set, or leaving the page.
-  if (!g || (st && !st.prefs.enabled) || studyingNow(route, pause)) return null
-  return g.kind === 'level' ? <LevelUp gain={g} onClose={close} /> : g.pet ? <Hatched pet={g.pet} egg={g.egg ?? 'basic'} onClose={close} /> : null
+  if (!g || hold || (st && !st.prefs.enabled) || studyingNow(route, pause)) return null
+  // Keyed, so two of a kind in a row each start their animation afresh.
+  const key = `${queue.length}:${g.kind}:${g.label}`
+  if (g.kind === 'login') return <LoginStreak key={key} gain={g} onClose={close} />
+  if (g.kind === 'level') return <LevelUp key={key} gain={g} onClose={close} />
+  return g.pet ? <Hatched key={key} pet={g.pet} egg={g.egg ?? 'basic'} onClose={close} /> : null
+}
+
+/** Confetti flying out from the middle of its parent (which needs `relative`). */
+function Confetti({ count, colors = CONFETTI, spread = 70 }: { count: number; colors?: string[]; spread?: number }) {
+  return (
+    <span className="pointer-events-none absolute inset-0">
+      {Array.from({ length: count }, (_, i) => {
+        const a = (i / count) * Math.PI * 2 + (i % 2) * 0.3
+        const d = spread + (i % 3) * 18
+        return (
+          <span
+            key={i}
+            className="hatch-confetti absolute top-1/2 left-1/2 block h-2.5 w-1.5 rounded-[2px]"
+            style={{ background: colors[i % colors.length], ['--x' as string]: `${Math.cos(a) * d}px`, ['--y' as string]: `${Math.sin(a) * d}px`, ['--r' as string]: `${(i * 67) % 360}deg`, animationDelay: `${(i % 4) * 40}ms` }}
+          />
+        )
+      })}
+    </span>
+  )
+}
+
+const FLAME = ['#ffb347', '#ff7a3d', '#ffd54a', '#ff5f6d']
+const dayLetter = (d: Date) => d.toLocaleDateString(undefined, { weekday: 'narrow' })
+
+/** Opening the app today: how many days in a row, the week so far, and what tomorrow pays. */
+function LoginStreak({ gain, onClose }: { gain: ProfileGain; onClose: () => void }) {
+  const streak = gain.streak ?? 1
+  const tomorrow = loginCoins(streak + 1)
+  // This run's place in a week: days already done light up, today pulses, the rest are to come.
+  const lit = ((streak - 1) % 7) + 1
+  const days = Array.from({ length: 7 }, (_, i) => new Date(Date.now() + (i - (lit - 1)) * 86_400_000))
+  const milestone = streak > 1 && streak % 7 === 0
+  return (
+    <Modal open onClose={onClose}>
+      <div className="flex flex-col items-center gap-3 pt-6 text-center">
+        <div className="relative grid size-28 place-items-center">
+          <span className="hatch-burst pointer-events-none absolute inset-0 rounded-full" style={{ background: 'radial-gradient(circle, #ffb347 0%, transparent 65%)' }} />
+          {(milestone || streak === 1) && <Confetti count={milestone ? 22 : 12} colors={FLAME} />}
+          <div className="level-burst relative flex flex-col items-center leading-none">
+            <span className="text-[3.4rem]">🔥</span>
+            <span className="mt-1.5 text-[1.6rem] font-bold tabular">{streak}</span>
+          </div>
+        </div>
+        <h2 className="text-2xl font-semibold tracking-tight">{streak === 1 ? 'Welcome back!' : milestone ? `${streak / 7} week${streak === 7 ? '' : 's'} in a row!` : `${streak} days in a row!`}</h2>
+        <p className="flex items-center gap-1.5 text-muted">
+          {streak === 1 ? 'Today’s login' : 'Your streak'} earned <Coin /> <span className="font-semibold text-ink">{gain.coins} coins</span>
+        </p>
+        <div className="mt-1 flex gap-2">
+          {days.map((d, i) => {
+            const done = i < lit - 1
+            const today = i === lit - 1
+            return (
+              <div key={i} className="flex flex-col items-center gap-1">
+                <span
+                  className={cx(
+                    'grid size-9 place-items-center rounded-full text-[1rem]',
+                    today ? 'pop-in bg-[#ff7a3d] text-white shadow-[0_0_0_4px_color-mix(in_oklab,#ff7a3d_25%,transparent)]' : done ? 'bg-[color-mix(in_oklab,#ff7a3d_22%,transparent)]' : 'border border-dashed border-line'
+                  )}
+                  style={today ? { animationDelay: '250ms' } : undefined}
+                >
+                  {done || today ? '🔥' : ''}
+                </span>
+                <span className={cx('text-[0.72rem]', today ? 'font-semibold text-ink' : 'text-muted')}>{dayLetter(d)}</span>
+              </div>
+            )
+          })}
+        </div>
+        <p className="mt-1 text-[0.86rem] text-muted">
+          {tomorrow > gain.coins ? (
+            <>
+              Come back tomorrow for <span className="font-semibold text-ink">{tomorrow} coins</span>.
+            </>
+          ) : (
+            'You’re at the most a login pays. Keep it going!'
+          )}
+        </p>
+        <Button variant="primary" className="mt-2" onClick={onClose}>
+          Let’s go
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+/** How long an achievement stays out: shorter while more are waiting. */
+const SLIDE_MS = 5000
+const SLIDE_BUSY_MS = 3000
+
+/** Achievements just earned, sliding in at the side one after another. Hidden ones say so. */
+export function AchievementSlides() {
+  const slides = useProfile((s) => s.slides)
+  const hatching = useProfile((s) => s.queue.some((g) => g.kind === 'hatch'))
+  const st = useProfile((s) => s.state)
+  const go = useStore((s) => s.go)
+  const g = slides[0] as ProfileGain | undefined
+  const [leaving, setLeaving] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const ms = slides.length > 1 ? SLIDE_BUSY_MS : SLIDE_MS
+  const show = !!g && !hatching && !(st && !st.prefs.enabled)
+  const next = () => {
+    setLeaving(false)
+    setPaused(false)
+    useProfile.setState((s) => ({ slides: s.slides.slice(1) }))
+  }
+  // Out when its timer bar runs down (which stops while the pointer's on it), then the next one in.
+  useEffect(() => {
+    if (!leaving) return
+    const t = setTimeout(next, 320)
+    return () => clearTimeout(t)
+  }, [leaving])
+  if (!show) return null
+  const a = ACHIEVEMENTS.find((x) => x.id === g.achievement)
+  const secret = !!a?.hidden
+  return (
+    <div className={cx('pointer-events-none fixed right-4 z-[85] top-[calc(var(--nav-h)+12px)]', PHONE_UI ? 'left-4' : 'w-[340px]')} aria-live="polite">
+      <button
+        key={`${slides.length}:${g.achievement}`}
+        type="button"
+        onClick={() => {
+          setLeaving(true)
+          go({ name: 'profile', tab: 'achievements' })
+        }}
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        className={cx(
+          'pointer-events-auto relative flex w-full items-center gap-3 overflow-hidden rounded-xl border p-3 text-left shadow-2xl',
+          secret ? 'border-[#9b6bff]/60 bg-[#1a1230] text-white' : 'border-[#f5c451]/50 bg-ink text-bg',
+          leaving ? 'ach-out' : 'ach-in'
+        )}
+      >
+        <span className="ach-shine pointer-events-none absolute inset-0" />
+        <span className={cx('ach-pop relative grid size-12 shrink-0 place-items-center rounded-lg text-[1.7rem]', secret ? 'bg-[#9b6bff]/25' : 'bg-white/10')}>{a?.emoji ?? '🏅'}</span>
+        <span className="relative min-w-0 flex-1">
+          <span className={cx('block text-[0.72rem] font-semibold tracking-[0.08em] uppercase', secret ? 'text-[#c9a8ff]' : 'text-[#f5c451]')}>{secret ? 'Secret achievement' : 'Achievement unlocked'}</span>
+          <span className="block truncate font-semibold">{g.label}</span>
+          {a && <span className="block truncate text-[0.8rem] opacity-70">{a.description}</span>}
+        </span>
+        {g.coins > 0 && (
+          <span className="relative flex shrink-0 items-center gap-1 text-[0.85rem] font-semibold text-[#f5c451] tabular">
+            <Coin className="size-3.5" /> {g.coins}
+          </span>
+        )}
+        <span
+          className={cx('ach-timer pointer-events-none absolute bottom-0 left-0 h-[3px] w-full origin-left', secret ? 'bg-[#9b6bff]' : 'bg-[#f5c451]')}
+          style={{ animationDuration: `${ms}ms`, animationPlayState: paused || leaving ? 'paused' : 'running' }}
+          onAnimationEnd={(e) => {
+            e.stopPropagation()
+            setLeaving(true)
+          }}
+        />
+      </button>
+    </div>
+  )
 }
 
 function LevelUp({ gain, onClose }: { gain: ProfileGain; onClose: () => void }) {
