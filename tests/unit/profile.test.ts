@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
+import { CARD_BATCH, CARD_COINS, CARD_COINS_DAILY_MAX, testCoins, ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
 
 let dir: string
 let profile: typeof import('../../src/main/services/profile')
@@ -307,5 +307,40 @@ describe('stats', () => {
     expect(before.levels[0].level).toBe(st.level)
     expect(before.bestWeek?.xp).toBeGreaterThanOrEqual(before.weeks[11].xp)
     expect(before.daysActive).toBeGreaterThan(0)
+  })
+})
+
+describe('cards and mock tests', () => {
+  const cardCoins = () => (db.getDb().prepare("SELECT COUNT(*) n, SUM(coins) c FROM profile_events WHERE kind = 'cards'").get() as { n: number; c: number | null })
+  it('pays for every batch of cards rated today, once each, up to the daily cap', () => {
+    const d = db.getDb()
+    d.prepare("DELETE FROM profile_events WHERE kind = 'cards'").run()
+    const midnight = new Date(new Date().setHours(0, 0, 0, 0)).toISOString()
+    const already = (d.prepare('SELECT COUNT(*) n FROM review_log WHERE at >= ?').get(midnight) as { n: number }).n
+    review(CARD_BATCH * 2 - (already % CARD_BATCH))
+    const batches = Math.floor(Math.min(already + CARD_BATCH * 2 - (already % CARD_BATCH), CARD_COINS_DAILY_MAX) / CARD_BATCH)
+    expect(cardCoins().n).toBe(batches)
+    // Multiplied by the pet that's out (hatched above).
+    expect(cardCoins().c).toBe(batches * Math.round(CARD_COINS * profile.getState().multiplier))
+    review(CARD_COINS_DAILY_MAX)
+    expect(cardCoins().n).toBe(CARD_COINS_DAILY_MAX / CARD_BATCH)
+    // Recent activity shows the day as one row.
+    const rows = profile.getState().recent.filter((e) => e.kind === 'cards')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].label).toBe(`Reviewed ${CARD_COINS_DAILY_MAX} cards`)
+  })
+  it('pays for a mock test by score, once a day per test', () => {
+    addWeek('wt', ['wt1'])
+    const d = db.getDb()
+    d.prepare('UPDATE weeks SET test = ? WHERE id = ?').run(JSON.stringify({ questions: [], last: null, best: null }), 'wt')
+    course.saveWeekTestScore('wt', 8, 10)
+    const e = d.prepare("SELECT coins, label FROM profile_events WHERE id LIKE 'weektest:wt:%'").get() as { coins: number; label: string }
+    expect(e.coins).toBe(Math.round(testCoins('week', 8, 10) * profile.getState().multiplier))
+    expect(e.label).toBe('Physics · Week wt test · 80%')
+    course.saveWeekTestScore('wt', 10, 10)
+    expect((d.prepare("SELECT COUNT(*) n FROM profile_events WHERE kind = 'test'").get() as { n: number }).n).toBe(1)
+    expect(testCoins('week', 0, 10)).toBe(10)
+    expect(testCoins('week', 10, 10)).toBe(40)
+    expect(testCoins('course', 10, 10)).toBe(100)
   })
 })

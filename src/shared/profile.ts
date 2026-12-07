@@ -14,6 +14,14 @@ export const PET_ASLEEP_SETTING = 'profile.petAsleep'
 export const XP = { topic: 50, week: 150, deck: 30, share: 75 } as const
 /** share: publishing a week to the marketplace; download: each time someone adds one you shared. */
 export const COINS = { week: 50, deck: 15, login: 10, weeklyWin: 300, share: 50, download: 5 } as const
+/** Rating flashcards (in a review or in Learn): CARD_COINS for every CARD_BATCH cards, for up to CARD_COINS_DAILY_MAX cards a day. */
+export const CARD_BATCH = 10
+export const CARD_COINS = 5
+export const CARD_COINS_DAILY_MAX = 500
+/** Finishing a mock test: a base plus more for the score, once a day per test. A course's test covers more, so pays more. */
+export const TEST_COINS = { week: { base: 10, score: 30 }, course: { base: 25, score: 75 } } as const
+export const testCoins = (kind: 'week' | 'course', score: number, total: number) =>
+  TEST_COINS[kind].base + Math.round(TEST_COINS[kind].score * Math.min(1, Math.max(0, score / Math.max(1, total))))
 /** Fewer cards than this and finishing a deck review doesn't count (no farming a one-card deck). */
 export const DECK_MIN_REVIEWS = 5
 /** At most this many deck rewards a day, across every deck. */
@@ -445,7 +453,7 @@ export const DEFAULT_PREFS: ProfilePrefs = { enabled: true, avatar: 'owl', banne
 
 export interface ProfileEvent {
   id: string
-  kind: 'topic' | 'week' | 'deck' | 'login' | 'level' | 'achievement' | 'buy' | 'hatch' | 'weekly' | 'share' | 'download'
+  kind: 'topic' | 'week' | 'deck' | 'cards' | 'test' | 'login' | 'level' | 'achievement' | 'buy' | 'hatch' | 'weekly' | 'share' | 'download'
   label: string
   xp: number
   coins: number
@@ -537,7 +545,7 @@ export interface ProfileStatsView {
   /** The last 12 weeks, oldest first (ISO weeks, UTC, like the leaderboard). */
   weeks: { week: string; start: string; xp: number; reviews: number; seconds: number }[]
   xpBySource: { topic: number; week: number; deck: number; share: number }
-  coinsBySource: { week: number; deck: number; login: number; level: number; achievement: number; weekly: number; share: number; download: number }
+  coinsBySource: { week: number; deck: number; cards: number; test: number; login: number; level: number; achievement: number; weekly: number; share: number; download: number }
   coinsSpent: number
   eggsBought: number
   bestWeek: { week: string; start: string; xp: number } | null

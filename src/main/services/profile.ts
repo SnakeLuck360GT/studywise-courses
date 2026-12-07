@@ -12,6 +12,9 @@ import {
   ACHIEVEMENTS,
   AVATARS,
   BANNERS,
+  CARD_BATCH,
+  CARD_COINS,
+  CARD_COINS_DAILY_MAX,
   COINS,
   DECK_MIN_REVIEWS,
   DECK_REWARDS_PER_DAY,
@@ -31,6 +34,7 @@ import {
   levelOf,
   loginCoins,
   speciesOf,
+  testCoins,
   weekKey,
   weekStart,
   type Egg,
@@ -206,7 +210,15 @@ export function getState(): ProfileState {
       .filter((r) => r.kind === 'pet')
       .map(toPet),
     multiplier: multiplier(prefs),
-    recent: getDb().prepare('SELECT id, kind, label, xp, coins, at FROM profile_events ORDER BY at DESC LIMIT 40').all() as ProfileEvent[]
+    // A day's card coins are paid ten cards at a time; here they're one row for the day.
+    recent: getDb()
+      .prepare(
+        `SELECT id, kind, label, xp, coins, at FROM profile_events WHERE kind != 'cards'
+         UNION ALL
+         SELECT 'cards:' || substr(id, 7, 10), 'cards', 'Reviewed ' || (COUNT(*) * ${CARD_BATCH}) || ' cards', 0, SUM(coins), MAX(at) FROM profile_events WHERE kind = 'cards' GROUP BY substr(id, 7, 10)
+         ORDER BY at DESC LIMIT 40`
+      )
+      .all() as ProfileEvent[]
   }
 }
 
@@ -335,11 +347,38 @@ export function topicProgressed(topicId: string): ProfileGain[] {
   return tell(gains.length ? [...gains, ...settle()] : gains)
 }
 
-/** A card was rated: eggs warm up, and review achievements. */
+/**
+ * Coins for the cards rated today: one payment for every CARD_BATCH, up to the
+ * day's cap. Counted from the review log, so cards that came in from another
+ * device count too, and a batch is never paid twice (its id is the day and number).
+ */
+function cardCoins(at: Date): ProfileGain[] {
+  const today = localDay(at)
+  const midnight = new Date(at.getFullYear(), at.getMonth(), at.getDate()).toISOString()
+  const batches = Math.floor(Math.min(reviewsSince(midnight), CARD_COINS_DAILY_MAX) / CARD_BATCH)
+  const paid = sum("SELECT COUNT(*) n FROM profile_events WHERE kind = 'cards' AND id LIKE ?", `cards:${today}:%`)
+  const out: ProfileGain[] = []
+  for (let k = paid + 1; k <= batches; k++) {
+    const g = award(`cards:${today}:${k}`, 'cards', `${k * CARD_BATCH} cards today`, 0, CARD_COINS, true, at.toISOString())
+    if (g) out.push(g)
+  }
+  return out
+}
+
+/** A card was rated: coins for the cards, eggs warm up, and review achievements. */
 function reviewed(at: Date): void {
   if (!on()) return
   const h = at.getHours()
-  tell(settle({ nightOwl: h < 4, earlyBird: h >= 5 && h < 7 }))
+  tell([...cardCoins(at), ...settle({ nightOwl: h < 4, earlyBird: h >= 5 && h < 7 })])
+}
+
+/** Finished a mock test (a week's or a course's): coins for it, more for a better score, once a day per test. */
+export function testDone(kind: 'week' | 'course', id: string, score: number, total: number): ProfileGain[] {
+  if (!on()) return []
+  const pct = Math.round((score / Math.max(1, total)) * 100)
+  const name = kind === 'week' ? weekName(id) : ((getDb().prepare('SELECT name FROM courses WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? 'Course')
+  const g = award(`${kind}test:${id}:${localDay(new Date())}`, 'test', `${name} test · ${pct}%`, 0, testCoins(kind, score, total), true)
+  return g ? tell([g, ...settle()]) : []
 }
 onReview(reviewed)
 
@@ -598,6 +637,8 @@ export function getStats(now = new Date()): ProfileStatsView {
     coinsBySource: {
       week: bySource('week', 'coins'),
       deck: bySource('deck', 'coins'),
+      cards: bySource('cards', 'coins'),
+      test: bySource('test', 'coins'),
       login: bySource('login', 'coins'),
       level: bySource('level', 'coins'),
       achievement: bySource('achievement', 'coins'),

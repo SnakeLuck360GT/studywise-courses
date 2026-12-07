@@ -11,7 +11,11 @@ import {
   BANNERS,
   BANNER_UPLOAD,
   COINS,
+  CARD_BATCH,
+  CARD_COINS,
+  CARD_COINS_DAILY_MAX,
   DECK_MIN_REVIEWS,
+  TEST_COINS,
   EGGS,
   EGG_SPECIES,
   HATCH_REVIEWS,
@@ -181,6 +185,8 @@ const EVENT_ICON: Record<ProfileEvent['kind'], string> = {
   topic: '📖',
   week: '📅',
   deck: '🃏',
+  cards: '🗂️',
+  test: '📝',
   login: '☀️',
   level: '⬆️',
   achievement: '🏅',
@@ -274,6 +280,9 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
             <Earn what="Finish a topic" xp={XP.topic} />
             <Earn what="Complete a week (every topic)" xp={XP.week} coins={COINS.week} />
             <Earn what={`Get through a flashcard review (${DECK_MIN_REVIEWS}+ cards)`} xp={XP.deck} coins={COINS.deck} />
+            <Earn what={`Every ${CARD_BATCH} flashcards you rate (up to ${CARD_COINS_DAILY_MAX} a day)`} coins={CARD_COINS} />
+            <Earn what="Finish a week’s mock test (more for a higher score)" coins={`${TEST_COINS.week.base}–${TEST_COINS.week.base + TEST_COINS.week.score}`} />
+            <Earn what="Finish a course’s mock test (more for a higher score)" coins={`${TEST_COINS.course.base}–${TEST_COINS.course.base + TEST_COINS.course.score}`} />
             <Earn what="Share a week on the marketplace" xp={XP.share} coins={COINS.share} />
             <Earn what="Someone adds a week you shared (each time)" coins={COINS.download} />
             <Earn what="Open Studywise each day (more for a streak)" coins={COINS.login} />

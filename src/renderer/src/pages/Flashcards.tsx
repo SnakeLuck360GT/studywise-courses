@@ -102,6 +102,13 @@ interface Snapshot {
  * A deck's "all" review goes through every card in order (or shuffled) and keeps its place (see reviewAll).
  * "wrong" reviews the cards you got wrong, in a deck or (with courseId) a whole course (see wrongCards).
  */
+/** A short name for a set of decks, the same whatever order they were picked in. */
+const setKey = (ids: string[]) => {
+  let h = 5381
+  for (const c of [...ids].sort().join(',')) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0
+  return `${ids.length}-${h.toString(36)}`
+}
+
 export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId: string; mode: 'due' | 'all' | 'wrong'; courseId?: string; deckIds?: string[]; order?: ReviewAllOrder }) {
   const go = useStore((s) => s.go)
   const openExplain = useStore((s) => s.openExplain)
@@ -165,7 +172,8 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
   useEffect(() => {
     if (!allDone || !all?.length || rewarded.current) return
     rewarded.current = true
-    const key = deckIds ? 'picked' : courseId ? `course:${courseId}` : `deck:${deckId}`
+    // Weeks picked on Home: each different set of weeks has its own daily reward.
+    const key = deckIds ? `picked:${setKey(deckIds)}` : courseId ? `course:${courseId}` : `deck:${deckId}`
     void api.profile.deckDone({ key, name: deckName || 'Flashcards', reviewed: reviewedRef.current }).catch(() => {})
   }, [allDone])
   // A finished review-all run is forgotten, so the next one starts from the top.

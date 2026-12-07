@@ -9,7 +9,7 @@ import { getDb, uid, now, json } from '../db'
 import { withPointCount } from '@shared/ssText'
 import * as repo from '../db/repo'
 import { placeNote } from './noteOrder'
-import { topicProgressed } from './profile'
+import { testDone, topicProgressed } from './profile'
 import { runAI } from '../ai'
 import { paths } from '../paths'
 import { extractText, pdfPageCount, IMAGE_EXT, isImageFile } from '../files'
@@ -1723,6 +1723,7 @@ export function saveWeekTestScore(weekId: string, score: number, total: number):
   const ratio = (x: { score: number; total: number } | null) => (x && x.total ? x.score / x.total : -1)
   const test: WeekTest = { ...week.test, last: s, best: ratio(s) >= ratio(week.test.best) ? s : week.test.best }
   setWeek(weekId, { test: JSON.stringify(test) })
+  testDone('week', weekId, score, total)
   return toWeek(weekRow(weekId))
 }
 
@@ -1953,6 +1954,7 @@ export function saveCourseTestScore(courseId: string, score: number, total: numb
   const s = { score, total, at: now() }
   const ratio = (x: { score: number; total: number } | null) => (x && x.total ? x.score / x.total : -1)
   setCourseTest(courseId, { test: { ...c.test, last: s, best: ratio(s) >= ratio(c.test.best) ? s : c.test.best } })
+  testDone('course', courseId, score, total)
   return courseRow(courseId)
 }
 

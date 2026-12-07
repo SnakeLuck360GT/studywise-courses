@@ -105,7 +105,8 @@ export function onProfileGains(gains: ProfileGain[]): void {
   if (celebrate.some((g) => g.kind === 'hatch') && studyingNow(useStore.getState().route, useProfile.getState().studyPause))
     toast('🥚 Your egg is ready to hatch! It’ll hatch when you finish this set.', 'good')
   // Everything else in one toast: what it was for, and what it came to.
-  const rest = gains.filter((g) => g.kind !== 'achievement' && g.kind !== 'level' && g.kind !== 'hatch' && g.kind !== 'buy' && !(g.kind === 'login' && g.streak))
+  // Card coins (every ten cards) just tick up in the top bar: a toast each time would get in the way of studying.
+  const rest = gains.filter((g) => g.kind !== 'achievement' && g.kind !== 'level' && g.kind !== 'hatch' && g.kind !== 'buy' && g.kind !== 'cards' && !(g.kind === 'login' && g.streak))
   if (!rest.length) return
   const xp = rest.reduce((n, g) => n + g.xp, 0)
   const coins = rest.reduce((n, g) => n + g.coins, 0)

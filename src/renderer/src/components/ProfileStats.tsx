@@ -101,6 +101,8 @@ export function ProfileStatsTab({ st }: { st: ProfileState }) {
             rows={[
               { label: 'Weeks completed', value: stats.coinsBySource.week },
               { label: 'Flashcard reviews', value: stats.coinsBySource.deck },
+              { label: 'Cards rated', value: stats.coinsBySource.cards },
+              { label: 'Mock tests', value: stats.coinsBySource.test },
               { label: 'Daily logins', value: stats.coinsBySource.login },
               { label: 'Levelling up', value: stats.coinsBySource.level },
               { label: 'Achievements', value: stats.coinsBySource.achievement },
