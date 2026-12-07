@@ -10,7 +10,7 @@ import { Logo } from './GooNav'
 import { OfflineButton } from './Offline'
 import { ProfileButton, PetLane } from './ProfileBits'
 import { usePhoneSync, MobileSyncTab, SiteSignIn } from './PhoneSync'
-import { InstallCard } from './InstallApp'
+import { InstallButton } from './InstallApp'
 import { api } from '../lib/api'
 
 const TABS: { label: string; route: Route; match: Route['name'][]; icon: typeof House }[] = [
@@ -174,19 +174,17 @@ export function MobileOnboarding({ onDone }: { onDone: () => void }) {
 function SiteOnboarding({ onDone }: { onDone: () => void }) {
   return (
     <div className="fade-in fixed inset-0 z-[90] overflow-y-auto bg-bg px-6 py-[max(40px,env(safe-area-inset-top))]">
-      <div className="pop-in mx-auto flex min-h-full max-w-[460px] flex-col justify-center gap-6">
+      <div className="pop-in mx-auto flex min-h-full max-w-[380px] flex-col justify-center gap-8">
         <div>
-          <Logo size={56} />
-          <h1 className="mt-6 text-[2rem] leading-[1.1] font-semibold tracking-[-0.03em]">Studywise, on any device.</h1>
-          <p className="mt-3 text-[1.02rem] leading-relaxed text-muted">
-            Your courses, flashcards and notes from the app, in your browser. Review cards and work through your courses here; your progress syncs back to the app. Making courses and cards, and anything with AI, is in the app.
-          </p>
+          <Logo size={48} />
+          <h1 className="mt-6 text-[1.9rem] leading-[1.1] font-semibold tracking-[-0.03em]">Sign in to Studywise</h1>
+          <p className="mt-2 text-muted">Your courses and decks, in the browser.</p>
         </div>
-        <SiteSignIn onDone={onDone} />
-        <InstallCard />
-        <Button variant="ghost" onClick={onDone}>
-          Look around first
-        </Button>
+        <SiteSignIn onDone={onDone} bare />
+        <button className="-mt-4 self-center text-[0.9rem] text-muted underline-offset-4 hover:text-ink hover:underline" onClick={onDone}>
+          Continue without signing in
+        </button>
+        <InstallButton variant="outline" className="border-t border-line pt-6" />
       </div>
     </div>
   )

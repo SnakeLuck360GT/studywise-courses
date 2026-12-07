@@ -619,7 +619,7 @@ function PhoneCloudCard({ s }: { s: PhoneSyncStatus }) {
 }
 
 /** The website: sign in with your Studywise account (the marketplace one), and it syncs through it. */
-export function SiteSignIn({ onDone }: { onDone?: () => void }) {
+export function SiteSignIn({ onDone, bare }: { onDone?: () => void; bare?: boolean }) {
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -640,14 +640,8 @@ export function SiteSignIn({ onDone }: { onDone?: () => void }) {
       setBusy(false)
     }
   }
-  return (
-    <Card className="flex flex-col gap-4">
-      <h3 className="flex items-center gap-2 text-lg font-semibold">
-        <Cloud className="size-5" /> Sign in
-      </h3>
-      <p className="text-[0.9rem] text-muted">
-        With your Studywise account, the one you use for the marketplace and cloud sync. In the app, turn on cloud sync (Settings → Devices) so your courses and decks are there to come down.
-      </p>
+  const form = (
+    <>
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -670,13 +664,22 @@ export function SiteSignIn({ onDone }: { onDone?: () => void }) {
           Sign in
         </Button>
       </form>
-      <p className="text-[0.85rem] text-muted">
-        No account? Make one at{' '}
-        <a className="underline" href="https://courses.davidxie.dev/signup" target="_blank" rel="noreferrer">
-          courses.davidxie.dev
+      <p className="text-center text-[0.88rem] text-muted">
+        No account?{' '}
+        <a className="font-medium text-ink underline-offset-4 hover:underline" href="https://courses.davidxie.dev/signup" target="_blank" rel="noreferrer">
+          Create one
         </a>
-        .
       </p>
+    </>
+  )
+  if (bare) return <div className="flex flex-col gap-4">{form}</div>
+  return (
+    <Card className="flex flex-col gap-4">
+      <h3 className="flex items-center gap-2 text-lg font-semibold">
+        <Cloud className="size-5" /> Sign in
+      </h3>
+      <p className="text-[0.9rem] text-muted">Use your Studywise account. Your decks come from the app once cloud sync is on there.</p>
+      {form}
     </Card>
   )
 }

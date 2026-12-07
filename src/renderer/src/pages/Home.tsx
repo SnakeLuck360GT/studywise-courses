@@ -94,6 +94,7 @@ export function Home() {
           {decks.length === 0 ? (
             <>
               <h1 className="mt-2 text-[2.6rem] leading-[1.05] font-semibold tracking-[-0.035em]">No decks yet.</h1>
+              {IS_SITE && <p className="mt-3 text-muted">Turn on cloud sync in the app (Settings → Devices) and your decks will appear here.</p>}
             </>
           ) : (
             <>
