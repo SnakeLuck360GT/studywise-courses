@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Studywise Courses
+Comment=Bite-sized courses from your lecture slides and transcripts
+Exec=studywise-courses %F
+Icon=studywise-courses
+Terminal=false
+Categories=Education;
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.presentationml.presentation;
+StartupWMClass=Studywise Courses
