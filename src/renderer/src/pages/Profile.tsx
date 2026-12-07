@@ -14,6 +14,7 @@ import {
   CARD_BATCH,
   CARD_COINS,
   CARD_COINS_DAILY_MAX,
+  CARD_XP,
   DECK_MIN_REVIEWS,
   TEST_COINS,
   EGGS,
@@ -186,6 +187,7 @@ const EVENT_ICON: Record<ProfileEvent['kind'], string> = {
   week: '📅',
   deck: '🃏',
   cards: '🗂️',
+  learnt: '✅',
   test: '📝',
   login: '☀️',
   level: '⬆️',
@@ -280,6 +282,7 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
             <Earn what="Finish a topic" xp={XP.topic} />
             <Earn what="Complete a week (every topic)" xp={XP.week} coins={COINS.week} />
             <Earn what={`Get through a flashcard review (${DECK_MIN_REVIEWS}+ cards)`} xp={XP.deck} coins={COINS.deck} />
+            <Earn what="A card going dark green: learnt (green twice), or green when you review it" xp={CARD_XP} />
             <Earn what={`Every ${CARD_BATCH} flashcards you rate (up to ${CARD_COINS_DAILY_MAX} a day)`} coins={CARD_COINS} />
             <Earn what="Finish a week’s mock test (more for a higher score)" coins={`${TEST_COINS.week.base}–${TEST_COINS.week.base + TEST_COINS.week.score}`} />
             <Earn what="Finish a course’s mock test (more for a higher score)" coins={`${TEST_COINS.course.base}–${TEST_COINS.course.base + TEST_COINS.course.score}`} />

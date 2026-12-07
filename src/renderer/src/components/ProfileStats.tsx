@@ -87,6 +87,7 @@ export function ProfileStatsTab({ st }: { st: ProfileState }) {
               { label: 'Topics finished', value: stats.xpBySource.topic },
               { label: 'Weeks completed', value: stats.xpBySource.week },
               { label: 'Flashcard reviews', value: stats.xpBySource.deck },
+              { label: 'Cards learnt or reviewed', value: stats.xpBySource.cards },
               { label: 'Weeks shared', value: stats.xpBySource.share }
             ]}
             format={(v) => `${n(v)} XP`}

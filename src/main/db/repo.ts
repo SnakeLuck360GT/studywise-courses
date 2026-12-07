@@ -4,7 +4,7 @@ import { CardInput as CardInputSchema } from '@shared/types'
 import { parseRequiredPoints, countBlanks } from '@shared/ssText'
 import { isDue, masteryOf } from '@shared/sm2'
 import { courseFocusInstructions, examPhase, effectiveDue, examAdjustedDue } from '@shared/course'
-import { schedule, newState, withDefaults, DEFAULT_SCHEDULER, type SchedulerKind } from '@shared/scheduler'
+import { schedule, newState, withDefaults, isLearnt, DEFAULT_SCHEDULER, type SchedulerKind } from '@shared/scheduler'
 import { DEFAULT_RETENTION, type PastReview } from '@shared/fsrs'
 import { SYNCED_SETTINGS } from '@shared/syncTables'
 import { wrongCardIds, WRONG_CLEARED_SETTING, type LoggedRating } from '@shared/wrongCards'
@@ -409,9 +409,16 @@ export function writeReviewState(r: Omit<ReviewState, 'stability'> & { stability
 export function getReviewState(cardId: string): ReviewState | null {
   return (getDb().prepare('SELECT * FROM review_state WHERE card_id = ?').get(cardId) as ReviewState | undefined) ?? null
 }
-const reviewHooks = new Set<(at: Date) => void>()
-/** Runs after every card rating (the profile's eggs and achievements listen). */
-export function onReview(fn: (at: Date) => void): () => void {
+/** A rating that's just been saved: which card, how it went, and whether the card is learnt now (dark green). */
+export interface Rated {
+  cardId: string
+  rating: 1 | 2 | 3 | 4
+  learnt: boolean
+}
+type ReviewHook = (at: Date, rated: Rated) => void
+const reviewHooks = new Set<ReviewHook>()
+/** Runs after every card rating (the profile's coins, experience, eggs and achievements listen). */
+export function onReview(fn: ReviewHook): () => void {
   reviewHooks.add(fn)
   return () => reviewHooks.delete(fn)
 }
@@ -451,7 +458,7 @@ export function applyReview(cardId: string, rating: 1 | 2 | 3 | 4, source: 'flas
   })()
   for (const fn of reviewHooks) {
     try {
-      fn(at)
+      fn(at, { cardId, rating, learnt: isLearnt(next) })
     } catch (e) {
       console.error('[review hook]', e)
     }

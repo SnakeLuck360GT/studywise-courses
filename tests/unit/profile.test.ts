@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CARD_BATCH, CARD_COINS, CARD_COINS_DAILY_MAX, testCoins, ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
+import { CARD_XP, CARD_BATCH, CARD_COINS, CARD_COINS_DAILY_MAX, testCoins, ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
 
 let dir: string
 let profile: typeof import('../../src/main/services/profile')
@@ -175,11 +175,11 @@ describe('earning', () => {
   })
 
   it('pays for a deck review of enough cards, once a day per deck', () => {
-    expect(profile.deckDone('deck:a', 'A', 2).gains).toEqual([])
-    const g = profile.deckDone('deck:a', 'A', 10).gains
+    expect(profile.deckDone('deck:a', 'A', 14).gains).toEqual([])
+    const g = profile.deckDone('deck:a', 'A', 20).gains
     expect(g[0]).toMatchObject({ kind: 'deck', xp: XP.deck, coins: COINS.deck })
-    expect(profile.deckDone('deck:a', 'A', 10).gains).toEqual([])
-    expect(profile.deckDone('deck:b', 'B', 10).gains.length).toBeGreaterThan(0)
+    expect(profile.deckDone('deck:a', 'A', 20).gains).toEqual([])
+    expect(profile.deckDone('deck:b', 'B', 20).gains.length).toBeGreaterThan(0)
   })
 })
 
@@ -206,7 +206,7 @@ describe('eggs and pets', () => {
     expect(s.prefs.activePet).toBe(s.pets[0].id)
     const mult = RARITY_INFO[s.pets[0].rarity].multiplier
     expect(s.multiplier).toBe(mult)
-    const g = profile.deckDone('deck:c', 'C', 10).gains
+    const g = profile.deckDone('deck:c', 'C', 20).gains
     expect(g[0].coins).toBe(Math.round(COINS.deck * mult))
   })
 })
@@ -243,7 +243,7 @@ describe('prefs', () => {
     profile.setPrefs({ enabled: false })
     const xp = profile.getState().xp
     finish('t3')
-    expect(profile.deckDone('deck:z', 'Z', 10).gains).toEqual([])
+    expect(profile.deckDone('deck:z', 'Z', 20).gains).toEqual([])
     expect(profile.getState().xp).toBe(xp)
     // Turning them back on catches up on topics finished meanwhile.
     profile.setPrefs({ enabled: true })
@@ -261,7 +261,9 @@ describe('sharing', () => {
     // Updating the same week doesn't pay again.
     expect(profile.weekShared('ws1')).toEqual([])
     const mult = profile.getState().multiplier
-    expect(profile.getState().coins).toBe(coins + Math.round(COINS.share * mult) + 30)
+    // (Plus a level's coins, if the share's experience reached one.)
+    const levels = g.filter((x) => x.kind === 'level').reduce((n, x) => n + x.coins, 0)
+    expect(profile.getState().coins).toBe(coins + Math.round(COINS.share * mult) + 30 + levels)
     // Downloads: only the new ones are paid, each time.
     const before = profile.getState().coins
     const d1 = profile.payDownloads([{ id: 'r1', label: 'Week 1', course: 'Physics', downloads: 3 }])
@@ -327,7 +329,23 @@ describe('cards and mock tests', () => {
     // Recent activity shows the day as one row.
     const rows = profile.getState().recent.filter((e) => e.kind === 'cards')
     expect(rows).toHaveLength(1)
-    expect(rows[0].label).toBe(`Reviewed ${CARD_COINS_DAILY_MAX} cards`)
+    expect(rows[0].label).toBe('Flashcards')
+  })
+  it('gives experience when a card goes dark green, once a card a day', () => {
+    const xp = () => (db.getDb().prepare("SELECT COALESCE(SUM(xp), 0) n FROM profile_events WHERE kind = 'learnt'").get() as { n: number }).n
+    const before = xp()
+    const deck = repo.createDeck({ name: 'learnt' })
+    const [c] = repo.createCards([{ deck_id: deck.id, front: 'q', back: 'a' }] as never)
+    repo.applyReview(c.id, 3, 'flashcard') // light green: nothing yet
+    expect(xp()).toBe(before)
+    repo.applyReview(c.id, 3, 'flashcard') // dark green
+    expect(xp()).toBe(before + CARD_XP)
+    repo.applyReview(c.id, 1, 'flashcard')
+    repo.applyReview(c.id, 3, 'flashcard')
+    repo.applyReview(c.id, 3, 'flashcard')
+    repo.applyReview(c.id, 3, 'flashcard') // learnt again, same day: no more
+    expect(xp()).toBe(before + CARD_XP)
+    expect(profile.getStats().xpBySource.cards).toBe(before + CARD_XP)
   })
   it('pays for a mock test by score, once a day per test', () => {
     addWeek('wt', ['wt1'])

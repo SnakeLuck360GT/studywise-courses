@@ -7,7 +7,7 @@
 // it. Totals are sums over those rows. Eggs and pets are rows in profile_items.
 
 import { getDb, uid, now } from '../db'
-import { getSetting, setSetting, onReview } from '../db/repo'
+import { getSetting, setSetting, onReview, type Rated } from '../db/repo'
 import {
   ACHIEVEMENTS,
   AVATARS,
@@ -15,6 +15,8 @@ import {
   CARD_BATCH,
   CARD_COINS,
   CARD_COINS_DAILY_MAX,
+  CARD_XP,
+  CARD_XP_DAILY_MAX,
   COINS,
   DECK_MIN_REVIEWS,
   DECK_REWARDS_PER_DAY,
@@ -183,8 +185,10 @@ function multiplier(p = getPrefs()): number {
 
 /** Eggs in the order they'll hatch, with how far along the warming one is. */
 function eggs(): Egg[] {
+  // The warming one first: it hatches next even if another was bought in the same instant.
   return items()
     .filter((r) => r.kind === 'egg')
+    .sort((a, b) => Number(!a.started_at) - Number(!b.started_at))
     .map((r) => ({ id: r.id, kind: r.egg, created_at: r.created_at, started_at: r.started_at, progress: r.started_at ? Math.min(HATCH_REVIEWS, reviewsSince(r.started_at)) : 0 }))
 }
 
@@ -210,12 +214,13 @@ export function getState(): ProfileState {
       .filter((r) => r.kind === 'pet')
       .map(toPet),
     multiplier: multiplier(prefs),
-    // A day's card coins are paid ten cards at a time; here they're one row for the day.
+    // A day's card coins (ten cards at a time) and experience (a card at a time) are one row for the day here.
     recent: getDb()
       .prepare(
-        `SELECT id, kind, label, xp, coins, at FROM profile_events WHERE kind != 'cards'
+        `SELECT id, kind, label, xp, coins, at FROM profile_events WHERE kind NOT IN ('cards', 'learnt')
          UNION ALL
-         SELECT 'cards:' || substr(id, 7, 10), 'cards', 'Reviewed ' || (COUNT(*) * ${CARD_BATCH}) || ' cards', 0, SUM(coins), MAX(at) FROM profile_events WHERE kind = 'cards' GROUP BY substr(id, 7, 10)
+         SELECT 'cards:' || day, 'cards', 'Flashcards', SUM(xp), SUM(coins), MAX(at)
+           FROM (SELECT substr(id, instr(id, ':') + 1, 10) day, xp, coins, at FROM profile_events WHERE kind IN ('cards', 'learnt')) GROUP BY day
          ORDER BY at DESC LIMIT 40`
       )
       .all() as ProfileEvent[]
@@ -365,11 +370,20 @@ function cardCoins(at: Date): ProfileGain[] {
   return out
 }
 
-/** A card was rated: coins for the cards, eggs warm up, and review achievements. */
-function reviewed(at: Date): void {
+/** Experience for a card going dark green (learnt, or green on review): once a card a day, up to the day's cap. */
+function cardXp(at: Date, rated: Rated): ProfileGain[] {
+  if (rated.rating < 3 || !rated.learnt) return []
+  const today = localDay(at)
+  if (sum("SELECT COUNT(*) n FROM profile_events WHERE kind = 'learnt' AND id LIKE ?", `learnt:${today}:%`) >= CARD_XP_DAILY_MAX) return []
+  const g = award(`learnt:${today}:${rated.cardId}`, 'learnt', 'Card learnt', CARD_XP, 0, false, at.toISOString())
+  return g ? [g] : []
+}
+
+/** A card was rated: coins and experience for the cards, eggs warm up, and review achievements. */
+function reviewed(at: Date, rated: Rated): void {
   if (!on()) return
   const h = at.getHours()
-  tell([...cardCoins(at), ...settle({ nightOwl: h < 4, earlyBird: h >= 5 && h < 7 })])
+  tell([...cardCoins(at), ...cardXp(at, rated), ...settle({ nightOwl: h < 4, earlyBird: h >= 5 && h < 7 })])
 }
 
 /** Finished a mock test (a week's or a course's): coins for it, more for a better score, once a day per test. */
@@ -633,7 +647,7 @@ export function getStats(now = new Date()): ProfileStatsView {
 
   return {
     weeks,
-    xpBySource: { topic: bySource('topic', 'xp'), week: bySource('week', 'xp'), deck: bySource('deck', 'xp'), share: bySource('share', 'xp') },
+    xpBySource: { topic: bySource('topic', 'xp'), week: bySource('week', 'xp'), deck: bySource('deck', 'xp'), cards: bySource('learnt', 'xp'), share: bySource('share', 'xp') },
     coinsBySource: {
       week: bySource('week', 'coins'),
       deck: bySource('deck', 'coins'),
