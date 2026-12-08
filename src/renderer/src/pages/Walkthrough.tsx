@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, CheckCircle2, CodeXml, Database, Download, Eye, Lightbulb, Loader2, Play, RotateCcw, Shuffle, Sparkles, Trophy, X, XCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Bug, CheckCircle2, CodeXml, Database, Download, Eye, Lightbulb, Loader2, MessageCircleQuestion, Play, RotateCcw, Send, Shuffle, Sparkles, Trophy, X, XCircle } from 'lucide-react'
 import type { WeekFull } from '@shared/course'
 import {
   BLANK_RE,
@@ -22,12 +22,12 @@ import { databaseFor, databaseSetup, expectedRuns, lacksData, markBlanks, markCo
 import { loadCodeAddons, offerAddons, useAddonInstalled } from '../components/CodeAddons'
 import { useStore, toast } from '../lib/store'
 import { useCommands } from '../lib/commands'
-import { api, errorText } from '../lib/api'
-import { IS_MOBILE } from '../lib/platform'
+import { api, errorText, streamCall } from '../lib/api'
+import { IS_MOBILE, IS_SITE } from '../lib/platform'
 import { keyLabel } from '@shared/keymap'
 import { Markdown } from '../components/Markdown'
 import { CodeEditor } from '../components/CodeEditor'
-import { Button, Kbd, Pill, Textarea, cx } from '../components/ui'
+import { Button, Dots, Kbd, Pill, Textarea, cx } from '../components/ui'
 
 /** Your go at one exercise: what you've typed, and how it was marked. */
 interface Attempt {
@@ -43,6 +43,17 @@ interface Attempt {
   running: boolean
   ran: RunResult | null
   want: RunResult | null
+  /** Asking Claude for help: open, and what's been said. */
+  helping: boolean
+  help: HelpMsg[]
+}
+
+/** A turn in the help conversation (kept while you're on the walkthrough, not saved). */
+interface HelpMsg {
+  role: 'me' | 'tutor'
+  content: string
+  streaming?: boolean
+  error?: boolean
 }
 
 const fresh = (e: Exercise): Attempt => ({
@@ -56,7 +67,9 @@ const fresh = (e: Exercise): Attempt => ({
   answer: false,
   running: false,
   ran: null,
-  want: null
+  want: null,
+  helping: false,
+  help: []
 })
 
 /**
@@ -771,10 +784,17 @@ function ExerciseView({
             <RotateCcw className="size-4" /> Start again
           </Button>
         )}
+        {/* The website has no AI. */}
+        {!IS_SITE && (
+          <Button size="sm" variant={a.helping ? 'soft' : 'ghost'} onClick={() => setAttempt({ helping: !a.helping })} title="Ask Claude: a hint, the idea explained another way, what’s wrong with yours, or anything else">
+            <MessageCircleQuestion className="size-4" /> Ask for help
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={() => setAttempt({ answer: !a.answer })}>
           <Eye className="size-4" /> {a.answer ? 'Hide the answer' : 'Show the answer'}
         </Button>
       </div>
+
 
       {c && (
         <div className={cx('pop-in rounded-xl px-5 py-4', c.ok ? 'bg-good-soft' : c.close ? 'bg-warn-soft' : 'bg-bad-soft')} data-quick-check={c.ok ? 'ok' : 'wrong'}>
@@ -817,6 +837,131 @@ function ExerciseView({
           {e.kind === 'fill' && <p className="text-[0.92rem] text-muted">The answers are filled in above.</p>}
         </div>
       )}
+
+      {a.helping && <WalkHelp weekId={weekId} topicId={topicId} step={step} index={index} exercise={e} attempt={a} setAttempt={setAttempt} />}
+    </div>
+  )
+}
+
+/** What you've got so far, for Claude to read (code with its lines numbered). */
+function attemptText(e: Exercise, a: Attempt): string {
+  if (isCodeExercise(e)) {
+    if (!a.code.trim() || a.code === starterOf(e)) return ''
+    return '```\n' + a.code.replace(/\r\n?/g, '\n').split('\n').map((l, i) => `${String(i + 1).padStart(3)}| ${l}`).join('\n') + '\n```'
+  }
+  if (e.kind === 'fill') return a.blanks.some((b) => b.trim()) ? a.blanks.map((b, i) => `Blank ${i + 1}: ${b.trim() || '(empty)'}`).join('\n') : ''
+  if (e.kind === 'predict') return a.output.trim() ? `I think it prints:\n${a.output}` : ''
+  return ''
+}
+
+/** How it went when you checked or ran it, for Claude to read. */
+function resultText(a: Attempt): string {
+  const out: string[] = []
+  if (a.check) out.push([a.check.message, ...(a.check.missing ?? []).map((m) => `Missing: ${m}`)].join('\n'))
+  if (a.ran) out.push(a.ran.ok ? `Running it printed:\n${a.ran.output || '(nothing)'}` : `Running it failed:\n${a.ran.error ?? ''}`)
+  if (a.want && a.ran?.ok) out.push(`It should print:\n${a.want.output}`)
+  if (a.review) out.push(`Your review said: ${a.review.feedback}`)
+  return out.join('\n\n')
+}
+
+/**
+ * Asking Claude for help with an exercise: quick asks (a hint, the idea
+ * explained another way, what's wrong with yours, the answer explained) or
+ * your own question, as a conversation that knows the step, the exercise and
+ * what you've written.
+ */
+function WalkHelp({ weekId, topicId, step, index, exercise: e, attempt: a, setAttempt }: { weekId: string; topicId?: string; step: number; index: number; exercise: Exercise; attempt: Attempt; setAttempt: (p: Partial<Attempt>) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [input, setInput] = useState('')
+  // The latest turns, read when each reply streams in (setAttempt merges into the attempt as it is then).
+  const msgs = useRef(a.help)
+  msgs.current = a.help
+  const set = (help: HelpMsg[]) => {
+    msgs.current = help
+    setAttempt({ help })
+  }
+  const attempt = attemptText(e, a)
+  const ask = async (what: string, label: string) => {
+    if (busy) return
+    const history = msgs.current.filter((m) => !m.error && !m.streaming).map(({ role, content }) => ({ role, content }))
+    const before = [...msgs.current, { role: 'me' as const, content: label }]
+    set([...before, { role: 'tutor', content: '', streaming: true }])
+    setBusy(true)
+    try {
+      const r = await streamCall(
+        (streamId) => api.courses.walkHelp({ weekId, ...(topicId ? { topicId } : {}), step, exercise: index, ask: what, attempt, result: resultText(a), history, streamId }),
+        (full) => set([...before, { role: 'tutor', content: full, streaming: true }])
+      )
+      set([...before, { role: 'tutor', content: r.text }])
+    } catch (err) {
+      set([...before, { role: 'tutor', content: errorText(err), error: true }])
+    } finally {
+      setBusy(false)
+    }
+  }
+  const send = () => {
+    const q = input.trim()
+    if (!q || busy) return
+    setInput('')
+    void ask(q, q)
+  }
+  const quick: { id: string; label: string; icon: React.ReactNode; show: boolean }[] = [
+    { id: 'hint', label: 'Give me a hint', icon: <Lightbulb className="size-4" />, show: true },
+    { id: 'explain', label: 'Explain it another way', icon: <BookOpen className="size-4" />, show: true },
+    { id: 'wrong', label: 'What’s wrong with mine?', icon: <Bug className="size-4" />, show: !!attempt },
+    { id: 'answer', label: 'Walk me through the answer', icon: <Eye className="size-4" />, show: true }
+  ]
+  return (
+    <div className="pop-in flex flex-col gap-3 rounded-xl border border-accent/30 bg-accent-soft/40 p-4" data-walk-help>
+      <div className="flex items-center gap-2 text-[0.9rem] font-semibold">
+        <Sparkles className="size-4 text-accent" /> Ask Claude
+        <span className="flex-1" />
+        <button className="text-muted hover:text-ink" onClick={() => setAttempt({ helping: false })} aria-label="Close help">
+          <X className="size-4" />
+        </button>
+      </div>
+      {a.help.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          {a.help.map((m, i) =>
+            m.role === 'me' ? (
+              <div key={i} className="max-w-[85%] self-end rounded-xl bg-accent px-3 py-2 text-[0.92rem] text-accent-ink">
+                {m.content}
+              </div>
+            ) : (
+              <div key={i} className={cx('rounded-xl bg-surface px-4 py-3', m.error && 'text-bad')}>
+                {m.content ? <Markdown>{m.content}</Markdown> : <Dots />}
+              </div>
+            )
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {quick
+          .filter((q) => q.show)
+          .map((q) => (
+            <Button key={q.id} size="sm" variant="outline" disabled={busy} onClick={() => void ask(q.id, q.label)}>
+              {q.icon} {q.label}
+            </Button>
+          ))}
+      </div>
+      <div className="flex items-end gap-2">
+        <Textarea
+          rows={1}
+          value={input}
+          onChange={(ev) => setInput(ev.target.value)}
+          onKeyDown={(ev) => {
+            if (ev.key === 'Enter' && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey) {
+              ev.preventDefault()
+              send()
+            }
+          }}
+          placeholder="Or ask anything about this step…"
+          className="min-h-0 flex-1 resize-none"
+        />
+        <Button variant="primary" onClick={send} disabled={busy || !input.trim()} aria-label="Send">
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+        </Button>
+      </div>
     </div>
   )
 }

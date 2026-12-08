@@ -571,6 +571,8 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       }
       return { text: JSON.stringify(out), structured: out }
     }
+    case 'course_walk_help':
+      return { text: `Have a look at your loop: does it ever reach the last number?\n\n(${firstLine(v('request')).slice(0, 80)})`, structured: null }
     case 'course_code_review': {
       // Passes when the code has a loop and a return (enough for the mock walkthrough's exercises).
       const code = v('answer')

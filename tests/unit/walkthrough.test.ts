@@ -242,3 +242,70 @@ describe('coding walkthroughs (mock AI)', () => {
     expect(p.system).toMatch(/"scratch": write a small piece of code from memory/)
   })
 })
+
+describe('walkthroughs count', () => {
+  it('pays experience once a step and for finishing, counts coding topics as done, and catches up on earlier ones', { timeout: 20_000 }, async () => {
+    const { getDb } = await import('../../src/main/db')
+    const profile = await import('../../src/main/services/profile')
+    const course = svc.createCourse({ name: 'Coding XP', level: 'first-year' })
+    const w = svc.addWeek(course.id)
+    await svc.addFiles(w.id, [resolve('tests/fixtures/photoelectric-lecture.pdf')])
+    await svc.planWeek(w.id, ctx())
+    const topics = svc.listTopics(course.id)
+    const [code, theory, ...rest] = topics
+    const setNotes = (id: string, title: string, notes: string) =>
+      getDb()
+        .prepare("UPDATE topics SET content = ?, status = 'ready' WHERE id = ?")
+        .run(JSON.stringify({ title, goal: '', sections: [{ heading: 'A', notes, figure: null, questions: [] }], check: [] }), id)
+    setNotes(code.id, code.plan.title, 'Like this:\n```cpp\nint x = 1;\n```')
+    setNotes(theory.id, theory.plan.title, 'Light comes in packets called photons.')
+    await walk.writeWalkthrough(w.id, ctx())
+    const wt = svc.getCourse(course.id).weeks.find((x) => x.id === w.id)!.walkthrough!
+    wt.steps[0].topic = code.plan.title
+    wt.steps[1].topic = theory.plan.title
+    getDb().prepare('UPDATE weeks SET walkthrough = ? WHERE id = ?').run(JSON.stringify(wt), w.id)
+    const xp = (like: string) => (getDb().prepare('SELECT COALESCE(SUM(xp), 0) n FROM profile_events WHERE id LIKE ?').get(like) as { n: number }).n
+    const topic = (id: string) => svc.listTopics(course.id).find((t) => t.id === id)!
+    const key = `${w.id}:${wt.written_at}`
+
+    // A step done: 5 XP, and the coding topic it's on counts as done (with its own topic XP); the theory one doesn't.
+    walk.saveWalkProgress(w.id, { step: 1, done: [0] })
+    expect(xp(`walkstep:${key}:%`)).toBe(5)
+    expect(topic(code.id).progress.done).toBe(true)
+    expect(xp(`topic:${code.id}`)).toBe(50)
+    // Every step: the finishing bonus. A topic with no code in it still needs going through.
+    walk.saveWalkProgress(w.id, { step: 2, done: [0, 1] })
+    expect(xp(`walkstep:${key}:%`)).toBe(10)
+    expect(xp(`walk:${key}`)).toBe(40)
+    expect(topic(theory.id).progress.done).toBe(false)
+    // Going through again pays nothing more.
+    walk.saveWalkProgress(w.id, { step: 0, done: [] })
+    walk.saveWalkProgress(w.id, { step: 2, done: [0, 1] })
+    expect(xp(`walk%${key}%`)).toBe(50)
+
+    // Catching up (walkthroughs done before this counted): the experience, undated, and coding topics done; the week is learnt once every topic is.
+    getDb().prepare("DELETE FROM profile_events WHERE kind = 'walk'").run()
+    for (const t of rest) svc.saveProgress(t.id, { ...t.progress, done: true })
+    setNotes(theory.id, theory.plan.title, '```cpp\ncout << "photon";\n```')
+    expect(svc.getCourse(course.id).weeks.find((x) => x.id === w.id)!.learnt).toBe(false)
+    walk.catchUpWalkthroughs()
+    expect(topic(theory.id).progress.done).toBe(true)
+    expect(svc.getCourse(course.id).weeks.find((x) => x.id === w.id)!.learnt).toBe(true)
+    profile.checkIn()
+    expect(xp(`walk%${key}%`)).toBe(50)
+    expect((getDb().prepare("SELECT DISTINCT at FROM profile_events WHERE kind = 'walk'").all() as { at: string }[]).map((r) => r.at)).toEqual(['2000-01-01T00:00:00.000Z'])
+  })
+
+  it('answers a request for help with a step', async () => {
+    const course = svc.createCourse({ name: 'Coding help', level: 'first-year' })
+    const w = svc.addWeek(course.id)
+    await svc.addFiles(w.id, [resolve('tests/fixtures/photoelectric-lecture.pdf')])
+    await svc.planWeek(w.id, ctx())
+    await walk.writeWalkthrough(w.id, ctx())
+    let streamed = ''
+    const r = await walk.walkHelp(w.id, 1, 0, 'hint', { attempt: 'int sumTo(int n) {}', history: [{ role: 'me', content: 'hi' }] }, (t) => (streamed += t))
+    expect(r.text).toMatch(/hint for this exercise/)
+    expect((await walk.walkHelp(w.id, 0, null, 'Why does the loop stop at 3?', {}, () => {})).text).toMatch(/Why does the loop stop/)
+    await expect(walk.walkHelp(w.id, 9, 0, 'hint', {}, () => {})).rejects.toThrow(/isn’t in the walkthrough/)
+  })
+})

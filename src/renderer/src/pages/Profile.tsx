@@ -196,7 +196,8 @@ const EVENT_ICON: Record<ProfileEvent['kind'], string> = {
   hatch: '🐣',
   weekly: '👑',
   share: '📤',
-  download: '🙌'
+  download: '🙌',
+  walk: '💻'
 }
 
 function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {

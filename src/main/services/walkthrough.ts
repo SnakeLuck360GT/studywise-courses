@@ -6,7 +6,8 @@ import { runAI } from '../ai'
 import { isImageFile } from '../files'
 import type { JobContext } from '../jobs'
 import { listTracker } from './liveProgress'
-import { ONE_CALL_CHARS, ensureWeekDeck, fileBlock, fileText, getCourse, getCourseIdForWeek, getTopic, listFiles, listTopics, priorityInstructions, topicSources } from './course'
+import { ONE_CALL_CHARS, ensureWeekDeck, fileBlock, fileText, getCourse, getCourseIdForWeek, getTopic, listFiles, listTopics, priorityInstructions, saveProgress, setWeekTrack, topicSources } from './course'
+import { getSetting, setSetting } from '../db/repo'
 import type { Course, CourseFile, Topic, Week } from '@shared/course'
 import {
   EXERCISE_INFO,
@@ -22,6 +23,7 @@ import {
 } from '@shared/walkthrough'
 import { addonFor, type RunRequest, type RunResult } from '@shared/codeAddons'
 import { correctOutputs } from '@shared/codeMark'
+import { walkDone } from './profile'
 
 // Coding walkthroughs (see src/shared/walkthrough.ts): one AI call writes a
 // week's walkthrough from its files (or its written notes), saved on the week.
@@ -170,7 +172,145 @@ export function saveWalkProgress(weekId: string, p: WalkProgress, topicId?: stri
   const n = walk.steps.length
   const done = [...new Set(p.done.filter((i) => Number.isInteger(i) && i >= 0 && i < n))].sort((a, b) => a - b)
   setWalkOf(weekId, topicId, { ...walk, progress: { step: Math.max(0, Math.min(n, Math.round(p.step) || 0)), done } })
+  // Experience for steps done just now (once each), and for finishing it.
+  const had = new Set(walk.progress?.done ?? [])
+  const fresh = done.filter((i) => !had.has(i))
+  if (fresh.length) {
+    const name = topicId ? titleOf(topicIn(weekId, topicId)) : week(weekId).label
+    walkDone(`${topicId ?? weekId}:${walk.written_at}`, name, fresh.map((i) => ({ index: i, title: walk.steps[i].title })), done.length === n)
+    learnTopicsFrom(weekId, topicId, walk, done)
+  }
   return week(weekId)
+}
+
+/** A topic that's just code: it has its own walkthrough, or at least half its sections' notes have code in them. */
+export function isCodingTopic(t: Topic): boolean {
+  if (t.walkthrough?.steps.length) return true
+  const sections = t.content?.sections ?? []
+  return sections.length > 0 && sections.filter((s) => /```/.test(s.notes)).length * 2 >= sections.length
+}
+
+const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/**
+ * Coding topics a walkthrough has taken you through (every one of its steps on
+ * them done) count as done in the week, as if you'd studied them; a week whose
+ * topics are then all done is ticked as learnt in the Tracker. Topics with
+ * theory in them still need going through. Returns the topics marked.
+ */
+export function learnTopicsFrom(weekId: string, topicId: string | undefined, walk: Pick<Walkthrough, 'steps'>, done: number[]): string[] {
+  const doneSet = new Set(done)
+  const w = week(weekId)
+  const topics = topicId ? [topicIn(weekId, topicId)] : listTopics(w.course_id).filter((t) => t.week_id === weekId)
+  const marked: string[] = []
+  for (const t of topics) {
+    if (t.status !== 'ready' || (t.progress.done && !t.progress.marked) || !isCodingTopic(t)) continue
+    // A topic's own walkthrough is all about it; a week's says which topic each step is on.
+    const steps = topicId ? walk.steps.map((_, i) => i) : walk.steps.flatMap((s, i) => (s.topic && (sameTitle(s.topic, titleOf(t)) || sameTitle(s.topic, t.plan.title)) ? [i] : []))
+    if (!steps.length || !steps.every((i) => doneSet.has(i))) continue
+    saveProgress(t.id, { ...t.progress, done: true, marked: false, section: t.content?.sections.length ?? t.progress.section })
+    marked.push(t.id)
+  }
+  if (marked.length && !w.learnt) {
+    const all = listTopics(w.course_id).filter((t) => t.week_id === weekId)
+    if (all.length && all.every((t) => t.progress.done)) setWeekTrack(weekId, { learnt: true })
+  }
+  return marked
+}
+
+/**
+ * Once on each device: walkthroughs gone through before this counted, so their
+ * coding topics count as done too (their experience comes with the profile's
+ * catch-up).
+ */
+export function catchUpWalkthroughs(): void {
+  if (getSetting<boolean>('walk.caughtUp', false)) return
+  const d = getDb()
+  const doneOf = (raw: string) => {
+    try {
+      return (JSON.parse(raw) as Walkthrough).progress?.done ?? []
+    } catch {
+      return []
+    }
+  }
+  try {
+    for (const r of d.prepare('SELECT id FROM weeks WHERE walkthrough IS NOT NULL').all() as { id: string }[]) {
+      const walk = week(r.id).walkthrough
+      if (walk?.progress.done.length) learnTopicsFrom(r.id, undefined, walk, walk.progress.done)
+    }
+    for (const r of d.prepare('SELECT id, week_id, walkthrough FROM topics WHERE walkthrough IS NOT NULL').all() as { id: string; week_id: string; walkthrough: string }[]) {
+      const done = doneOf(r.walkthrough)
+      if (done.length) learnTopicsFrom(r.week_id, r.id, getTopic(r.id).walkthrough!, done)
+    }
+  } catch (e) {
+    console.error('[walkthrough] catching up', e)
+  }
+  setSetting('walk.caughtUp', true)
+}
+
+/** Quick asks in a walkthrough's help (anything else is your own question). */
+export const WALK_HELP_ASKS: Record<string, string> = {
+  hint: 'Give me a hint for this exercise: a nudge, not the answer.',
+  explain: 'Explain this step another way, with a different small example.',
+  wrong: 'What’s wrong with what I’ve got, and how do I fix it? Point at the problem without writing the whole answer.',
+  answer: 'Walk me through the answer, step by step, so I understand why it works.'
+}
+
+/**
+ * Ask Claude for help with a step of a walkthrough, or one of its exercises:
+ * a hint, the idea explained another way, what's wrong with your attempt, the
+ * answer explained, or your own question. A conversation: `history` is what's
+ * been said so far (kept by the page, not saved).
+ */
+export async function walkHelp(
+  weekId: string,
+  step: number,
+  exercise: number | null,
+  ask: string,
+  opts: { topicId?: string; attempt?: string; result?: string; history?: { role: 'me' | 'tutor'; content: string }[] },
+  onDelta: (t: string) => void
+): Promise<{ text: string }> {
+  const w = week(weekId)
+  const c = course(w.course_id)
+  const walk = walkOf(weekId, opts.topicId)
+  const s = walk?.steps[step]
+  if (!s) throw new Error('That step isn’t in the walkthrough any more.')
+  const e = exercise === null ? null : s.exercises[exercise]
+  if (exercise !== null && !e) throw new Error('That exercise isn’t in the walkthrough any more.')
+  const exerciseText = !e
+    ? '(No exercise: I’m reading the step.)'
+    : [
+        `The exercise (${EXERCISE_INFO[e.kind].label}): ${e.task}`,
+        starterOf(e) ? `It starts from:\n\`\`\`\n${starterOf(e)}\n\`\`\`` : '',
+        e.kind === 'fill' || e.kind === 'predict' ? `The code:\n\`\`\`\n${e.code}\n\`\`\`` : '',
+        e.hint ? `Its hint: ${e.hint}` : ''
+      ]
+        .filter(Boolean)
+        .join('\n')
+  const modelAnswer = !e ? '(none)' : isCodeExercise(e) ? e.solution : e.kind === 'predict' ? `It prints:\n${e.output}` : e.kind === 'fill' ? e.blanks.map((b, i) => `Blank ${i + 1}: ${b.answer}`).join('\n') : ''
+  const history = (opts.history ?? []).map((m) => `${m.role === 'me' ? 'Me' : 'You'}: ${m.content}`).join('\n\n')
+  const known = WALK_HELP_ASKS[ask]
+  const r = await runAI<string>({
+    task: 'course_walk_help',
+    vars: {
+      module: c.module || c.name,
+      level: c.level,
+      language: walk!.language || 'the language the walkthrough’s code is in',
+      step: s.title,
+      explain: s.explain,
+      example: s.code || '(none)',
+      example_output: s.output || '(nothing)',
+      exercise: exerciseText,
+      model_answer: modelAnswer || '(none)',
+      attempt: opts.attempt?.trim() || '(nothing yet)',
+      result: opts.result?.trim() ? `When I checked it: ${opts.result.trim()}` : '',
+      history: history || '(nothing yet)',
+      request: known ?? `My question: ${ask.slice(0, 4000)}`
+    },
+    deckId: ensureWeekDeck(weekId),
+    onDelta
+  })
+  return { text: r.text }
 }
 
 export function deleteWalkthrough(weekId: string, topicId?: string): Week {

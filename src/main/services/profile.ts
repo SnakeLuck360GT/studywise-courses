@@ -402,6 +402,58 @@ export function found(): ProfileGain[] {
   return tell(settle({ found: true }))
 }
 
+/**
+ * Steps of a coding walkthrough got right for the first time, and the whole
+ * walkthrough once every step is. `key` names the walkthrough as written
+ * (writing it again makes a new one); going through it again pays nothing more.
+ */
+export function walkDone(key: string, name: string, steps: { index: number; title: string }[], allDone: boolean): ProfileGain[] {
+  if (!on()) return []
+  const out = payWalk(key, name, steps, allDone)
+  return out.length ? tell([...out, ...settle()]) : []
+}
+
+function payWalk(key: string, name: string, steps: { index: number; title: string }[], allDone: boolean, at = now()): ProfileGain[] {
+  const out: ProfileGain[] = []
+  for (const s of steps) {
+    const g = award(`walkstep:${key}:${s.index}`, 'walk', `${name}: ${s.title}`, XP.walkStep, 0, false, at)
+    if (g) out.push(g)
+  }
+  if (allDone) {
+    const g = award(`walk:${key}`, 'walk', `Finished the ${name} walkthrough`, XP.walk, COINS.walk, true, at)
+    if (g) out.push(g)
+  }
+  return out
+}
+
+/**
+ * Steps of coding walkthroughs done before they earned experience (or on a
+ * device with profiles off): paid now, undated, so they don't fill this
+ * week's leaderboard. Safe on every launch: each is paid once.
+ */
+function walkRewards(): ProfileGain[] {
+  const d = getDb()
+  const read = (s: string | null) => {
+    try {
+      const w = JSON.parse(s ?? 'null') as { written_at?: string; steps?: { title?: string }[]; progress?: { done?: number[] } } | null
+      return w?.steps?.length && w.progress?.done?.length ? w : null
+    } catch {
+      return null
+    }
+  }
+  const out: ProfileGain[] = []
+  const pay = (id: string, name: string, raw: string | null) => {
+    const w = read(raw)
+    if (!w) return
+    const n = w.steps!.length
+    const done = [...new Set(w.progress!.done!.filter((i) => Number.isInteger(i) && i >= 0 && i < n))]
+    out.push(...payWalk(`${id}:${w.written_at ?? ''}`, name, done.map((i) => ({ index: i, title: String(w.steps![i].title ?? `Step ${i + 1}`) })), done.length === n, UNDATED))
+  }
+  for (const r of d.prepare('SELECT id, label, walkthrough FROM weeks WHERE walkthrough IS NOT NULL').all() as { id: string; label: string; walkthrough: string }[]) pay(r.id, r.label, r.walkthrough)
+  for (const r of d.prepare('SELECT id, week_id, plan, progress, walkthrough FROM topics WHERE walkthrough IS NOT NULL').all() as (TopicRow & { walkthrough: string })[]) pay(r.id, topicTitle(r), r.walkthrough)
+  return out
+}
+
 /** Got through a whole flashcard review. key names the deck (deck:<id>, course:<id>, picked). */
 export function deckDone(key: string, name: string, cardsReviewed: number): { gains: ProfileGain[]; why?: string } {
   if (!on()) return { gains: [] }
@@ -457,7 +509,7 @@ export function checkIn(): { gains: ProfileGain[]; caughtUp: { xp: number; coins
   let caughtUp: { xp: number; coins: number } | null = null
   if (!getSetting<boolean>(CAUGHT_UP_SETTING, false)) {
     // Dated when you actually finished them (see datePastRewards), not now, so old work doesn't fill this week's leaderboard.
-    const back = [...topicRewards(), ...shareRewards()]
+    const back = [...topicRewards(), ...shareRewards(), ...walkRewards()]
     getDb().prepare(`UPDATE profile_events SET at = '${UNDATED}' WHERE kind IN ('topic', 'week') AND at >= ?`).run(new Date(Date.now() - 60_000).toISOString())
     const more = settle()
     setSetting(CAUGHT_UP_SETTING, true)
@@ -471,8 +523,8 @@ export function checkIn(): { gains: ProfileGain[]; caughtUp: { xp: number; coins
   const gains: ProfileGain[] = []
   const g = award(`login:${today}`, 'login', run > 1 ? `Day ${run} in a row` : 'Daily login', 0, loginCoins(run), true)
   if (g) gains.push({ ...g, streak: run })
-  // Topics finished on another device and synced here, and weeks shared before profiles existed.
-  gains.push(...topicRewards(), ...shareRewards(), ...settle())
+  // Topics finished on another device and synced here, weeks shared before profiles existed, and walkthroughs done before they paid.
+  gains.push(...topicRewards(), ...shareRewards(), ...walkRewards(), ...settle())
   return { gains: tell(gains), caughtUp }
 }
 
@@ -588,7 +640,7 @@ export function setPrefs(patch: Partial<Omit<ProfilePrefs, 'marketName'>>): Prof
   }
   if (patch.activePet !== undefined && patch.activePet !== null && !ownsPet(patch.activePet)) throw new Error('That pet isn’t yours.')
   savePrefs(next)
-  if (next.enabled) tell(next.enabled && !cur.enabled ? [...topicRewards(), ...shareRewards(), ...settle()] : achievementsDue())
+  if (next.enabled) tell(next.enabled && !cur.enabled ? [...topicRewards(), ...shareRewards(), ...walkRewards(), ...settle()] : achievementsDue())
   return getState()
 }
 

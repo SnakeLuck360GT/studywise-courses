@@ -99,6 +99,7 @@ export const CHANNELS = [
   'courses.writeWalkthrough',
   'courses.walkProgress',
   'courses.reviewCode',
+  'courses.walkHelp',
   'courses.deleteWalkthrough',
   'courses.addNotes',
   'courses.write',

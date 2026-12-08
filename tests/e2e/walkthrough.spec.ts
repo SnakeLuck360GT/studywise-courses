@@ -87,6 +87,8 @@ test('write a coding walkthrough alongside the notes and go through it', async (
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  // Today's login celebration.
+  await win.getByRole('button', { name: 'Let’s go' }).click()
   const file = join(dir, 'prog.studyweek')
   writeFileSync(file, await studyweek())
   await win.evaluate((f) => (globalThis as unknown as { studywise: { courses: { importWeek: (i: { file: string; courseId: null }) => Promise<unknown> } } }).studywise.courses.importWeek({ file: f, courseId: null }), file)
@@ -179,6 +181,15 @@ test('write a coding walkthrough alongside the notes and go through it', async (
   await expect(win.locator('[data-review="pass"]')).toBeVisible({ timeout: 20000 })
   await expect(win.getByText('Claude says it works.')).toBeVisible()
   await shot('4-review')
+  // Asking Claude for help: a quick ask, then your own question, as a conversation.
+  await win.getByRole('button', { name: 'Ask for help' }).click()
+  const help = win.locator('[data-walk-help]')
+  await help.getByRole('button', { name: 'Give me a hint' }).click()
+  await expect(help).toContainText('does it ever reach the last number', { timeout: 20000 })
+  await help.getByPlaceholder('Or ask anything about this step…').fill('Why start at 1?')
+  await help.getByPlaceholder('Or ask anything about this step…').press('Enter')
+  await expect(help).toContainText('My question: Why start at 1?', { timeout: 20000 })
+  await shot('4b-help')
   await win.getByRole('button', { name: /Finish/ }).click()
   await expect(win.getByText('Walkthrough done. Nice.')).toBeVisible()
   await shot('5-done')

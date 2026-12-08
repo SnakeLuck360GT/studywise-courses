@@ -189,7 +189,7 @@ const local: Record<string, Fn> = {
   // Your profile runs on the phone's copy (it syncs); the leaderboard and your name come from the computer.
   'profile.get': () => profile.getState(),
   'profile.stats': () => profile.getStats(),
-  'profile.checkIn': () => profile.checkIn(),
+  'profile.checkIn': () => (walk.catchUpWalkthroughs(), profile.checkIn()),
   'profile.deckDone': (i: { key: string; name: string; reviewed: number }) => profile.deckDone(i.key, i.name, i.reviewed),
   'profile.setPrefs': (i: Parameters<typeof profile.setPrefs>[0]) => profile.setPrefs(i),
   'profile.buyEgg': (i: { kind: Parameters<typeof profile.buyEgg>[0] }) => profile.buyEgg(i.kind),
@@ -282,6 +282,7 @@ const AI_CHANNELS = new Set([
   'courses.writeCramPaper',
   'courses.writeWalkthrough',
   'courses.reviewCode',
+  'courses.walkHelp',
   'courses.addNotes',
   'courses.write',
   'courses.mark',

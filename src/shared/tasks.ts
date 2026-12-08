@@ -30,6 +30,7 @@ export const TASKS = [
   'course_test_write',
   'course_walkthrough',
   'course_code_review',
+  'course_walk_help',
   'voice_tag'
 ] as const
 export type TaskId = (typeof TASKS)[number]
@@ -325,6 +326,15 @@ export const TASK_INFO: Record<TaskId, TaskInfo> = {
     modes: ['json'],
     variables: ['module', 'level', 'language', 'kind', 'task', 'starter', 'solution', 'answer'],
     streams: false,
+    long: false
+  },
+  course_walk_help: {
+    id: 'course_walk_help',
+    label: 'Course: help with a coding walkthrough (hints, explanations, your code)',
+    defaultModel: 'sonnet',
+    modes: ['markdown'],
+    variables: ['module', 'level', 'language', 'step', 'explain', 'example', 'example_output', 'exercise', 'model_answer', 'attempt', 'result', 'history', 'request'],
+    streams: true,
     long: false
   },
   voice_tag: {

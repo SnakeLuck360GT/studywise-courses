@@ -617,6 +617,21 @@ export const handlers = {
     walkProgress: h(z.object({ weekId: id, topicId: id.optional(), progress: z.object({ step: z.number().int().min(0).max(1000), done: z.array(z.number().int().min(0).max(1000)).max(1000) }) }), (i) => walk.saveWalkProgress(i.weekId, i.progress, i.topicId)),
     /** Claude reviews code you wrote for a walkthrough exercise. */
     reviewCode: h(z.object({ weekId: id, topicId: id.optional(), step: z.number().int().min(0), exercise: z.number().int().min(0).max(5), code: z.string().max(50_000) }), (i) => walk.reviewCode(i.weekId, i.step, i.exercise, i.code, i.topicId)),
+    /** Ask Claude for help with a walkthrough step or exercise (a conversation, streamed). */
+    walkHelp: h(
+      z.object({
+        weekId: id,
+        topicId: id.optional(),
+        step: z.number().int().min(0),
+        exercise: z.number().int().min(0).max(20).nullable(),
+        ask: z.string().min(1).max(4000),
+        attempt: z.string().max(50_000).default(''),
+        result: z.string().max(10_000).default(''),
+        history: z.array(z.object({ role: z.enum(['me', 'tutor']), content: z.string().max(20_000) })).max(40).default([]),
+        streamId
+      }),
+      (i, c) => walk.walkHelp(i.weekId, i.step, i.exercise, i.ask, { topicId: i.topicId, attempt: i.attempt, result: i.result, history: i.history }, c.stream(i.streamId) ?? (() => {}))
+    ),
     deleteWalkthrough: h(z.object({ weekId: id, topicId: id.optional() }), (i) => walk.deleteWalkthrough(i.weekId, i.topicId)),
     /**
      * Add new notes to a planned week: files, and/or text you paste (saved as a
@@ -905,6 +920,8 @@ export const handlers = {
     stats: h(none, () => profile.getStats()),
     /** Opening the app: today's login coins, and anything owed. */
     checkIn: h(none, () => {
+      // Walkthroughs gone through before they counted: their coding topics are done (once), and the experience comes with the check-in.
+      walk.catchUpWalkthroughs()
       const r = profile.checkIn()
       // Then, in the background: coins for downloads of weeks you've shared since last time.
       void profileBoard.checkDownloads().catch(() => {})

@@ -11,9 +11,10 @@ export const PET_ASLEEP_SETTING = 'profile.petAsleep'
 // ---------------------------------------------------------------------------
 // Rewards
 
-export const XP = { topic: 50, week: 150, deck: 15, share: 75 } as const
+/** walkStep: each step of a coding walkthrough, the first time you get it right; walk: the whole walkthrough. */
+export const XP = { topic: 50, week: 150, deck: 15, share: 75, walkStep: 5, walk: 40 } as const
 /** share: publishing a week to the marketplace; download: each time someone adds one you shared. */
-export const COINS = { week: 50, deck: 15, login: 10, weeklyWin: 300, share: 50, download: 5 } as const
+export const COINS = { week: 50, deck: 15, login: 10, weeklyWin: 300, share: 50, download: 5, walk: 25 } as const
 /** Rating flashcards (in a review or in Learn): CARD_COINS for every CARD_BATCH cards, for up to CARD_COINS_DAILY_MAX cards a day. */
 export const CARD_BATCH = 10
 export const CARD_COINS = 5
@@ -456,7 +457,7 @@ export const DEFAULT_PREFS: ProfilePrefs = { enabled: true, avatar: 'owl', banne
 
 export interface ProfileEvent {
   id: string
-  kind: 'topic' | 'week' | 'deck' | 'cards' | 'learnt' | 'test' | 'login' | 'level' | 'achievement' | 'buy' | 'hatch' | 'weekly' | 'share' | 'download'
+  kind: 'topic' | 'week' | 'deck' | 'cards' | 'learnt' | 'test' | 'login' | 'level' | 'achievement' | 'buy' | 'hatch' | 'weekly' | 'share' | 'download' | 'walk'
   label: string
   xp: number
   coins: number
