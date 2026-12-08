@@ -550,6 +550,7 @@ export const handlers = {
         // The topics are in either way: a test that doesn't work out is reported, not a failed plan.
         try {
           r.test = (await course.writeWeekTest(i.weekId, ctx, i.test)).questions
+          market.queueAutoPublish(i.weekId, { ifPublished: true })
         } catch (e) {
           if (ctx.signal.aborted) throw e
           r.testError = (e as Error).message
@@ -561,11 +562,20 @@ export const handlers = {
     writeWeekTest: h(z.object({ weekId: id, difficulty: z.enum(WEEK_TEST_LEVELS), instructions: z.string().max(4000).default('') }), (i) => {
       const c = course.getCourse(course.getCourseIdForWeek(i.weekId))
       const w = c.weeks.find((x) => x.id === i.weekId)!
-      return startJob('course_week_test', `Test: ${c.name} · ${w.label}`, (ctx) => course.writeWeekTest(i.weekId, ctx, i.difficulty, i.instructions))
+      // Published with the week (and on the marketplace's list of tests): straight away if the week is up already.
+      return startJob('course_week_test', `Test: ${c.name} · ${w.label}`, async (ctx) => {
+        const r = await course.writeWeekTest(i.weekId, ctx, i.difficulty, i.instructions)
+        market.queueAutoPublish(i.weekId, { ifPublished: true })
+        return r
+      })
     }),
     /** Save a go at a week's test (the last score, and the best). */
     weekTestScore: h(z.object({ weekId: id, score: z.number().min(0), total: z.number().int().min(1) }), (i) => course.saveWeekTestScore(i.weekId, i.score, i.total)),
-    deleteWeekTest: h(z.object({ weekId: id }), (i) => course.deleteWeekTest(i.weekId)),
+    deleteWeekTest: h(z.object({ weekId: id }), (i) => {
+      const r = course.deleteWeekTest(i.weekId)
+      market.queueAutoPublish(i.weekId, { ifPublished: true })
+      return r
+    }),
     /** Keep what you've picked for an end-of-course test, and the plan as you change it. */
     saveCourseTestDraft: h(z.object({ courseId: id, draft: courseTestDraft }), (i) => course.saveCourseTestDraft(i.courseId, i.draft)),
     /** Plan an end-of-course test (Claude reads your examples and the topics); the plan is saved for you to change. */

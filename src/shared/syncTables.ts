@@ -56,8 +56,9 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list' | 'value'> = {
   'market.importedWeeks': 'list',
   // Requested weeks already added, so another device doesn't add them again (the week itself syncs).
   'market.requestsDelivered': 'map',
-  // Marketplace weeks you've seen (so the Marketplace badge stops counting them on every device).
+  // Marketplace weeks you've seen (so course cards stop counting them on every device), and whether added weeks update themselves.
   'market.newsSeen': 'map',
+  'market.autoUpdate': 'value',
   // Deadlines from your spreadsheet and your own tasks, on Home.
   'home.deadlines': 'map',
   'home.tasks': 'map',

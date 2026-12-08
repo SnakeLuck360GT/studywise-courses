@@ -193,7 +193,22 @@ describe('publishing automatically', () => {
       // A shared week merged in: it's someone else's work now, so never automatic.
       market.queueAutoPublish(into.id)
       expect(market.pendingAutoPublish()).toEqual([])
+
+      // Off: a new end-of-week test sends a week up again only if it's on the marketplace already.
+      repo.setSetting('market.autoPublish', false)
+      market.queueAutoPublish(w.id, { ifPublished: true })
+      expect(market.pendingAutoPublish()).toEqual([])
+      repo.setSetting('market.published', { [w.id]: 'remote-w' })
+      market.queueAutoPublish(w.id, { ifPublished: true })
+      expect(market.pendingAutoPublish()).toEqual([w.id])
+      // (Up there as it is now, so nothing is uploaded when the wait is over.)
+      repo.setSetting('market.publishedHash', { [w.id]: share.weekContentHash(w.id) })
+      vi.advanceTimersByTime(market.AUTO_PUBLISH_DELAY_MS)
+      expect(market.pendingAutoPublish()).toEqual([])
+      expect(jobs.listJobs().length).toBe(before)
     } finally {
+      repo.setSetting('market.published', {})
+      repo.setSetting('market.publishedHash', {})
       vi.useRealTimers()
       repo.setSetting('market.autoPublish', false)
       setSecret('secret.marketKey', null)
@@ -632,6 +647,7 @@ describe('downloading a course from a marketplace (fake server)', () => {
 
       // What's new: nothing yet. Then someone adds Week 4 and updates Week 1; opening the course counts as seeing it.
       expect(await market.news()).toEqual({ courses: [], count: 0 })
+      repo.setSetting('market.autoUpdate', false)
       course.weeks.push({ ...mk('r4', 'Week 4'), number: 4 })
       course.weeks[0] = { ...course.weeks[0], updatedAt: '2099-01-01' }
       const n = await market.news()
@@ -639,6 +655,24 @@ describe('downloading a course from a marketplace (fake server)', () => {
       expect(n.courses).toEqual([{ marketCourseId: 'mc-fake', name: 'Fake Server 101', courseId: mine.id, newWeeks: [{ id: 'r4', label: 'Week 4' }], updated: [{ id: 'r1', label: 'Week 1' }] }])
       market.seeNews(course)
       expect((await market.news()).count).toBe(0)
+
+      // Updating by itself (the default): the newer Week 1 comes in as a job, in place, and isn't news.
+      repo.setSetting('market.autoUpdate', null)
+      course.weeks[0] = { ...course.weeks[0], updatedAt: '2099-02-01' }
+      const before = market.copies().r1
+      const jobs = await import('../../src/main/jobs')
+      const n2 = await market.news()
+      expect(n2.courses).toEqual([])
+      const job = jobs.listJobs().find((j) => j.title === 'Update Fake Server 101 · Week 1')!
+      expect(job).toBeTruthy()
+      for (let i = 0; i < 100 && jobs.getJob(job.id)!.status === 'running'; i++) await new Promise((r) => setTimeout(r, 50))
+      expect(jobs.getJob(job.id)).toMatchObject({ status: 'done', result: { updated: 1, failed: [] } })
+      expect(market.copies().r1.weekId).toBe(before.weekId)
+      expect(market.copies().r1.at! > before.at!).toBe(true)
+      expect(svc.getCourse(mine.id).weeks.map((w) => w.label)).toEqual(['Week 1', 'Week 2', 'Week 3'])
+      // Up to date now: nothing more to do.
+      await market.news()
+      expect(jobs.listJobs().filter((j) => j.title.startsWith('Update '))).toHaveLength(1)
       course.weeks.pop()
       course.weeks[0] = { ...course.weeks[0], updatedAt: '2026-01-01' }
 

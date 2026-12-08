@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink, Store } from 'lucide-react'
-import { AUTO_PUBLISH_SETTING, type MarketStatus } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, AUTO_UPDATE_SETTING, type MarketStatus } from '@shared/market'
 import { api, errorText } from '../lib/api'
 import { toast } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
@@ -20,9 +20,13 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [auto, setAuto] = useState(false)
+  const [autoUpdate, setAutoUpdate] = useState(true)
 
   useEffect(() => {
-    void api.settings.all().then((s) => setAuto(s[AUTO_PUBLISH_SETTING] === true))
+    void api.settings.all().then((s) => {
+      setAuto(s[AUTO_PUBLISH_SETTING] === true)
+      setAutoUpdate(s[AUTO_UPDATE_SETTING] !== false)
+    })
     api.market
       .status()
       .then((s) => {
@@ -111,7 +115,20 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
       {status.hasKey && (
         <div className="flex flex-col gap-1 rounded-lg bg-surface-2/60 px-3 py-2.5">
           <Toggle checked={auto} onChange={(v) => void setAutoPublish(v)} label="Publish my weeks automatically" />
-          <div className="text-[0.84rem] text-muted">When a week’s topics finish writing, it’s published (or updated) on the marketplace. Weeks you added from someone else never are.</div>
+          <div className="text-[0.84rem] text-muted">When a week’s topics finish writing, it’s published (or updated) on the marketplace. Weeks you added from someone else never are. A week you’ve published goes up again when you write its end-of-week test, either way.</div>
+        </div>
+      )}
+      {status.hasKey && (
+        <div className="flex flex-col gap-1 rounded-lg bg-surface-2/60 px-3 py-2.5">
+          <Toggle
+            checked={autoUpdate}
+            onChange={(v) => {
+              setAutoUpdate(v)
+              void api.settings.set({ key: AUTO_UPDATE_SETTING, value: v })
+            }}
+            label="Update weeks I added automatically"
+          />
+          <div className="text-[0.84rem] text-muted">When someone publishes a newer version of a week you added (a test, more topics, fixes), it comes into your course by itself. Your progress and flashcard reviews stay.</div>
         </div>
       )}
       {error && <div className="rounded-lg bg-bad-soft px-3 py-2 text-[0.88rem] text-bad">{error}</div>}

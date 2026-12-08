@@ -15,7 +15,7 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
-import { AUTO_PUBLISH_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
 const KEY_SETTING = 'secret.marketKey' as const
@@ -727,13 +727,14 @@ export async function linkedCourses(marketCourseIds: string[]): Promise<Record<s
 }
 
 /** What's new for one marketplace course you've added from (see MarketNews); null when nothing is. */
-function newsFor(remote: MarketCourseFull, courseId: string, have: Record<string, MarketCopy>, seen: Record<string, string>): MarketNews['courses'][number] | null {
+function newsFor(remote: MarketCourseFull, courseId: string, have: Record<string, MarketCopy>, seen: Record<string, string>, updating: Set<string>): MarketNews['courses'][number] | null {
   const local = localCourse(courseId)
   const unseen = (w: MarketWeek) => seen[w.id] !== w.updatedAt
   // The weeks "Download missing weeks" would add (one version of each).
   const plan = planAdd(remote.weeks, local.weeks.map((w) => ({ id: w.id, label: w.label, topics: w.topics.length })), have, courseId, 'missing')
   const newWeeks = plan.items.filter((i) => unseen(i.week)).map((i) => ({ id: i.week.id, label: i.week.label }))
-  const updated = remote.weeks.filter((w) => have[w.id]?.courseId === courseId && isOutdated(w, have[w.id]) && unseen(w)).map((w) => ({ id: w.id, label: w.label }))
+  // Ones updating themselves aren't news.
+  const updated = remote.weeks.filter((w) => have[w.id]?.courseId === courseId && isOutdated(w, have[w.id]) && unseen(w) && !updating.has(w.id)).map((w) => ({ id: w.id, label: w.label }))
   return newWeeks.length || updated.length ? { marketCourseId: remote.id, name: remote.name, courseId, newWeeks, updated } : null
 }
 
@@ -744,13 +745,74 @@ export async function news(): Promise<MarketNews> {
   const seen = getSetting<Record<string, string>>(NEWS_SEEN_SETTING, {})
   const exists = getDb().prepare('SELECT 1 FROM courses WHERE id = ?')
   const out: MarketNews['courses'] = []
+  const toUpdate: { w: MarketWeek; copy: MarketCopy }[] = []
   for (const [marketCourseId, courseId] of Object.entries(links())) {
     if (!exists.get(courseId)) continue
     const remote = await getCourse(marketCourseId).catch(() => null)
-    const n = remote && newsFor(remote, courseId, have, seen)
+    if (!remote) continue
+    if (autoUpdateOn())
+      for (const w of remote.weeks) {
+        const copy = have[w.id]
+        if (copy?.courseId === courseId && isOutdated(w, copy) && autoTried.get(w.id) !== w.updatedAt) toUpdate.push({ w, copy })
+      }
+    const n = newsFor(remote, courseId, have, seen, new Set(toUpdate.map((u) => u.w.id)))
     if (n) out.push(n)
   }
+  autoUpdate(toUpdate)
   return { courses: out, count: out.reduce((k, c) => k + c.newWeeks.length + c.updated.length, 0) }
+}
+
+export const autoUpdateOn = () => getSetting<boolean>(AUTO_UPDATE_SETTING, true) !== false
+let autoUpdating = false
+/** Versions already updated to, or that wouldn't update (by marketplace week): not tried again until there's a newer one (even when this computer's clock is behind). */
+const autoTried = new Map<string, string>()
+
+/** The levels of detail a week of yours has, so an update brings in the same ones (every level when it has no topics). */
+function levelsOf(weekId: string): string[] | undefined {
+  const rows = getDb().prepare('SELECT level, versions FROM topics WHERE week_id = ?').all(weekId) as { level: string | null; versions: string | null }[]
+  const out = new Set<string>()
+  for (const r of rows) {
+    out.add(r.level || 'standard')
+    try {
+      for (const l of Object.keys((JSON.parse(r.versions ?? '{}') as Record<string, unknown>) ?? {})) out.add(l)
+    } catch {
+      // Unreadable: its own level is enough.
+    }
+  }
+  return out.size ? [...out] : undefined
+}
+
+/**
+ * Weeks you added that have a newer version on the marketplace (a test added,
+ * topics written, fixes): updated in place, one after another, as a job. Your
+ * progress and card reviews stay (updateFromMarket).
+ */
+function autoUpdate(items: { w: MarketWeek; copy: MarketCopy }[]): void {
+  if (autoUpdating || !items.length) return
+  autoUpdating = true
+  const title = items.length === 1 ? `Update ${items[0].copy.course} · ${items[0].copy.week}` : `Update ${items.length} weeks from the marketplace`
+  startJob('other', title, async (ctx) => {
+    let updated = 0
+    const failed: string[] = []
+    try {
+      for (const { w, copy } of items) {
+        if (ctx.signal.aborted) break
+        ctx.progress(`Updating ${copy.course} · ${copy.week}…`)
+        autoTried.set(w.id, w.updatedAt)
+        try {
+          await updateFromMarket(w.id, { mine: w.mine, marketCourseId: w.courseId, levels: levelsOf(copy.weekId) })
+          updated++
+          ctx.meta({ marketUpdated: updated })
+        } catch (e) {
+          failed.push(`${copy.week}: ${(e as Error).message}`)
+        }
+      }
+    } finally {
+      autoUpdating = false
+    }
+    if (!updated && failed.length) throw new Error(`Couldn’t update ${failed.join('; ')}`)
+    return { updated, failed }
+  })
 }
 
 /** You've opened this marketplace course: what's on it now stops counting as new. */
@@ -900,8 +962,10 @@ export const pendingAutoPublish = () => [...pending.keys()]
  * its other topics are done. Weeks with someone else's work in them never go
  * automatically.
  */
-export function queueAutoPublish(weekId: string): void {
-  if (!autoPublishOn() || !isReady()) return
+export function queueAutoPublish(weekId: string, opts: { ifPublished?: boolean } = {}): void {
+  // ifPublished: a week you've published goes up again even with this off (its end-of-week test changed, say).
+  const go = () => autoPublishOn() || (!!opts.ifPublished && !!published()[weekId])
+  if (!go() || !isReady()) return
   if (getSetting<string[]>(IMPORTED_WEEKS_SETTING, []).includes(weekId)) return
   if (isWeekPrivate(weekId)) return
   clearTimeout(pending.get(weekId))
@@ -914,7 +978,7 @@ export function queueAutoPublish(weekId: string): void {
       if (d.prepare("SELECT 1 FROM topics WHERE week_id = ? AND status = 'writing'").get(weekId)) return
       if (!d.prepare("SELECT 1 FROM topics WHERE week_id = ? AND status = 'ready'").get(weekId)) return
       const w = d.prepare('SELECT w.label, c.name FROM weeks w JOIN courses c ON c.id = w.course_id WHERE w.id = ?').get(weekId) as { label: string; name: string } | undefined
-      if (!w || !autoPublishOn() || !isReady() || isWeekPrivate(weekId)) return
+      if (!w || !go() || !isReady() || isWeekPrivate(weekId)) return
       // Already published as it is now (say a topic failed to write): nothing to upload.
       if (published()[weekId] && publishedHashes()[weekId] === weekContentHash(weekId)) return
       startJob('other', `Publish ${w.name} · ${w.label}`, (ctx) => publish(weekId, ctx))

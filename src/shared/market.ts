@@ -71,6 +71,9 @@ export const isOutdated = (w: Pick<MarketWeek, 'updatedAt'>, copy?: MarketCopy) 
 /** Which marketplace weeks you've looked at (by id: the version you saw), so what's new stops counting. Synced. */
 export const NEWS_SEEN_SETTING = 'market.newsSeen'
 
+/** Weeks you added from the marketplace update themselves when a newer version is published (on unless turned off). */
+export const AUTO_UPDATE_SETTING = 'market.autoUpdate'
+
 /**
  * What's new on the marketplace for courses you've added from it: weeks your
  * course doesn't have yet, and newer versions of weeks you added. Each stops

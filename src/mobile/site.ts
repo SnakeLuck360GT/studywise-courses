@@ -66,6 +66,7 @@ export function siteHandlers(emit: (ev: unknown) => void): Record<string, Fn> {
       const file = await market.download(i.id)
       return { file, ...(await weekShare.previewWeek(file)) }
     },
+    'market.update': (i: { id: string; mine: boolean; courseId?: string; levels?: string[] }) => market.updateFromMarket(i.id, { mine: i.mine, marketCourseId: i.courseId, levels: i.levels }),
     'market.planAdd': (i: Targets) => market.planAdds(i.targets, i.mode, !!i.onlyMine),
     'market.addMany': async (i: Targets) => {
       const plans = await market.planAdds(i.targets, i.mode, !!i.onlyMine)

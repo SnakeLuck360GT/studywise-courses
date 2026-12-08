@@ -178,7 +178,8 @@ export function RequestsView({ compact = false }: { compact?: boolean }) {
     void api.market
       .requests()
       .then((r) => {
-        setRequests(r)
+        // Made already: nothing left to want (it comes into the courses of whoever voted).
+        setRequests(r.filter((x) => x.status === 'open'))
         setError(null)
       })
       .catch((e) => setError(errorText(e)))

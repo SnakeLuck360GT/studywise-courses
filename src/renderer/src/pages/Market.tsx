@@ -153,6 +153,7 @@ function MarketList() {
                     <h3 className="text-[1.05rem] leading-snug font-semibold">{c.name}</h3>
                     {c.module && c.module !== c.name && <div className="text-[0.85rem] text-muted">{c.module}</div>}
                   </div>
+                  <CardNews news={newsForMarketCourse(news, c.id)} />
                   {/* Its own clicks don't open the course. */}
                   <div onClick={(e) => e.stopPropagation()}>
                     <DownloadMenu course={c} />
@@ -161,7 +162,6 @@ function MarketList() {
                 <div className="flex flex-wrap items-center gap-1.5 text-[0.85rem] text-muted">
                   <Users className="size-3.5" /> {authorsText(c.authors)}
                   {c.mine && <Pill tone="accent">Has your weeks</Pill>}
-                  <CardNews news={newsForMarketCourse(news, c.id)} />
                 </div>
                 <div className="text-[0.88rem] text-muted">
                   {plural(c.weekCount, 'week')} · {plural(c.topicCount, 'topic')} · {plural(c.cardCount, 'flashcard')}
@@ -610,10 +610,11 @@ function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: M
 /** "3 new" on a marketplace course card: weeks your course doesn't have yet, and updates to ones you added. */
 function CardNews({ news }: { news: ReturnType<typeof newsForMarketCourse> }) {
   if (!news) return null
-  const what = [news.newWeeks.length && `${news.newWeeks.length} new`, news.updated.length && `${news.updated.length} updated`].filter(Boolean).join(' · ')
+  const what = [news.newWeeks.length && `${plural(news.newWeeks.length, 'new week')}`, news.updated.length && `${news.updated.length} updated`].filter(Boolean).join(' and ')
   return (
-    <span title={`For ${plural(newsCount(news), 'week')} of your course`}>
-      <Pill tone="accent">{what}</Pill>
+    <span title={`${what} since you last looked`} className="relative mt-0.5 inline-flex shrink-0 items-center rounded-full bg-accent px-2 py-0.5 text-[0.75rem] font-semibold text-accent-ink">
+      <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-bad ring-2 ring-surface" />
+      {newsCount(news)} new
     </span>
   )
 }

@@ -243,6 +243,16 @@ export function App() {
               void refreshMarketNews()
             }
           }
+          // Added weeks updating themselves to newer marketplace versions: each shows as it's done.
+          if (typeof j.meta?.marketUpdated === 'number') {
+            if (marketAdded.get(j.id) !== j.meta.marketUpdated) st.bump()
+            marketAdded.set(j.id, j.meta.marketUpdated)
+            if (first) {
+              const r = j.result as { updated: number; failed: string[] } | null
+              if (r?.updated) toast(`${j.title.replace(/^Update /, 'Updated ')}${r.failed.length ? `; ${r.failed.length} didn’t update` : ''}`, r.failed.length ? 'info' : 'good')
+              void refreshMarketNews()
+            }
+          }
           // Merging marketplace copies: the course page shows the merged week once it's up.
           if (typeof j.meta?.marketMerged === 'string' && first) {
             st.bump()
