@@ -19,6 +19,7 @@ import * as learn from '../main/services/learn'
 import * as deadlines from '../main/services/deadlines'
 import * as profile from '../main/services/profile'
 import * as phone from './phoneSync'
+import { siteHandlers, tellLeaderboard } from './site'
 import { configurePhoneAi, phoneAiActive, phoneAiChannels, phoneAiModels, phoneAiStatus, testPhoneAi } from './phoneAi'
 import * as updater from './updater'
 import { idb } from './idb'
@@ -37,7 +38,10 @@ type In = Record<string, never>
 const listeners = new Set<(ev: unknown) => void>()
 export const emit = (ev: unknown) => listeners.forEach((l) => l(ev))
 phone.setEventSink(emit)
-profile.setProfileSink(emit)
+profile.setProfileSink((ev) => {
+  emit(ev)
+  if (__SITE__) tellLeaderboard()
+})
 export const startUpdates = () => updater.startUpdateChecks((status) => emit({ type: 'update', status }))
 
 const APP_VERSION = __APP_VERSION__
@@ -299,9 +303,13 @@ const AI_CHANNELS = new Set([
 
 /** Study features answered on the phone while Ollama on the phone is on (see phoneAi.ts). */
 const phoneAi = phoneAiChannels((ev) => emit(ev))
+/** The website: what it does itself, with no computer to ask (see site.ts). */
+const site: Record<string, Fn> = __SITE__ ? siteHandlers(emit) : {}
 
 async function call(channel: string, input: unknown): Promise<unknown> {
   if (__SITE__ && AI_CHANNELS.has(channel)) throw new Error(SITE_NO_AI)
+  const own = site[channel]
+  if (own) return await (own as (i: unknown) => unknown)(input)
   if (isOffline()) {
     const off = offlineLocal[channel]
     if (off) return await (off as (i: unknown) => unknown)(input)

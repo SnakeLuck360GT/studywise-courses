@@ -7,12 +7,22 @@
 # origin: no cross-site requests, and the session cookie stays on this host.
 studywise.davidxie.dev {
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self' blob:; frame-src https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
 		Referrer-Policy no-referrer
 		-Server
+	}
+	# The app: nothing else may frame it.
+	@app not path /coderun.html
+	header @app {
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self' blob:; frame-src https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		X-Frame-Options DENY
+	}
+	# The frame code add-ons run in (src/mobile/coderunFrame.ts): its own inline
+	# script, no network, and only this site may show it (in a sandboxed frame).
+	@coderun path /coderun.html
+	header @coderun {
+		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 	}
 
 	handle /api/* {

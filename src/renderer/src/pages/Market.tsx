@@ -8,7 +8,8 @@ import { askText, chooseDialog, confirmDialog } from '../lib/dialogs'
 import { canMergeNow } from '../lib/courseFlows'
 import { toast, useStore } from '../lib/store'
 import { Shell, PageTitle } from '../components/Shell'
-import { IS_MOBILE } from '../lib/platform'
+import { IS_MOBILE, IS_SITE } from '../lib/platform'
+import { SiteSignIn } from '../components/PhoneSync'
 import { MarketSetup } from '../components/MarketSetup'
 import { DonateBanner, FinishButton, MissingWeeksTab, RequestsView, WeekStrip } from '../components/MarketRequests'
 import { Button, Card, Empty, Input, Menu, MenuItem, Pill, Segmented, Spinner, cx } from '../components/ui'
@@ -41,7 +42,9 @@ export function Market({ courseId }: { courseId?: string }) {
       <Shell>
         <PageTitle eyebrow={<BackToCourses />} title="Marketplace">Courses other people have made in Studywise. Add a week to your own course without generating anything.</PageTitle>
         <div className="max-w-2xl">
-          {IS_MOBILE ? (
+          {IS_SITE ? (
+            <SiteSignIn onDone={check} />
+          ) : IS_MOBILE ? (
             <div className="flex flex-col items-start gap-3">
               <p className="text-muted">The phone reaches the marketplace through your computer. Open Studywise there, connect it in Settings → Devices &amp; marketplace, and check your phone is paired.</p>
               <Button onClick={check}>Try again</Button>
@@ -86,9 +89,12 @@ function MarketList() {
         title="Marketplace"
         actions={
           <>
-            <Button onClick={() => void publishAllToMarket()} title="Publish every week you’ve written, from all your courses">
-              <Upload className="size-4" /> Publish all my courses
-            </Button>
+            {/* Publishing sends the slides too, so it's done in the app (the website has none). */}
+            {!IS_SITE && (
+              <Button onClick={() => void publishAllToMarket()} title="Publish every week you’ve written, from all your courses">
+                <Upload className="size-4" /> Publish all my courses
+              </Button>
+            )}
             <Segmented
               value={view}
               onChange={setView}
@@ -127,7 +133,7 @@ function MarketList() {
             />
           </div>
           {/* Always here: weeks people are waiting for (your usage can make them), and your own missing weeks. */}
-          <DonateBanner onWanted={() => setView('wanted')} onMissing={() => setView('missing')} />
+          {!IS_SITE && <DonateBanner onWanted={() => setView('wanted')} onMissing={() => setView('missing')} />}
           {error && <div className="mb-4 rounded-lg bg-bad-soft px-3 py-2 text-[0.9rem] text-bad">{error}</div>}
           {!courses && !error && <Spinner />}
           {courses?.length === 0 && (
@@ -334,12 +340,15 @@ function WeekGroupRow({ g, copies, onAdded, onRemoved, finish, onAsked }: { g: W
       </button>
       {open && (
         <div className="flex flex-col gap-2 border-t border-line p-3">
-          <div className="flex flex-wrap items-center gap-3 rounded-lg bg-surface-2 px-3 py-2.5 text-[0.88rem]">
-            <span className="min-w-0 flex-1 text-muted">Several versions of the same week? Merge them into one with everything from each, for everyone.</span>
-            <Button size="sm" loading={merging} onClick={merge}>
-              <Merge className="size-4" /> Merge into one
-            </Button>
-          </div>
+          {/* Merging needs the AI: not on the website. */}
+          {!IS_SITE && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-surface-2 px-3 py-2.5 text-[0.88rem]">
+              <span className="min-w-0 flex-1 text-muted">Several versions of the same week? Merge them into one with everything from each, for everyone.</span>
+              <Button size="sm" loading={merging} onClick={merge}>
+                <Merge className="size-4" /> Merge into one
+              </Button>
+            </div>
+          )}
           {g.versions.map((v) => (
             <WeekRow key={v.id} w={v} copy={copies[v.id]} onAdded={onAdded} onRemoved={onRemoved} finish={finish} onAsked={onAsked} />
           ))}
@@ -588,10 +597,16 @@ function MyWeeks() {
   if (!weeks.length)
     return (
       <Empty icon={<Store className="size-8" />} title="You haven’t published anything">
-        <p className="mb-4">Publish every course you’ve made at once, or one week at a time from a week’s ⋯ menu.</p>
-        <Button variant="primary" onClick={() => void publishAllToMarket()}>
-          <Upload className="size-4" /> Publish all my courses
-        </Button>
+        {IS_SITE ? (
+          <p>Publish your courses from the Studywise app on your computer.</p>
+        ) : (
+          <>
+            <p className="mb-4">Publish every course you’ve made at once, or one week at a time from a week’s ⋯ menu.</p>
+            <Button variant="primary" onClick={() => void publishAllToMarket()}>
+              <Upload className="size-4" /> Publish all my courses
+            </Button>
+          </>
+        )}
       </Empty>
     )
   return (

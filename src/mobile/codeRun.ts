@@ -10,6 +10,7 @@ import { idb } from './idb'
 import { deviceId, type SqlDb } from '../main/sync/engine'
 import workerSource from '../../resources/coderun/worker.js?raw'
 import hostSource from '../../resources/coderun/host.js?raw'
+import { coderunFrameHtml } from './coderunFrame'
 
 type Row = { version: string; bytes: number; installed_at: string }
 type Files = Record<string, Uint8Array>
@@ -87,9 +88,6 @@ export async function removeAddon(id: CodeAddonId): Promise<AddonState[]> {
   return addonStates()
 }
 
-const CSP = "default-src 'none'; script-src 'unsafe-inline' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'"
-const LISTEN = `addEventListener('message', async (e) => { if (e.source !== parent) return; const m = e.data; parent.postMessage({ run: m.run, result: await window.__run(m.source, m.addon, m.request, m.bytes, m.limits) }, '*') }); parent.postMessage({ ready: true }, '*')`
-
 let queue: Promise<unknown> = Promise.resolve()
 let seq = 0
 
@@ -110,7 +108,9 @@ async function run(request: RunRequest): Promise<RunResult> {
   // Scripts only, and not as this app's origin.
   frame.setAttribute('sandbox', 'allow-scripts')
   frame.style.display = 'none'
-  frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${CSP}"><script>${hostSource}\n${LISTEN}</script>`
+  // The website serves the frame as a file (see coderunFrame.ts); the phone writes it in.
+  if (__SITE__) frame.src = '/coderun.html'
+  else frame.srcdoc = coderunFrameHtml(hostSource)
   return new Promise<RunResult>((resolve) => {
     const finish = (r: RunResult) => {
       clearTimeout(timer)

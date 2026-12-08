@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { GraduationCap, Plus, FileText, X, Upload, Copy, Merge, CalendarDays, ChevronRight, ListChecks, Store } from 'lucide-react'
 import { confirmDialog } from '../lib/dialogs'
-import { IS_MOBILE } from '../lib/platform'
+import { IS_MOBILE, IS_SITE } from '../lib/platform'
 import { currentWeekNumber, currentWeekToReview, type CourseFocus, type CourseSummary } from '@shared/course'
 import { CourseFocusPicker } from '../components/CourseFocus'
 import { useStore, toast } from '../lib/store'
@@ -91,13 +91,18 @@ export function Courses() {
                 <Store className="size-4" /> Marketplace
               </Button>
             )}
-            <Button variant="primary" onClick={() => openNew([])}>
-              <Plus className="size-4" /> New course
-            </Button>
+            {/* A new course is planned and written by the AI: in the app. The website gets courses from the marketplace. */}
+            {!IS_SITE && (
+              <Button variant="primary" onClick={() => openNew([])}>
+                <Plus className="size-4" /> New course
+              </Button>
+            )}
           </>
         }
       >
-        {IS_MOBILE
+        {IS_SITE
+          ? 'Your courses from the Studywise app, and any you add from the marketplace. Learn each topic in short sections, with flashcards and questions as you go.'
+          : IS_MOBILE
           ? 'Your courses from Studywise on your computer. Learn each topic in short sections, with flashcards and questions as you go.'
           : 'Make a course for a module, then add each week’s slides, transcripts and readings as you go. Claude splits every week into topics and teaches each one in short sections, with questions as you go.'}
       </PageTitle>
@@ -113,10 +118,21 @@ export function Courses() {
       )}
       {courses && courses.length === 0 && (
         <Empty icon={<GraduationCap className="size-8" />} title="No courses yet">
-          <p className="mb-4">{IS_MOBILE ? 'Courses on your computer show up here when your phone syncs. You can make one here too, while your computer is connected.' : 'Start with week 1, or with nothing at all, and add weeks as the module goes on.'}</p>
-          <Button variant="primary" onClick={() => openNew([])}>
-            <Plus className="size-4" /> New course
-          </Button>
+          {IS_SITE ? (
+            <>
+              <p className="mb-4">Add a course someone has made from the marketplace, or make one in the Studywise app and it shows up here.</p>
+              <Button variant="primary" onClick={() => go({ name: 'market' })}>
+                <Store className="size-4" /> Marketplace
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="mb-4">{IS_MOBILE ? 'Courses on your computer show up here when your phone syncs. You can make one here too, while your computer is connected.' : 'Start with week 1, or with nothing at all, and add weeks as the module goes on.'}</p>
+              <Button variant="primary" onClick={() => openNew([])}>
+                <Plus className="size-4" /> New course
+              </Button>
+            </>
+          )}
         </Empty>
       )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

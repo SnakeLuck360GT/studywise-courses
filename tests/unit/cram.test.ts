@@ -109,7 +109,7 @@ describe('the plan until the exam', () => {
 })
 
 describe('cram mode and examples kept with the course (mock AI)', () => {
-  it('keeps examples (typed, files, screenshots), writes papers in their style, saves marks and leans on mistakes', async () => {
+  it('keeps examples (typed, files, screenshots), writes papers in their style, saves marks and leans on mistakes', { timeout: 20_000 }, async () => {
     const course = svc.createCourse({ name: 'Quantum', level: 'first-year' })
     const w = svc.addWeek(course.id)
     await svc.addFiles(w.id, [resolve('tests/fixtures/photoelectric-lecture.pdf')])

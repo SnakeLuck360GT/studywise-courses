@@ -52,6 +52,8 @@ function cloudClient(): SyncClient | null {
 }
 /** Syncing through the cloud (the marketplace server), so its terms of use apply here. */
 export const hasCloud = () => !!cloudAuth()
+/** The cloud's address and key: on the website, the account you signed in with, which is also your marketplace account. */
+export const cloudAccount = () => cloudAuth()
 
 /** The cloud server's terms of use and whether this account has accepted them (null: no cloud, or a server without terms). */
 export async function cloudTerms(): Promise<MarketTerms | null> {

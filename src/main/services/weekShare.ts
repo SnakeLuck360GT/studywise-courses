@@ -203,8 +203,27 @@ function previewOf(j: WeekJson): WeekPreview {
   }
 }
 
+// The website has no disk: a downloaded week is held in memory under a made-up
+// name, and its slides and files aren't brought in (the website can't show them).
+const held = new Map<string, Uint8Array>()
+let filesOnDisk = true
+/** No disk here (the website): weeks are held in memory, and come in without their files. */
+export function noFilesOnDisk(): void {
+  filesOnDisk = false
+}
+export const weekFilesOnDisk = () => filesOnDisk
+/** Holds a week's bytes in memory; the name it gives goes wherever a .studyweek file's path would. */
+export function holdWeek(bytes: Uint8Array): string {
+  const name = `memory:${randomUUID()}.studyweek`
+  held.set(name, bytes)
+  return name
+}
+export function dropHeldWeek(name: string): void {
+  held.delete(name)
+}
+
 async function readWeek(file: string): Promise<{ zip: JSZip; json: WeekJson }> {
-  const zip = await JSZip.loadAsync(readFileSync(file))
+  const zip = await JSZip.loadAsync(held.get(file) ?? readFileSync(file))
   const entry = zip.file('week.json')
   if (!entry) throw new Error('This isn’t a shared Studywise week.')
   const json = JSON.parse(await entry.async('string')) as WeekJson
@@ -328,7 +347,7 @@ export async function importWeek(
   // slides): their topics use yours, and the file isn't added a second time.
   const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
   const sameAs = new Map<string, { id: string; name: string }>() // their file id → yours
-  if (into) {
+  if (into && filesOnDisk) {
     const mine = (d.prepare('SELECT id, name, path FROM course_files WHERE week_id = ?').all(week.id) as { id: string; name: string; path: string }[]).filter((f) => existsSync(f.path))
     const byHash = new Map(mine.map((f) => [sha(readFileSync(f.path)), f]))
     for (const f of json.files) {
@@ -362,7 +381,7 @@ export async function importWeek(
   // Keys appear as "w3t1" in rows, and as \"w3t1\" inside each topic's plan (JSON stored as text).
   const rekey = (s: string) => s.replace(/(\\?")(w\d+t\d+)(\\?")/g, (m, q1: string, k: string, q2: string) => (keyMap.has(k) ? `${q1}${keyMap.get(k)}${q2}` : m))
 
-  const files = JSON.parse(swap(JSON.stringify(json.files))) as Row[]
+  const files = filesOnDisk ? (JSON.parse(swap(JSON.stringify(json.files))) as Row[]) : []
   const topics = JSON.parse(rekey(swap(JSON.stringify(json.topics)))) as Row[]
   const cards = JSON.parse(swap(JSON.stringify(json.cards))) as Row[]
   for (const t of topics) {
@@ -374,7 +393,7 @@ export async function importWeek(
   const taken = new Set(course.weeks.flatMap((w) => w.files.map((f) => f.name.toLowerCase())))
   const renamed = new Map<string, string>()
   const dir = join(paths.courses, courseId, 'files')
-  mkdirSync(dir, { recursive: true })
+  if (filesOnDisk) mkdirSync(dir, { recursive: true })
   const fileRows: { row: Row; from: string; to: string }[] = []
   for (const [i, f] of files.entries()) {
     const yours = sameAs.get(String(json.files[i].id).toLowerCase())

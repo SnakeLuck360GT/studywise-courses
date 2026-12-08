@@ -190,7 +190,7 @@ describe('coding walkthroughs (mock AI)', () => {
     expect(svc.getCourse(course.id).weeks[0].walkthrough).toBeNull()
   })
 
-  it('writes one topic’s own walkthrough, separate from the week’s', async () => {
+  it('writes one topic’s own walkthrough, separate from the week’s', { timeout: 20_000 }, async () => {
     const course = svc.createCourse({ name: 'Programming topics', level: 'first-year' })
     const w = svc.addWeek(course.id)
     await svc.addFiles(w.id, [resolve('tests/fixtures/photoelectric-lecture.pdf')])

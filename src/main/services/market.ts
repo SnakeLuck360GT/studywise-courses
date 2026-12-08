@@ -10,7 +10,7 @@ import { getSetting, setSetting } from '../db/repo'
 import { getSecret, setSecret } from '../secrets'
 import { getDb } from '../db'
 import { deleteWeek, getCourse as localCourse, setCoursePrivate, setWeekPrivate, updateWeekFrom, weekFingerprint } from './course'
-import { importWeek, weekContentHash, weekZip } from './weekShare'
+import { dropHeldWeek, holdWeek, importWeek, weekContentHash, weekFilesOnDisk, weekZip } from './weekShare'
 import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
@@ -604,11 +604,20 @@ export async function contributeTo(remoteWeekId: string, weekId: string, ctx?: J
 /** Download a published week to a temporary .studyweek file, to import like a shared week. */
 export async function download(remoteWeekId: string): Promise<string> {
   const res = await send(`/api/weeks/${encodeURIComponent(remoteWeekId)}/file`, { timeoutMs: 10 * 60_000 })
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  // The website has no disk: held in memory under a name that stands for the file.
+  if (!weekFilesOnDisk()) return holdWeek(bytes)
   const dir = join(tmpdir(), 'studywise-market')
   mkdirSync(dir, { recursive: true })
   const file = join(dir, `${remoteWeekId.replace(/[^\w-]/g, '')}.studyweek`)
-  writeFileSync(file, Buffer.from(await res.arrayBuffer()))
+  writeFileSync(file, bytes)
   return file
+}
+
+/** Done with a downloaded week: the temporary file goes (or the bytes held in memory). */
+export function discardDownload(file: string): void {
+  dropHeldWeek(file)
+  rmSync(file, { force: true })
 }
 
 const added = () => getSetting<Record<string, { weekId: string; at: string }>>(ADDED_SETTING, {})
@@ -641,7 +650,7 @@ export async function updateFromMarket(
     recordAdded(remoteWeekId, copy.weekId, opts.mine, opts.marketCourseId)
     return { ...r, week: copy.week, course: copy.course, fellBack: fresh.fellBack }
   } finally {
-    rmSync(file, { force: true })
+    discardDownload(file)
   }
 }
 
@@ -806,7 +815,7 @@ export async function addPlanned(plans: AddPlan[], ctx: JobContext, levels?: str
       } catch (e) {
         failed.push(`${name}: ${(e as Error).message}`)
       } finally {
-        if (file) rmSync(file, { force: true })
+        if (file) discardDownload(file)
       }
     }
   }

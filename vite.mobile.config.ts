@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto'
 import { defineConfig, normalizePath, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { coderunFrameHtml } from './src/mobile/coderunFrame'
 
 const r = (p: string) => resolve(__dirname, p)
 const pkg = JSON.parse(readFileSync(r('package.json'), 'utf8')) as { version: string }
@@ -63,8 +64,11 @@ function siteApp(): Plugin {
         ].join('\n    ')
       ),
     generateBundle(_, bundle) {
+      // The code add-ons' frame, as a file with its own policy (see src/mobile/coderunFrame.ts).
+      const coderun = coderunFrameHtml(readFileSync(r('resources/coderun/host.js'), 'utf8'))
+      this.emitFile({ type: 'asset', fileName: 'coderun.html', source: coderun })
       const files = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort().map((f) => `/${f}`)
-      const build = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12)
+      const build = createHash('sha256').update(files.join('\n')).update(coderun).digest('hex').slice(0, 12)
       const source = readFileSync(r('src/mobile/sw.js'), 'utf8').replace('__BUILD__', build).replace('__FILES__', JSON.stringify(files))
       this.emitFile({ type: 'asset', fileName: 'sw.js', source })
     }

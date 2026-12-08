@@ -56,16 +56,18 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return
 
   if (req.mode === 'navigate') {
+    // The code add-ons' frame (/coderun.html) is a page of its own: kept under its own name, not as the app.
+    const key = url.pathname === '/coderun.html' ? '/coderun.html' : '/'
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res.status === 200) {
             const copy = res.clone()
-            caches.open(PAGES).then((c) => c.put('/', copy)).catch(() => {})
+            caches.open(PAGES).then((c) => c.put(key, copy)).catch(() => {})
           }
           return res
         })
-        .catch(async () => (await caches.match('/', { cacheName: PAGES })) ?? Response.error())
+        .catch(async () => (await caches.match(key, { cacheName: PAGES })) ?? Response.error())
     )
     return
   }
