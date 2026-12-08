@@ -1,0 +1,54 @@
+# Maintainer: Mohit Jena <mohitkjena@gmail.com>
+
+pkgname=studywise-courses
+pkgver=1.27.3
+pkgrel=1
+pkgdesc='Bite-sized courses from your lecture slides and transcripts, plus flashcards and notes, powered by your local Claude Code'
+arch=('x86_64')
+url='https://github.com/SnakeLuck360GT/studywise-courses'
+license=('MIT')
+# The app needs Electron 45, newer than any electronNN in the repos, so
+# electron-builder bundles it.
+depends=('alsa-lib' 'at-spi2-core' 'gtk3' 'libcups' 'libdrm' 'libxkbcommon' 'libxss' 'libxtst' 'mesa' 'nss' 'xdg-utils')
+makedepends=('git' 'nodejs' 'npm')
+optdepends=('claude-code: generate courses with your local Claude Code')
+options=('!strip' '!debug')
+source=("git+$url.git#tag=v$pkgver"
+        "$pkgname.desktop")
+# The tag pins the source; scripts/release.sh bumps pkgver without makepkg.
+sha256sums=('SKIP'
+            '84ac1aee284822fc7c9b06ef02c16bdd75d0755318d507fcbf4a29b991ab0d10')
+
+_env() {
+  export npm_config_cache="$srcdir/npm-cache"
+  export ELECTRON_CACHE="$srcdir/electron-cache"
+  export ELECTRON_BUILDER_CACHE="$srcdir/electron-builder-cache"
+}
+
+prepare() {
+  cd "$pkgname"
+  _env
+  npm ci --no-audit --no-fund
+}
+
+build() {
+  cd "$pkgname"
+  _env
+  npm run build
+  npx electron-builder --config electron-builder.config.cjs --linux dir --x64 --publish never
+}
+
+package() {
+  cd "$pkgname"
+
+  install -d "$pkgdir/usr/lib/$pkgname" "$pkgdir/usr/bin"
+  cp -a release/linux-unpacked/. "$pkgdir/usr/lib/$pkgname/"
+  # better-sqlite3 ships prebuilds for every platform; keep only ours.
+  find "$pkgdir/usr/lib/$pkgname/resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds" \
+    -name '*.node' ! -name 'linux-x64.node' -delete
+  ln -s "/usr/lib/$pkgname/$pkgname" "$pkgdir/usr/bin/$pkgname"
+
+  install -Dm644 "$srcdir/$pkgname.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
+  install -Dm644 build/icon.png "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/$pkgname.png"
+  install -Dm644 build/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$pkgname.svg"
+}

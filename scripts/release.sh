@@ -86,4 +86,15 @@ done
 # Publish it (and make it the latest release): installed copies pick it up from here.
 api -X PATCH "https://api.github.com/repos/$REPO/releases/$id" -d '{"draft":false,"make_latest":"true"}' >/dev/null
 
+# Point the Arch PKGBUILD at the new tag (makepkg reads the one on the branch,
+# not the copy inside the tag, so this can come after tagging).
+PKGBUILD=packaging/arch/PKGBUILD
+if ! grep -q "^pkgver=${VERSION#v}$" "$PKGBUILD"; then
+  node -e 'const fs=require("fs"),[f,v]=process.argv.slice(1);fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace(/^pkgver=.*$/m,"pkgver="+v).replace(/^pkgrel=.*$/m,"pkgrel=1"))' "$PKGBUILD" "${VERSION#v}"
+  git add "$PKGBUILD"
+  git commit -q -m "PKGBUILD for $VERSION" -- "$PKGBUILD"
+  git push -q origin HEAD || echo "Committed the PKGBUILD for $VERSION but couldn't push it: push it yourself."
+  echo "PKGBUILD now builds $VERSION"
+fi
+
 echo "Done: https://github.com/$REPO/releases/tag/$VERSION"
