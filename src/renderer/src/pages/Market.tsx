@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Download, FileText, Flag, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Download, FileText, Flag, ListChecks, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users } from 'lucide-react'
 import { authorsText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
 import { NOTE_LEVELS, NOTE_LEVEL_INFO, isNoteLevel } from '@shared/course'
 import { api, errorText } from '../lib/api'
-import { addMarketWeek, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
+import { addMarketWeek, testText, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
 import { askText, chooseDialog, confirmDialog } from '../lib/dialogs'
 import { canMergeNow } from '../lib/courseFlows'
 import { toast, useStore } from '../lib/store'
 import { Shell, PageTitle } from '../components/Shell'
 import { IS_MOBILE, IS_SITE } from '../lib/platform'
+import { newsCount, newsForMarketCourse, refreshMarketNews, seeMarketNews, useMarketNews } from '../lib/marketNews'
 import { SiteSignIn } from '../components/PhoneSync'
 import { MarketSetup } from '../components/MarketSetup'
 import { DonateBanner, FinishButton, MissingWeeksTab, RequestsView, WeekStrip } from '../components/MarketRequests'
@@ -66,6 +67,9 @@ function MarketList() {
   const [courses, setCourses] = useState<MarketCourse[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const missing = useMissingWeeks(view === 'all' ? courses : null)
+  // What's new for courses you've added from the marketplace (looked at again each time you come here).
+  const news = useMarketNews((s) => s.news)
+  useEffect(() => void refreshMarketNews(), [])
 
   useEffect(() => {
     if (view !== 'all') return
@@ -154,9 +158,10 @@ function MarketList() {
                     <DownloadMenu course={c} />
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 text-[0.85rem] text-muted">
+                <div className="flex flex-wrap items-center gap-1.5 text-[0.85rem] text-muted">
                   <Users className="size-3.5" /> {authorsText(c.authors)}
                   {c.mine && <Pill tone="accent">Has your weeks</Pill>}
+                  <CardNews news={newsForMarketCourse(news, c.id)} />
                 </div>
                 <div className="text-[0.88rem] text-muted">
                   {plural(c.weekCount, 'week')} · {plural(c.topicCount, 'topic')} · {plural(c.cardCount, 'flashcard')}
@@ -245,6 +250,13 @@ function MarketCoursePage({ id }: { id: string }) {
   const version = useStore((s) => s.version)
   useEffect(() => void load(), [id, version])
   useEffect(loadFinish, [id, version])
+  // What was new here when you opened it stays marked while you're here; opening it counts as seeing it.
+  const [fresh] = useState(() => new Set(newsForMarketCourse(useMarketNews.getState().news, id)?.newWeeks.map((w) => w.id) ?? []))
+  useEffect(() => void seeMarketNews(id), [id])
+  const added = () => {
+    copies.reload()
+    void refreshMarketNews()
+  }
 
   const back = (
     <button className="inline-flex items-center gap-1 hover:text-ink" onClick={() => go({ name: 'market' })}>
@@ -282,12 +294,13 @@ function MarketCoursePage({ id }: { id: string }) {
       <div className="flex flex-col gap-3">
         {weeksByWeek(c.weeks).map((g) =>
           g.versions.length === 1 ? (
-            <WeekRow key={g.versions[0].id} w={g.versions[0]} copy={copies.map[g.versions[0].id]} onAdded={copies.reload} onRemoved={load} finish={finish} onAsked={loadFinish} />
+            <WeekRow key={g.versions[0].id} w={g.versions[0]} copy={copies.map[g.versions[0].id]} isNew={fresh.has(g.versions[0].id)} onAdded={added} onRemoved={load} finish={finish} onAsked={loadFinish} />
           ) : (
-            <WeekGroupRow key={g.key} g={g} copies={copies.map} onAdded={copies.reload} onRemoved={load} finish={finish} onAsked={loadFinish} />
+            <WeekGroupRow key={g.key} g={g} copies={copies.map} fresh={fresh} onAdded={added} onRemoved={load} finish={finish} onAsked={loadFinish} />
           )
         )}
       </div>
+      <TestsSection weeks={c.weeks} copies={copies.map} onAdded={added} />
     </Shell>
   )
 }
@@ -296,7 +309,7 @@ function MarketCoursePage({ id }: { id: string }) {
  * Several people have generated the same week: one row for the week, with how
  * many people made it. Open it to see every version, each with its own Add.
  */
-function WeekGroupRow({ g, copies, onAdded, onRemoved, finish, onAsked }: { g: WeekGroup<MarketWeek>; copies: Record<string, MarketCopy>; onAdded: () => void; onRemoved: () => void; finish?: Record<string, WeekRequest>; onAsked?: () => void }) {
+function WeekGroupRow({ g, copies, fresh, onAdded, onRemoved, finish, onAsked }: { g: WeekGroup<MarketWeek>; copies: Record<string, MarketCopy>; fresh?: Set<string>; onAdded: () => void; onRemoved: () => void; finish?: Record<string, WeekRequest>; onAsked?: () => void }) {
   const [open, setOpen] = useState(false)
   const [merging, setMerging] = useState(false)
   const downloads = g.versions.reduce((n, v) => n + v.downloads, 0)
@@ -350,7 +363,7 @@ function WeekGroupRow({ g, copies, onAdded, onRemoved, finish, onAsked }: { g: W
             </div>
           )}
           {g.versions.map((v) => (
-            <WeekRow key={v.id} w={v} copy={copies[v.id]} onAdded={onAdded} onRemoved={onRemoved} finish={finish} onAsked={onAsked} />
+            <WeekRow key={v.id} w={v} copy={copies[v.id]} isNew={fresh?.has(v.id)} onAdded={onAdded} onRemoved={onRemoved} finish={finish} onAsked={onAsked} />
           ))}
         </div>
       )}
@@ -430,7 +443,7 @@ function DownloadMenu({ course }: { course: MarketCourse }) {
 }
 
 /** finish: open requests to write the rest of a week, by week (a button to ask, or vote, shows on weeks with unwritten topics). */
-function WeekRow({ w, copy, onAdded, onRemoved, finish, onAsked }: { w: MarketWeek; copy?: MarketCopy; onAdded: () => void; onRemoved: () => void; finish?: Record<string, WeekRequest>; onAsked?: () => void }) {
+function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: MarketWeek; copy?: MarketCopy; isNew?: boolean; onAdded: () => void; onRemoved: () => void; finish?: Record<string, WeekRequest>; onAsked?: () => void }) {
   const go = useStore((s) => s.go)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -494,6 +507,11 @@ function WeekRow({ w, copy, onAdded, onRemoved, finish, onAsked }: { w: MarketWe
                 by {authorsText(w.authors ?? [w.author])}
                 {w.mine && !w.merged && ' (you)'}
               </span>
+              {isNew && !copy && (
+                <span className="ml-2 align-middle" title="New since you last looked: your course doesn’t have this week yet">
+                  <Pill tone="accent">New</Pill>
+                </span>
+              )}
               {w.merged && (
                 <span className="ml-2 align-middle" title={`${(w.authors ?? []).length || 'Several'} people’s versions merged into one${w.mine ? ', by you' : ''}`}>
                   <Pill tone="accent">
@@ -566,6 +584,14 @@ function WeekRow({ w, copy, onAdded, onRemoved, finish, onAsked }: { w: MarketWe
               )}
             </div>
           ))}
+          {w.test && (
+            <div className="flex items-center gap-1.5 border-t border-line pt-3 text-[0.88rem]">
+              <ListChecks className="size-4 text-accent" />
+              <span>
+                <span className="font-medium">End-of-week test:</span> <span className="text-muted">{testText(w.test)}. It comes with the week.</span>
+              </span>
+            </div>
+          )}
           {w.files.length > 0 && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 text-[0.84rem] text-muted">
               {w.files.map((f) => (
@@ -578,6 +604,66 @@ function WeekRow({ w, copy, onAdded, onRemoved, finish, onAsked }: { w: MarketWe
         </div>
       )}
     </div>
+  )
+}
+
+/** "3 new" on a marketplace course card: weeks your course doesn't have yet, and updates to ones you added. */
+function CardNews({ news }: { news: ReturnType<typeof newsForMarketCourse> }) {
+  if (!news) return null
+  const what = [news.newWeeks.length && `${news.newWeeks.length} new`, news.updated.length && `${news.updated.length} updated`].filter(Boolean).join(' · ')
+  return (
+    <span title={`For ${plural(newsCount(news), 'week')} of your course`}>
+      <Pill tone="accent">{what}</Pill>
+    </span>
+  )
+}
+
+/**
+ * The course's end-of-week tests, together: each comes with its week when you
+ * add it (and an update brings a changed one). Only when some week has one.
+ */
+function TestsSection({ weeks, copies, onAdded }: { weeks: MarketWeek[]; copies: Record<string, MarketCopy>; onAdded: () => void }) {
+  const go = useStore((s) => s.go)
+  const [busy, setBusy] = useState<string | null>(null)
+  const withTests = weeks.filter((w) => w.test).sort((a, b) => a.number - b.number || a.label.localeCompare(b.label, undefined, { numeric: true }))
+  if (!withTests.length) return null
+  const add = async (w: MarketWeek) => {
+    setBusy(w.id)
+    if (await addMarketWeek(w)) onAdded()
+    setBusy(null)
+  }
+  return (
+    <section className="mt-8">
+      <h2 className="flex items-center gap-2 text-lg font-semibold">
+        <ListChecks className="size-5 text-accent" /> End-of-week tests
+      </h2>
+      <p className="mt-1 mb-3 text-[0.9rem] text-muted">Each comes with its week when you add it: open the week and take the test from there.</p>
+      <div className="overflow-hidden rounded-xl border border-line bg-surface">
+        {withTests.map((w, i) => {
+          const copy = copies[w.id]
+          return (
+            <div key={w.id} className={cx('flex flex-wrap items-center gap-3 px-4 py-3', i > 0 && 'border-t border-line')}>
+              <div className="min-w-0 flex-1">
+                <div className="font-medium">
+                  {w.label}
+                  <span className="ml-2 text-[0.86rem] font-normal text-muted">by {authorsText(w.authors ?? [w.author])}</span>
+                </div>
+                <div className="text-[0.86rem] text-muted">{testText(w.test!, true).replace(/^a /, 'A ')}</div>
+              </div>
+              {copy ? (
+                <Button size="sm" variant="outline" onClick={() => go({ name: 'weektest', courseId: copy.courseId, weekId: copy.weekId })} title={`In ${copyText(copy)}`}>
+                  <ListChecks className="size-4" /> Take it
+                </Button>
+              ) : (
+                <Button size="sm" variant="primary" loading={busy === w.id} onClick={() => void add(w)}>
+                  <Download className="size-4" /> Add the week
+                </Button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 

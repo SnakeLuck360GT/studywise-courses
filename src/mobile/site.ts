@@ -57,6 +57,8 @@ export function siteHandlers(emit: (ev: unknown) => void): Record<string, Fn> {
     'market.published': () => market.publishedWeeks(),
     'market.copies': () => market.copies(),
     'market.linkedCourses': (i: { ids: string[] }) => market.linkedCourses(i.ids),
+    'market.news': () => market.news(),
+    'market.seeNews': async (i: { id: string }) => market.seeNews(await market.getCourse(i.id)),
     'market.announcement': () => market.announcement(),
     'market.report': (i: { id: string; reason: string; note?: string }) => market.report(i.id, i.reason, i.note ?? ''),
     'market.similar': (i: { weekId: string }) => market.similar(i.weekId),
@@ -90,7 +92,8 @@ export function siteHandlers(emit: (ev: unknown) => void): Record<string, Fn> {
     'profile.whoami': () => profileBoard.whoami(),
     'profile.leaderboard': () => profileBoard.leaderboard(),
     'profile.player': (i: { name: string }) => profileBoard.player(i.name),
-    // A week from the marketplace (downloaded above) into your library.
+    // A week from the marketplace (downloaded above) into your library: what's in it, then adding it.
+    'courses.previewWeek': async (i?: { file?: string }) => (i?.file ? { file: i.file, ...(await weekShare.previewWeek(i.file)) } : null),
     'courses.importWeek': async (i: { file: string; courseId: string | null; weekId?: string; market?: { id: string; mine: boolean; courseId?: string }; levels?: string[] }) => {
       try {
         const r = await weekShare.importWeek(i.file, i.weekId ? { weekId: i.weekId } : i.courseId ? { courseId: i.courseId } : { newCourse: true }, { levels: i.levels })

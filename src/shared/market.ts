@@ -53,6 +53,8 @@ export interface MarketWeek {
   writtenCount: number
   cardCount: number
   files: { name: string; size: number }[]
+  /** Its end-of-week test, which comes with the week when it's added. Null when it has none; missing from older marketplaces. */
+  test?: { questions: number; difficulty: string | null } | null
   /** Size of the download in bytes. */
   size: number
   plannedWith: ModelChoice | null
@@ -61,6 +63,29 @@ export interface MarketWeek {
   createdAt: string
   updatedAt: string
   mine: boolean
+}
+
+/** A week you added that the marketplace has a newer version of (your copy is older than its last update). */
+export const isOutdated = (w: Pick<MarketWeek, 'updatedAt'>, copy?: MarketCopy) => copy?.how === 'added' && !!copy.at && new Date(w.updatedAt) > new Date(copy.at)
+
+/** Which marketplace weeks you've looked at (by id: the version you saw), so what's new stops counting. Synced. */
+export const NEWS_SEEN_SETTING = 'market.newsSeen'
+
+/**
+ * What's new on the marketplace for courses you've added from it: weeks your
+ * course doesn't have yet, and newer versions of weeks you added. Each stops
+ * counting once you've opened that course on the marketplace.
+ */
+export interface MarketNews {
+  courses: {
+    marketCourseId: string
+    name: string
+    /** Your course its weeks go into. */
+    courseId: string
+    newWeeks: { id: string; label: string }[]
+    updated: { id: string; label: string }[]
+  }[]
+  count: number
 }
 
 export interface MarketCourse {

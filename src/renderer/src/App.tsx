@@ -49,6 +49,7 @@ import { AWAY_REMINDER_SETTING } from './lib/awayReminder'
 import { offerCloudSync } from './components/PhoneSync'
 import { MobileTopBar, MobileTabBar, MobileOnboarding, STUDY_ROUTES } from './components/MobileShell'
 import { startProfile, onProfileGains } from './lib/profile'
+import { refreshMarketNews, startMarketNews } from './lib/marketNews'
 import { AchievementSlides, Celebrations } from './components/ProfileBits'
 
 const pages = {
@@ -146,6 +147,11 @@ export function App() {
     if (route.name === 'deck' || (route.name === 'notes' && route.id)) void api.settings.set({ key: 'ui.lastRoute', value: route.name === 'deck' ? { name: 'deck', id: route.id } : route })
   }, [route, ready])
 
+  // What's new on the marketplace for courses you've added from it (the Marketplace badge).
+  useEffect(() => {
+    if (ready) startMarketNews()
+  }, [ready])
+
   // The mouse's back and forward buttons.
   useEffect(() => installMouseHistoryNav(), [])
 
@@ -234,6 +240,7 @@ export function App() {
               const r = j.result as { added: number; failed: string[] } | null
               if (r) toast(`Added ${r.added} week${r.added === 1 ? '' : 's'} from the marketplace${r.failed.length ? `; ${r.failed.length} didn’t download` : ''}`, r.failed.length ? 'info' : 'good')
               if (r?.added) void offerForLibrary()
+              void refreshMarketNews()
             }
           }
           // Merging marketplace copies: the course page shows the merged week once it's up.

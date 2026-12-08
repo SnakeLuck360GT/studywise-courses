@@ -141,6 +141,8 @@ export const CHANNELS = [
   'market.published',
   'market.copies',
   'market.linkedCourses',
+  'market.news',
+  'market.seeNews',
   'market.publish',
   'market.publishable',
   'market.publishAll',

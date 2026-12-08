@@ -770,6 +770,10 @@ export const handlers = {
     copies: h(none, () => market.copies()),
     /** Which of your courses each marketplace course's weeks go into (remembered), by marketplace course id. */
     linkedCourses: h(z.object({ ids: z.array(id).max(500) }), (i) => market.linkedCourses(i.ids)),
+    /** What's new on the marketplace for courses you've added from it (the Marketplace badge). */
+    news: h(none, () => market.news()),
+    /** You opened a marketplace course: what's on it stops counting as new. */
+    seeNews: h(z.object({ id }), async (i) => market.seeNews(await market.getCourse(i.id))),
     publish: h(z.object({ weekId: id }), (i) => market.publish(i.weekId)),
     /** Weeks that can be published (every course's, or one course's), and which are new, changed or already up to date. */
     publishable: h(z.object({ courseId: z.string().optional() }).optional(), (i) => market.publishPlan(i?.courseId)),

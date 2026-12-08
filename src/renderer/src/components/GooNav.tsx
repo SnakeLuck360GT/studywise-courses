@@ -9,6 +9,8 @@ import { OfflineButton } from './Offline'
 import { ProfileButton, PetBuddy } from './ProfileBits'
 import { useProfile } from '../lib/profile'
 import { IS_SITE } from '../lib/platform'
+import { useMarketNews } from '../lib/marketNews'
+import { NewsBadge } from './NewsBadge'
 import { SyncChip } from './MobileShell'
 
 // Top navigation. Hovering a link sends three soft blobs after it at slightly
@@ -30,6 +32,8 @@ export function GooNav() {
   const go = useStore((s) => s.go)
   const jobs = useStore((s) => s.jobs)
   const running = jobs.filter((j) => j.status === 'running').length
+  // New weeks and updates on the marketplace for courses you've added from it.
+  const news = useMarketNews((s) => s.news?.count ?? 0)
   const canGoBack = useStore((s) => s.back.length > 0)
   const canGoForward = useStore((s) => s.forward.length > 0)
   const navRef = useRef<HTMLElement>(null)
@@ -218,6 +222,7 @@ export function GooNav() {
               >
                 {l.label}
                 {l.label === 'Settings' && running > 0 && <span className="tabular ml-1.5 inline-grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[0.68rem] leading-4 text-accent-ink">{running}</span>}
+                {l.route.name === 'market' && <NewsBadge count={news} />}
               </button>
             ))}
           </div>
@@ -259,7 +264,10 @@ export function GooNav() {
       <div className={cx('menu-panel no-drag', !fit.collapsed && 'hidden')}>
         {LINKS.map((l) => (
           <button key={l.label} onClick={() => navTo(l.route)}>
-            {l.label}
+            <span>
+              {l.label}
+              {l.route.name === 'market' && <NewsBadge count={news} />}
+            </span>
             <Kbd className="text-muted">{l.key}</Kbd>
           </button>
         ))}

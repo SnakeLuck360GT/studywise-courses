@@ -1,7 +1,7 @@
 import { AUTO_PUBLISH_SETTING, modelLabel, sameCourse, type AddMode, type MarketCopy, type MarketMatch, type MarketModel, type MarketWeek, type PublishableWeek } from '@shared/market'
 import { api, errorText } from './api'
 import { askLevels, chooseDialog, confirmDialog, confirmOrElse, pickDialog } from './dialogs'
-import { NOTE_LEVELS, isNoteLevel, type NoteLevel } from '@shared/course'
+import { NOTE_LEVELS, WEEK_TEST_INFO, isNoteLevel, isWeekTestLevel, type NoteLevel } from '@shared/course'
 import { importSharedWeek } from './weekShare'
 import { toast, useStore } from './store'
 
@@ -13,7 +13,12 @@ export function modelsText(models: MarketModel[]): string {
   return models.map((m) => (models.length > 1 ? `${modelLabel(m)} (${m.count})` : modelLabel(m))).join(', ')
 }
 
-export const weekSummary = (w: MarketWeek) => `${w.writtenCount} of ${plural(w.topicCount, 'topic')} written · ${plural(w.cardCount, 'flashcard')} · ${plural(w.files.length, 'file')}`
+export const weekSummary = (w: MarketWeek) =>
+  `${w.writtenCount} of ${plural(w.topicCount, 'topic')} written · ${plural(w.cardCount, 'flashcard')}${w.test ? ` · ${testText(w.test)}` : ''} · ${plural(w.files.length, 'file')}`
+
+/** "A 12-question test (hard)". */
+export const testText = (t: NonNullable<MarketWeek['test']>, a = false) =>
+  `${a ? 'a ' : ''}${t.questions}-question test${isWeekTestLevel(t.difficulty) ? ` (${WEEK_TEST_INFO[t.difficulty].label.toLowerCase()})` : ''}`
 
 /** Marketplace weeks you already have here, by marketplace week id (none if it can't tell). */
 export const marketCopies = (): Promise<Record<string, MarketCopy>> => api.market.copies().catch(() => ({}))
@@ -62,7 +67,7 @@ export async function pickLevels(weeks: Pick<MarketWeek, 'topics'>[], what: stri
 const fellBackText = (n: number) => (n ? ` ${plural(n, 'topic')} didn’t have a depth you picked, so ${n === 1 ? 'it came' : 'they came'} in at the depth ${n === 1 ? 'it has' : 'they have'}.` : '')
 
 /** Republished (or merged) since you added it: your copy is the older version. */
-export const isOutdated = (w: Pick<MarketWeek, 'updatedAt'>, copy?: MarketCopy) => copy?.how === 'added' && !!copy.at && new Date(w.updatedAt) > new Date(copy.at)
+export { isOutdated } from '@shared/market'
 
 const WHAT_UPDATES =
   'The notes, questions, flashcards and files become the new version’s, in the same week. Your progress carries over: you carry on at the first section you haven’t studied, and a topic you finished stays finished unless it gained sections. Flashcards keep their reviews. Topics the new version no longer has are removed; depths only you have, and cards you made yourself, stay. Nothing is generated.'

@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { GraduationCap, Plus, FileText, X, Upload, Copy, Merge, CalendarDays, ChevronRight, ListChecks, Store } from 'lucide-react'
 import { confirmDialog } from '../lib/dialogs'
 import { IS_MOBILE, IS_SITE } from '../lib/platform'
+import { newsForCourse, useMarketNews } from '../lib/marketNews'
+import { NewsBadge } from '../components/NewsBadge'
+import type { MarketNews } from '@shared/market'
 import { currentWeekNumber, currentWeekToReview, type CourseFocus, type CourseSummary } from '@shared/course'
 import { CourseFocusPicker } from '../components/CourseFocus'
 import { useStore, toast } from '../lib/store'
@@ -66,6 +69,9 @@ function DuplicateCourses() {
 
 export function Courses() {
   const go = useStore((s) => s.go)
+  // New weeks and updates on the marketplace for courses you've added from it.
+  const news = useMarketNews((s) => s.news)
+  const newsTotal = news?.count ?? 0
   const version = useStore((s) => s.version)
   const openNew = useStore((s) => s.openNewCourse)
   const [courses, setCourses] = useState<CourseSummary[] | null>(null)
@@ -89,6 +95,7 @@ export function Courses() {
             {IS_MOBILE && (
               <Button onClick={() => go({ name: 'market' })}>
                 <Store className="size-4" /> Marketplace
+                <NewsBadge count={newsTotal} className="" />
               </Button>
             )}
             {/* A new course is planned and written by the AI: in the app. The website gets courses from the marketplace. */}
@@ -151,10 +158,32 @@ export function Courses() {
             {c.topic_count > 0 && <ProgressBar value={c.done_count / c.topic_count} />}
             <CurrentWeek course={c} current={current} />
             {c.due_count > 0 && <div className="text-[0.85rem] font-semibold text-accent">{c.due_count} recall card{c.due_count === 1 ? '' : 's'} due</div>}
+            <CourseNews items={newsForCourse(news, c.id)} />
           </Card>
         ))}
       </div>
     </Shell>
+  )
+}
+
+/** New weeks or updates on the marketplace for this course: opens it there. */
+function CourseNews({ items }: { items: MarketNews['courses'] }) {
+  const go = useStore((s) => s.go)
+  if (!items.length) return null
+  const fresh = items.reduce((n, c) => n + c.newWeeks.length, 0)
+  const updated = items.reduce((n, c) => n + c.updated.length, 0)
+  const what = [fresh && `${fresh} new week${fresh === 1 ? '' : 's'}`, updated && `${updated} update${updated === 1 ? '' : 's'}`].filter(Boolean).join(' and ')
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        go({ name: 'market', courseId: items[0].marketCourseId })
+      }}
+      className="flex items-center gap-1.5 self-start text-[0.85rem] font-semibold text-accent hover:underline"
+    >
+      <Store className="size-3.5" /> {what} on the marketplace
+    </button>
   )
 }
 

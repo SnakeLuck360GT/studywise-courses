@@ -15,7 +15,7 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
-import { AUTO_PUBLISH_SETTING, IMPORTED_WEEKS_SETTING, planAdd, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
 const KEY_SETTING = 'secret.marketKey' as const
@@ -724,6 +724,40 @@ export async function linkedCourses(marketCourseIds: string[]): Promise<Record<s
     if (copy) out[mc] = copy.courseId
   }
   return out
+}
+
+/** What's new for one marketplace course you've added from (see MarketNews); null when nothing is. */
+function newsFor(remote: MarketCourseFull, courseId: string, have: Record<string, MarketCopy>, seen: Record<string, string>): MarketNews['courses'][number] | null {
+  const local = localCourse(courseId)
+  const unseen = (w: MarketWeek) => seen[w.id] !== w.updatedAt
+  // The weeks "Download missing weeks" would add (one version of each).
+  const plan = planAdd(remote.weeks, local.weeks.map((w) => ({ id: w.id, label: w.label, topics: w.topics.length })), have, courseId, 'missing')
+  const newWeeks = plan.items.filter((i) => unseen(i.week)).map((i) => ({ id: i.week.id, label: i.week.label }))
+  const updated = remote.weeks.filter((w) => have[w.id]?.courseId === courseId && isOutdated(w, have[w.id]) && unseen(w)).map((w) => ({ id: w.id, label: w.label }))
+  return newWeeks.length || updated.length ? { marketCourseId: remote.id, name: remote.name, courseId, newWeeks, updated } : null
+}
+
+/** What's new on the marketplace for the courses you've added from it. Nothing (rather than an error) when it can't be reached. */
+export async function news(): Promise<MarketNews> {
+  if (!isReady()) return { courses: [], count: 0 }
+  const have = copies()
+  const seen = getSetting<Record<string, string>>(NEWS_SEEN_SETTING, {})
+  const exists = getDb().prepare('SELECT 1 FROM courses WHERE id = ?')
+  const out: MarketNews['courses'] = []
+  for (const [marketCourseId, courseId] of Object.entries(links())) {
+    if (!exists.get(courseId)) continue
+    const remote = await getCourse(marketCourseId).catch(() => null)
+    const n = remote && newsFor(remote, courseId, have, seen)
+    if (n) out.push(n)
+  }
+  return { courses: out, count: out.reduce((k, c) => k + c.newWeeks.length + c.updated.length, 0) }
+}
+
+/** You've opened this marketplace course: what's on it now stops counting as new. */
+export function seeNews(remote: Pick<MarketCourseFull, 'weeks'>): void {
+  const seen = getSetting<Record<string, string>>(NEWS_SEEN_SETTING, {})
+  const fresh = remote.weeks.filter((w) => seen[w.id] !== w.updatedAt)
+  if (fresh.length) setSetting(NEWS_SEEN_SETTING, { ...seen, ...Object.fromEntries(fresh.map((w) => [w.id, w.updatedAt])) })
 }
 
 /**
