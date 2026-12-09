@@ -16,6 +16,11 @@ import {
   CARD_COINS_DAILY_MAX,
   CARD_XP,
   DECK_MIN_REVIEWS,
+  DECK_XP,
+  LEARN_MIN_ANSWERS,
+  LEARN_XP_MAX,
+  TEST_XP,
+  XP_WALK_RANGE,
   TEST_COINS,
   EGGS,
   EGG_SPECIES,
@@ -282,11 +287,14 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
           <ul className="mt-3 flex flex-col gap-2.5 text-[0.88rem]">
             <Earn what="Finish a topic" xp={XP.topic} />
             <Earn what="Complete a week (every topic)" xp={XP.week} coins={COINS.week} />
-            <Earn what={`Get through a flashcard review (${DECK_MIN_REVIEWS}+ cards)`} xp={XP.deck} coins={COINS.deck} />
+            <Earn what={`Get through a flashcard review (${DECK_MIN_REVIEWS}+ cards; more cards, more XP)`} xp={`${DECK_XP.base + Math.floor(DECK_MIN_REVIEWS / DECK_XP.per)}–${DECK_XP.max}`} coins={COINS.deck} />
+            <Earn what={`Finish a Learn session (${LEARN_MIN_ANSWERS}+ questions; a point a question, more for right ones)`} xp={`up to ${LEARN_XP_MAX}`} coins={COINS.deck} />
             <Earn what="A card going dark green: learnt (green twice), or green when you review it" xp={CARD_XP} />
             <Earn what={`Every ${CARD_BATCH} flashcards you rate (up to ${CARD_COINS_DAILY_MAX} a day)`} coins={CARD_COINS} />
-            <Earn what="Finish a week’s mock test (more for a higher score)" coins={`${TEST_COINS.week.base}–${TEST_COINS.week.base + TEST_COINS.week.score}`} />
-            <Earn what="Finish a course’s mock test (more for a higher score)" coins={`${TEST_COINS.course.base}–${TEST_COINS.course.base + TEST_COINS.course.score}`} />
+            <Earn what="Finish a week’s test (XP for its size; more for a higher score)" xp={`${TEST_XP.min}–${TEST_XP.max}`} coins={`${TEST_COINS.week.base}–${TEST_COINS.week.base + TEST_COINS.week.score}`} />
+            <Earn what="Finish an end-of-course test or a cram paper (essays count more)" xp={`${TEST_XP.min}–${TEST_XP.max}`} coins={`${TEST_COINS.course.base}–${TEST_COINS.course.base + TEST_COINS.course.score}`} />
+            <Earn what="Take a topic’s test again" xp={`${TEST_XP.min}+`} />
+            <Earn what="Coding walkthrough: each step, and finishing it" xp={XP_WALK_RANGE} coins={COINS.walk} />
             <Earn what="Share a week on the marketplace" xp={XP.share} coins={COINS.share} />
             <Earn what="Someone adds a week you shared (each time)" coins={COINS.download} />
             <Earn what="Open Studywise each day (more for a streak)" coins={COINS.login} />
@@ -312,7 +320,7 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
   )
 }
 
-function Earn({ what, xp, coins }: { what: string; xp?: number; coins?: number | string }) {
+function Earn({ what, xp, coins }: { what: string; xp?: number | string; coins?: number | string }) {
   return (
     <li className="flex items-center justify-between gap-3">
       <span>{what}</span>

@@ -9,6 +9,7 @@ import * as repo from '../db/repo'
 import { runAI } from '../ai'
 import type { JobContext } from '../jobs'
 import { testDone } from './profile'
+import { testSize } from '@shared/profile'
 import { simpleTracker } from './liveProgress'
 import { courseTestSource, ensureWeekDeck, getCourse, noteFolder, priorityInstructions } from './course'
 import { deleteTest, getTest, listTests, listWeekTests, updateTest } from './courseTestStore'
@@ -57,8 +58,10 @@ export function finishCourseTest(testId: string, progress: CourseTestProgress): 
   const attempt = attemptFrom(t, progress, uid(), now())
   if (!attempt.answers.length) throw new Error('That go has no questions.')
   const saved = updateTest(testId, { attempts: [...t.attempts, attempt].slice(-TEST_ATTEMPTS_KEPT), progress: null })
-  if (t.weekId) testDone('week', t.weekId, attempt.score, Math.max(1, attempt.total))
-  else testDone('course', t.course_id, attempt.score, Math.max(1, attempt.total))
+  // Experience for how big it was (essays count more) and how well it went.
+  const size = testSize(attempt.answers.flatMap((a) => t.questions[a.i] ?? []))
+  if (t.weekId) testDone('week', t.weekId, attempt.score, Math.max(1, attempt.total), size)
+  else testDone('course', t.course_id, attempt.score, Math.max(1, attempt.total), size, t.id)
   return saved
 }
 

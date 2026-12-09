@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CARD_XP, CARD_BATCH, CARD_COINS, CARD_COINS_DAILY_MAX, testCoins, ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
+import { CARD_XP, CARD_BATCH, CARD_COINS, CARD_COINS_DAILY_MAX, DECK_REWARDS_PER_DAY, deckXp, learnXp, testCoins, testSize, testXp, ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
 
 let dir: string
 let profile: typeof import('../../src/main/services/profile')
@@ -174,10 +174,13 @@ describe('earning', () => {
     expect(s.achievements.map((a) => a.id)).toEqual(expect.arrayContaining(['first_topic', 'first_week']))
   })
 
-  it('pays for a deck review of enough cards, once a day per deck', () => {
+  it('pays for a deck review of enough cards, more for more cards, once a day per deck', () => {
     expect(profile.deckDone('deck:a', 'A', 14).gains).toEqual([])
     const g = profile.deckDone('deck:a', 'A', 20).gains
-    expect(g[0]).toMatchObject({ kind: 'deck', xp: XP.deck, coins: COINS.deck })
+    expect(g[0]).toMatchObject({ kind: 'deck', xp: deckXp(20), coins: COINS.deck })
+    expect(deckXp(15)).toBe(15)
+    expect(deckXp(60)).toBe(30)
+    expect(deckXp(1000)).toBe(40)
     expect(profile.deckDone('deck:a', 'A', 20).gains).toEqual([])
     expect(profile.deckDone('deck:b', 'B', 20).gains.length).toBeGreaterThan(0)
   })
@@ -303,7 +306,8 @@ describe('stats', () => {
     expect(before.weeks[10].xp).toBeGreaterThanOrEqual(40)
     expect(before.weeks.reduce((a, w) => a + w.xp, 0)).toBeLessThan(profile.getState().xp)
     const st = profile.getState()
-    expect(before.xpBySource.topic + before.xpBySource.week + before.xpBySource.deck + before.xpBySource.share).toBe(st.xp)
+    // Every kind of experience is in the breakdown.
+    expect(Object.values(before.xpBySource).reduce((a, b) => a + b, 0)).toBe(st.xp)
     const earned = Object.values(before.coinsBySource).reduce((a, b) => a + b, 0)
     expect(earned - before.coinsSpent).toBe(st.coins)
     expect(before.levels[0].level).toBe(st.level)
@@ -360,5 +364,64 @@ describe('cards and mock tests', () => {
     expect(testCoins('week', 0, 10)).toBe(10)
     expect(testCoins('week', 10, 10)).toBe(40)
     expect(testCoins('course', 10, 10)).toBe(100)
+  })
+})
+
+describe('experience for every kind of activity, scaled to how much you did', () => {
+  it('scales a test’s experience with its size and score, within bounds', () => {
+    expect(testXp(20, 20, 20)).toBe(40)
+    expect(testXp(20, 10, 20)).toBe(30)
+    expect(testXp(20, 0, 20)).toBe(20)
+    expect(testXp(1, 1, 1)).toBe(5)
+    expect(testXp(500, 500, 500)).toBe(100)
+    // An essay counts as three multiple-choice questions.
+    expect(testSize([{ type: 'mcq' }, { type: 'mcq' }, { type: 'explain' }])).toBe(5)
+    // More questions, or a better score, never pays less.
+    for (let n = 1; n < 60; n++) expect(testXp(n + 1, n + 1, n + 1)).toBeGreaterThanOrEqual(testXp(n, n, n))
+    for (let s = 0; s < 20; s++) expect(testXp(20, s + 1, 20)).toBeGreaterThanOrEqual(testXp(20, s, 20))
+  })
+
+  it('pays experience for a week’s test, and for each end-of-course test of a course separately', () => {
+    const d = db.getDb()
+    addWeek('wx', ['wx1'])
+    const xpOf = (like: string) => (d.prepare('SELECT COALESCE(SUM(xp), 0) n FROM profile_events WHERE id LIKE ?').get(like) as { n: number }).n
+    profile.testDone('week', 'wx', 15, 20, 20)
+    expect(xpOf('weektest:wx:%')).toBe(testXp(20, 15, 20))
+    profile.testDone('course', 'c1', 10, 12, 8, 'test-a')
+    profile.testDone('course', 'c1', 12, 12, 8, 'test-b')
+    expect(xpOf('coursetest:test-a:%')).toBe(testXp(8, 10, 12))
+    expect(xpOf('coursetest:test-b:%')).toBe(testXp(8, 12, 12))
+    // Once a day per test.
+    profile.testDone('course', 'c1', 12, 12, 8, 'test-a')
+    expect(xpOf('coursetest:test-a:%')).toBe(testXp(8, 10, 12))
+  })
+
+  it('pays for a cram paper and a topic’s test taken again', () => {
+    const d = db.getDb()
+    addWeek('wy', ['wy1'])
+    const g = profile.cramDone('c1', 'paper-1', '60-minute paper', 14, 30, 40)
+    expect(g[0]).toMatchObject({ kind: 'test', xp: testXp(14, 30, 40) })
+    expect(profile.cramDone('c1', 'paper-1', '60-minute paper', 14, 40, 40)).toEqual([])
+
+    const done = { section: 1, done: false, answered: 0, correct: 0, checkScore: 4, checkTotal: 5, lastStudied: null }
+    course.saveProgress('wy1', { ...done, checkAt: '2026-12-09T10:00:00.000Z' })
+    const e = d.prepare("SELECT xp, label FROM profile_events WHERE id LIKE 'topictest:wy1:%'").get() as { xp: number; label: string }
+    expect(e).toMatchObject({ xp: testXp(5, 4, 5), label: 'Topic wy1 test · 80%' })
+    // Saving the same go again (no new checkAt) doesn't count as another.
+    course.saveProgress('wy1', { ...done, checkAt: '2026-12-09T10:00:00.000Z' })
+    expect((d.prepare("SELECT COUNT(*) n FROM profile_events WHERE id LIKE 'topictest:%'").get() as { n: number }).n).toBe(1)
+  })
+
+  it('pays for a Learn session of enough questions, sharing the day’s deck rewards', () => {
+    const deck = repo.createDeck({ name: 'Spanish' })
+    expect(profile.learnDone(deck.id, 4, 4)).toEqual([])
+    const g = profile.learnDone(deck.id, 20, 15)
+    expect(g[0]).toMatchObject({ kind: 'deck', xp: learnXp(20, 15), coins: expect.any(Number) })
+    expect(learnXp(20, 15)).toBe(18)
+    expect(learnXp(200, 200)).toBe(40)
+    expect(profile.learnDone(deck.id, 20, 20)).toEqual([])
+    // The day's cap covers deck reviews and Learn together.
+    for (let k = 0; k < DECK_REWARDS_PER_DAY; k++) profile.deckDone(`deck:cap${k}`, 'Cap', 20)
+    expect(profile.learnDone(repo.createDeck({ name: 'Other' }).id, 20, 20)).toEqual([])
   })
 })

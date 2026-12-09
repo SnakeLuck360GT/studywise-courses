@@ -6,8 +6,15 @@ import { useStore, type Route } from './store'
 // done something in the last few minutes, the seconds are counted and saved
 // about once a minute. Shown on the home page.
 
-/** Pages that count as studying. */
-const STUDY_ROUTES = new Set<Route['name']>(['topic', 'flashcards', 'learn', 'notes'])
+/**
+ * Pages that count as studying: every way of studying a course (topics and
+ * their tests, end-of-week and end-of-course tests with going over them and
+ * the list to revise, cram papers and coding walkthroughs) and decks
+ * (reviewing, Learn, quizzes made from notes, and reading a deck's cards),
+ * and notes. Lists and settings (Home, Courses, a course's or week's page,
+ * Decks, the marketplace, your profile) don't count.
+ */
+export const STUDY_ROUTES: ReadonlySet<Route['name']> = new Set<Route['name']>(['topic', 'weektest', 'coursetest', 'cram', 'walkthrough', 'flashcards', 'learn', 'deck', 'notes'])
 const TICK_SECONDS = 15
 const SAVE_EVERY_SECONDS = 60
 /** No key, click, scroll or touch for this long and you're taken to be away. */

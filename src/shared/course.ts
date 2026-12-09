@@ -256,6 +256,8 @@ export interface TopicProgress {
   correct: number
   checkScore: number | null
   checkTotal: number | null
+  /** When you last finished the topic's test (a new value is a go just finished, which earns experience). */
+  checkAt?: string | null
   lastStudied: string | null
   /** The exact step you were on (notes, flashcards or a question), so you carry on from there. */
   step?: TopicPlace | null
