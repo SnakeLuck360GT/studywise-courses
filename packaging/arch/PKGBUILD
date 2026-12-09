@@ -1,7 +1,7 @@
 # Maintainer: Mohit Jena <mohitkjena@gmail.com>
 
 pkgname=studywise-courses
-pkgver=1.28.5
+pkgver=1.28.6
 pkgrel=1
 pkgdesc='Bite-sized courses from your lecture slides and transcripts, plus flashcards and notes, powered by your local Claude Code'
 arch=('x86_64')
