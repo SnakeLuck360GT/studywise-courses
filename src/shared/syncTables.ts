@@ -65,6 +65,8 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list' | 'value'> = {
   'market.courseTests': 'value',
   'market.testWeeks': 'map',
   'market.publishedCourses': 'map',
+  // The tests each published week went up with, so only a week whose tests changed goes up again.
+  'market.publishedTests': 'map',
   // Deadlines from your spreadsheet and your own tasks, on Home.
   'home.deadlines': 'map',
   'home.tasks': 'map',

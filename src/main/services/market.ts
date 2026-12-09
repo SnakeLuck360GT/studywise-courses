@@ -15,7 +15,7 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
-import { addSharedTests, courseTestsOn, setTestsKeptOnCourse, testsForWeek, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
+import { addSharedTests, courseTestsOn, setTestsKeptOnCourse, testsForWeek, testsHash, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
 import { AUTO_PUBLISH_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
@@ -282,6 +282,7 @@ export async function publish(weekId: string, ctx?: JobContext): Promise<{ week:
   ctx?.live?.({ stage: 'Published', percent: 1 })
   setSetting(PUBLISHED_SETTING, { ...published(), [weekId]: r.week.id })
   setPublishedHash(weekId, hash)
+  setPublishedTests(weekId, testsHash(tests))
   linkCourse(r.week.courseId, weekId)
   // Its course's whole-course tests go to the marketplace course it went into.
   const local = getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(weekId) as { course_id: string } | undefined
@@ -1043,9 +1044,36 @@ function coursesUp(): string[] {
 }
 
 /** Every week of the course that's up: each goes again only if what it would send has changed (its tests, say). */
+/** The tests each published week went up with (testsHash), by week. */
+const PUBLISHED_TESTS_SETTING = 'market.publishedTests'
+function setPublishedTests(weekId: string, hash: string): void {
+  const all = getSetting<Record<string, string>>(PUBLISHED_TESTS_SETTING, {})
+  if (all[weekId] !== hash) setSetting(PUBLISHED_TESTS_SETTING, { ...all, [weekId]: hash })
+}
+
+/**
+ * The course's weeks that are up and whose tests have changed since they went
+ * up go up again. Nothing else does: a week whose tests are the same isn't
+ * touched, even one published before the app kept what it sent.
+ */
 function queueWeeksOf(courseId: string): void {
   const on = published()
-  for (const w of getDb().prepare('SELECT id FROM weeks WHERE course_id = ?').all(courseId) as { id: string }[]) if (on[w.id]) queueAutoPublish(w.id, { ifPublished: true })
+  const sent = getSetting<Record<string, string>>(PUBLISHED_TESTS_SETTING, {})
+  for (const { id } of getDb().prepare('SELECT id FROM weeks WHERE course_id = ?').all(courseId) as { id: string }[]) {
+    if (!on[id]) continue
+    const tests = testsForWeek(id)
+    const now = testsHash(tests)
+    if (sent[id] === now) continue
+    if (sent[id] === undefined) {
+      // Published before this was kept: no tests now means none to send; the same as its last upload means they're up already.
+      const h = publishedHashes()[id]
+      if (!now || (h && h === weekContentHash(id, tests))) {
+        setPublishedTests(id, now)
+        continue
+      }
+    }
+    queueAutoPublish(id, { ifPublished: true })
+  }
 }
 
 /**

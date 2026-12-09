@@ -14,6 +14,7 @@
 // Anyone who adds a week gets the tests in it; whole-course tests come when
 // you download the course, or add one from its page.
 
+import { createHash } from 'node:crypto'
 import { getDb, now, uid } from '../db'
 import { getSetting, setSetting } from '../db/repo'
 import { listTests } from './courseTestStore'
@@ -111,6 +112,9 @@ export function testsForWeek(weekId: string, publishing?: string): SharedCourseT
     .map(strip)
   return tests.length ? tests : null
 }
+
+/** What a week's tests were when it went up, to tell whether they've changed since ('' for none). */
+export const testsHash = (tests: SharedCourseTest[] | null): string => (tests?.length ? createHash('sha256').update(JSON.stringify(tests)).digest('hex') : '')
 
 /** A multiple-choice or written question as the app writes them (checked, then kept as it came, topic and all). */
 const isQuestion = (q: unknown): q is CourseTestQuestion => {

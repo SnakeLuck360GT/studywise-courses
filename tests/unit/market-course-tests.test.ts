@@ -54,7 +54,8 @@ type Shared = { id: string; name: string; weeks?: string[]; questions: unknown[]
  * A marketplace: weeks go up as zips; with `keepsTests`, whole-course tests go
  * to the course (an updated studywise-server), else that call isn't there.
  */
-function fakeMarket(courseName: string, keepsTests: boolean) {
+function fakeMarket(courseName: string, keeps: boolean) {
+  const state = { keepsTests: keeps }
   const now = new Date().toISOString()
   let onSite: Record<string, unknown>[] = []
   const uploads: { json: Record<string, unknown>; bytes: Uint8Array }[] = []
@@ -74,7 +75,7 @@ function fakeMarket(courseName: string, keepsTests: boolean) {
     }
     const tests = u.match(/\/api\/courses\/mc1\/tests(?:\/([^/?]+))?$/)
     if (tests) {
-      if (!keepsTests) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'content-type': 'application/json' } })
+      if (!state.keepsTests) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'content-type': 'application/json' } })
       if (init?.method === 'PUT') {
         puts.push(JSON.parse(String(init.body)).tests)
         return ok({ tests: [] })
@@ -84,7 +85,7 @@ function fakeMarket(courseName: string, keepsTests: boolean) {
     }
     throw new Error(`unexpected ${u}`)
   })
-  return { uploads, puts, restore: () => mock.mockRestore() }
+  return { uploads, puts, state, restore: () => mock.mockRestore() }
 }
 
 /** Let promises started without waiting (queueCourseTests) finish, with timers faked. */
@@ -136,12 +137,13 @@ describe('end-of-course tests on the marketplace', () => {
       store.updateTest(whole.id, { name: 'Mock exam' })
       expect(await state()).toEqual(['Week 1: same', 'Week 2: changed'])
 
-      // A change queues the course's weeks (each goes only if it changed), even with automatic publishing off.
+      // A change sends up only the week whose tests changed, even with automatic publishing off.
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         market.queueCourseTests(course.id)
         await settle()
-        expect(market.pendingAutoPublish()).toEqual(expect.arrayContaining([w1.id, w2.id]))
+        expect(market.pendingAutoPublish()).toContain(w2.id)
+        expect(market.pendingAutoPublish()).not.toContain(w1.id)
       } finally {
         vi.clearAllTimers()
         vi.useRealTimers()
@@ -161,7 +163,8 @@ describe('end-of-course tests on the marketplace', () => {
       try {
         market.sendExistingCourseTests()
         await settle()
-        expect(market.pendingAutoPublish()).toEqual(expect.arrayContaining([w1.id, w2.id]))
+        // Week 2 went up with its tests; Week 1's are the same as when it went up, so it's left alone.
+        expect(market.pendingAutoPublish()).not.toContain(w1.id)
         expect(repo.getSetting('market.courseTestsPlaced', false)).toBe(true)
       } finally {
         vi.clearAllTimers()
@@ -236,15 +239,23 @@ describe('end-of-course tests on the marketplace', () => {
       expect(site.puts.at(-1)).toEqual([])
       repo.setSetting('market.courseTests', true)
 
-      // Finding out a marketplace now keeps them: the weeks that carried them go up again (without them).
+      // Finding out a marketplace now keeps them: the week that carried them goes up again (without them).
+      // (Before it could, Week 1 went up carrying the whole-course test.)
+      site.state.keepsTests = false
       repo.setSetting('market.courseTestsOnCourse', { [URL]: false })
+      await market.publish(w1.id)
+      expect((site.uploads.at(-1)!.json.courseTests as Shared[]).map((t) => t.name)).toEqual(['Test 1', 'Test 2'])
+      site.state.keepsTests = true
       // (Never needed before, so the first week of the course carries them, with its own.)
       expect(mct.testWeek(course.id)).toBe(w1.id)
       expect(mct.testsForWeek(w1.id)!.map((t) => t.name)).toEqual(['Test 1', 'Test 2'])
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         expect(await market.putCourseTests(course.id)).toBe('kept')
-        expect(market.pendingAutoPublish()).toEqual(expect.arrayContaining([w1.id, w2.id]))
+        expect(market.pendingAutoPublish()).toContain(w1.id)
+        expect(market.pendingAutoPublish()).not.toContain(w2.id)
+        // (Other courses' tests are sent too: let that finish here.)
+        await settle()
       } finally {
         vi.clearAllTimers()
         vi.useRealTimers()
@@ -255,6 +266,39 @@ describe('end-of-course tests on the marketplace', () => {
       site.restore()
       setSecret('secret.marketKey', null)
       repo.setSetting('market.courseTestsOnCourse', {})
+    }
+  })
+
+  it('only sends a week up again when its own tests changed, never an old week published before the app kept fingerprints', async () => {
+    const course = svc.createCourse({ name: 'Old weeks', level: '' })
+    const old = writtenWeek(course.id, 'Week 1')
+    const carrier = writtenWeek(course.id, 'Week 2')
+    repo.setSetting('market.url', URL)
+    setSecret('secret.marketKey', 'swm_test')
+    // Both up already, from before fingerprints were kept: no hash, nothing recorded about tests.
+    repo.setSetting('market.published', { ...repo.getSetting<Record<string, string>>('market.published', {}), [old.id]: 'r-old', [carrier.id]: 'r-carrier' })
+    repo.setSetting('market.testWeeks', { ...repo.getSetting<Record<string, string>>('market.testWeeks', {}), [course.id]: carrier.id })
+    repo.setSetting('market.courseTestsOnCourse', {})
+    const site = fakeMarket('Old weeks', false)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      // No tests: nothing goes up, old weeks included.
+      market.queueCourseTests(course.id)
+      await settle()
+      expect(market.pendingAutoPublish()).not.toContain(old.id)
+      expect(market.pendingAutoPublish()).not.toContain(carrier.id)
+      // A whole-course test: only the week that carries it.
+      store.insertTest(course.id, defaultCourseTestSetup(), [mcq('Light', 20)])
+      market.queueCourseTests(course.id)
+      await settle()
+      expect(market.pendingAutoPublish()).toContain(carrier.id)
+      expect(market.pendingAutoPublish()).not.toContain(old.id)
+      expect(site.uploads).toHaveLength(0)
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+      site.restore()
+      setSecret('secret.marketKey', null)
     }
   })
 
