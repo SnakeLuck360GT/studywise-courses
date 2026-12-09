@@ -124,6 +124,7 @@ const cramSetup = z.object({
   minutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max),
   days: z.number().int().min(1).max(CRAM_DAYS_MAX),
   dailyMinutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max),
+  wholeClock: z.boolean().optional(),
   kinds: z.array(z.enum(COURSE_TEST_KINDS)).min(1).max(2),
   difficulty: z.enum(COURSE_TEST_LEVELS),
   instructions: z.string().max(4000)

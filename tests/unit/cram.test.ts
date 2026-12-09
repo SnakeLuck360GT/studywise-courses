@@ -60,6 +60,8 @@ describe('sizing a paper', () => {
     expect(paperShape(45, ['essay']).mcq).toBe(0)
     // Out-of-range times are clamped.
     expect(paperShape(5000, ['mcq']).answerMinutes).toBe(126)
+    // Or all of it on the clock, like the real exam.
+    expect(paperShape(60, ['mcq', 'essay'], true)).toMatchObject({ answerMinutes: 60, reviewMinutes: 0, marks: 60 })
   })
 })
 
@@ -161,7 +163,9 @@ describe('cram mode and examples kept with the course (mock AI)', () => {
     const first = await cram.writeCramPaper(course.id, { minutes: 30, day: null }, ctx())
     const c1 = cram.getCram(course.id)
     const p1 = c1.papers.find((p) => p.id === first.paperId)!
-    const shape = paperShape(30, ['mcq', 'essay'])
+    // The whole sitting is on the clock unless you leave time to go over it.
+    const shape = paperShape(30, ['mcq', 'essay'], true)
+    expect(p1.answerMinutes).toBe(30)
     expect(p1.answerMinutes).toBe(shape.answerMinutes)
     expect(p1.questions.filter((q) => q.type === 'mcq')).toHaveLength(shape.mcq)
     expect(p1.questions.filter((q) => q.type === 'explain')).toHaveLength(shape.essays.length)

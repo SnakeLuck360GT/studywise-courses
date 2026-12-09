@@ -300,7 +300,7 @@ function CramHome({
         {s.mode === 'now' ? (
           <div className="mt-4 flex flex-col gap-3">
             <MinutesPicker value={s.minutes} onChange={(minutes) => onSetup({ minutes })} />
-            <ShapeLine minutes={s.minutes} kinds={s.kinds} />
+            <ShapeLine minutes={s.minutes} kinds={s.kinds} wholeClock={s.wholeClock} />
           </div>
         ) : (
           <div className="mt-4 flex flex-col gap-3">
@@ -330,9 +330,20 @@ function CramHome({
             </div>
             <div className="text-[0.92rem]">Minutes a day</div>
             <MinutesPicker value={s.dailyMinutes} onChange={(dailyMinutes) => onSetup({ dailyMinutes })} />
-            <ShapeLine minutes={s.dailyMinutes} kinds={s.kinds} each />
+            <ShapeLine minutes={s.dailyMinutes} kinds={s.kinds} wholeClock={s.wholeClock} each />
           </div>
         )}
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-[0.92rem]">
+          <span>On the clock</span>
+          <Segmented
+            value={s.wholeClock ? 'whole' : 'split'}
+            onChange={(v) => onSetup({ wholeClock: v === 'whole' })}
+            options={[
+              { value: 'whole', label: 'The whole time' },
+              { value: 'split', label: 'Leave time to go over it' }
+            ]}
+          />
+        </div>
       </section>
 
       {s.mode === 'plan' && cram.plan && (
@@ -520,14 +531,15 @@ function MinutesPicker({ value, onChange }: { value: number; onChange: (m: numbe
   )
 }
 
-function ShapeLine({ minutes, kinds, each }: { minutes: number; kinds: CourseTestKind[]; each?: boolean }) {
-  const s = paperShape(minutes, kinds)
+function ShapeLine({ minutes, kinds, wholeClock, each }: { minutes: number; kinds: CourseTestKind[]; wholeClock: boolean; each?: boolean }) {
+  const s = paperShape(minutes, kinds, wholeClock)
   return (
     <p className="flex items-start gap-2 text-[0.88rem] text-muted">
       <Clock className="mt-0.5 size-4 shrink-0" />
       <span>
         {each ? 'Each day: ' : ''}
-        <span className="font-medium text-ink">{shapeText(s)}</span>, {s.answerMinutes} minutes on the clock (about a mark a minute), then {s.reviewMinutes} minutes to mark it and go over your mistakes.
+        <span className="font-medium text-ink">{shapeText(s)}</span>, {s.answerMinutes} minutes on the clock (about a mark a minute)
+        {s.reviewMinutes ? `, then ${s.reviewMinutes} minutes to mark it and go over your mistakes.` : ', like the real exam.'}
       </span>
     </p>
   )

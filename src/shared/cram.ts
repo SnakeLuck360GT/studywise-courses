@@ -52,6 +52,8 @@ export interface CramSetup {
   /** Until the exam: how many days, and minutes a day. */
   days: number
   dailyMinutes: number
+  /** The whole sitting is on the clock, like the real exam; off, about 70% is, and the rest is for going over it. */
+  wholeClock: boolean
   kinds: CourseTestKind[]
   difficulty: CourseTestLevel
   instructions: string
@@ -66,6 +68,7 @@ export const defaultCramSetup = (): CramSetup => ({
   minutes: 45,
   days: 7,
   dailyMinutes: 45,
+  wholeClock: true,
   kinds: ['mcq', 'essay'],
   difficulty: 'examples',
   instructions: ''
@@ -158,13 +161,14 @@ export interface PaperShape {
 export const clampMinutes = (m: number) => Math.max(CRAM_MINUTES.min, Math.min(CRAM_MINUTES.max, Math.round(Number(m) || 0)))
 
 /**
- * How a sitting of so many minutes splits up: about 70% answering at a mark a
- * minute, the rest for going over it. With both kinds, about 40% of the marks
- * are multiple choice and the rest essays of around 8 marks.
+ * How a sitting of so many minutes splits up: all of it answering at a mark a
+ * minute (wholeClock, like the real exam), or about 70% answering and the rest
+ * for going over it. With both kinds, about 40% of the marks are multiple
+ * choice and the rest essays of around 8 marks.
  */
-export function paperShape(minutes: number, kinds: readonly CourseTestKind[]): PaperShape {
+export function paperShape(minutes: number, kinds: readonly CourseTestKind[], wholeClock = false): PaperShape {
   const total = clampMinutes(minutes)
-  const answerMinutes = Math.max(7, Math.round(total * ANSWER_SHARE))
+  const answerMinutes = wholeClock ? total : Math.max(7, Math.round(total * ANSWER_SHARE))
   const marks = Math.max(4, Math.round(answerMinutes * MARKS_PER_MINUTE))
   const mcqOn = kinds.includes('mcq')
   const essayOn = kinds.includes('essay')
@@ -320,6 +324,7 @@ export function cleanCramSetup(s: Partial<CramSetup>): CramSetup {
     minutes: clampMinutes(s.minutes ?? d.minutes),
     days: Math.max(1, Math.min(CRAM_DAYS_MAX, Math.round(Number(s.days) || d.days))),
     dailyMinutes: clampMinutes(s.dailyMinutes ?? d.dailyMinutes),
+    wholeClock: typeof s.wholeClock === 'boolean' ? s.wholeClock : d.wholeClock,
     kinds: kinds.length ? kinds : d.kinds,
     difficulty: s.difficulty ?? d.difficulty,
     instructions: (s.instructions ?? '').slice(0, 4000)

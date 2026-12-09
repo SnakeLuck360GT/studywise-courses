@@ -87,7 +87,7 @@ export async function writeCramPaper(courseId: string, input: { minutes: number;
   const weeks = courseTestTopics(courseId, setup)
   if (!weeks.length) throw new Error('Plan some weeks first: papers are made from their topics.')
   const minutes = clampMinutes(input.minutes)
-  const shape = paperShape(minutes, setup.kinds)
+  const shape = paperShape(minutes, setup.kinds, setup.wholeClock)
   const live = ctx.live ?? (() => {})
   ctx.progress(`Writing a ${minutes}-minute paper for ${course.name}…`)
   live({ stage: 'Working out what to ask…', percent: 0.03, log: [shapeText(shape)] })
