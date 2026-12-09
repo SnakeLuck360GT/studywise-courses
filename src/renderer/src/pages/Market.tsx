@@ -750,7 +750,7 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
             <div key={i.key}>
               {heading && <div className={cx('bg-surface-2/60 px-4 py-1.5 text-[0.8rem] font-semibold text-muted', n > 0 && 'border-t border-line')}>{g}</div>}
               <div className={cx('flex flex-wrap items-center gap-3 px-4 py-3', (n > 0 || heading) && 'border-t border-line')}>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[14rem] flex-1">
                   <div className="font-medium">
                     {i.t.name}
                     <span className="ml-2 text-[0.86rem] font-normal text-muted">by {i.t.author}</span>
@@ -798,7 +798,7 @@ function TestsSection({ weeks, copies, onAdded }: { weeks: MarketWeek[]; copies:
           const copy = copies[w.id]
           return (
             <div key={w.id} className={cx('flex flex-wrap items-center gap-3 px-4 py-3', i > 0 && 'border-t border-line')}>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[14rem] flex-1">
                 <div className="font-medium">
                   {w.label}
                   <span className="ml-2 text-[0.86rem] font-normal text-muted">by {authorsText(w.authors ?? [w.author])}</span>

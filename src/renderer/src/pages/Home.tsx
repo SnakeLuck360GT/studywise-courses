@@ -88,7 +88,7 @@ export function Home() {
       {/* A week the marketplace has handed you to make today (Marketplace → Requests). */}
       <TaskBanner />
       {resumable && resume && <ResumeCard r={resumable} onContinue={resume} onDismiss={dismissResumable} enterKey />}
-      <section className="grid items-center gap-10 pt-2 pb-12 md:grid-cols-[1.1fr_1fr]">
+      <section className="grid grid-cols-[minmax(0,1fr)] items-center gap-10 pt-2 pb-12 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div>
           <p className="text-[0.95rem] text-muted">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
           {decks.length === 0 ? (
@@ -185,7 +185,7 @@ export function Home() {
 
       {ov && <Heatmap ov={ov} />}
 
-      <div className="mt-12 grid gap-10 md:grid-cols-[1.4fr_1fr]">
+      <div className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-10 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Section title="Decks" action={decks.length > 0 ? { label: 'All decks', run: () => go({ name: 'decks' }) } : undefined}>
           {sorted.length === 0 ? (
             <EmptyRow>None yet.</EmptyRow>
@@ -346,7 +346,7 @@ function Heatmap({ ov }: { ov: Overview }) {
 
 export function Section({ title, action, children }: { title: string; action?: { label: string; run: () => void }; children: React.ReactNode }) {
   return (
-    <section>
+    <section className="min-w-0">
       <div className="mb-1 flex items-baseline justify-between">
         <h2 className="text-[0.95rem] font-semibold">{title}</h2>
         {action && (

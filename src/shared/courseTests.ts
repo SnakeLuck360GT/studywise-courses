@@ -6,7 +6,7 @@
 // course's log of questions to revise, by week and topic, and Claude can turn
 // that log into a revision guide (notes on exactly what you got wrong).
 
-import { courseTestMarks, type CourseAnswer, type CourseTestQuestion, type CourseTestSetup } from './course'
+import { courseTestMarks, isMultiSelect, mcqAnswers, reorderMcq, type CourseAnswer, type CourseTestQuestion, type CourseTestSetup } from './course'
 import type { Mark } from './questions'
 
 /** What one question of a finished go got you. */
@@ -259,7 +259,7 @@ export function groupMistakes(items: MistakeItem[]): { week: string; weekId: str
 
 /** The right answer, in words: the right option, or an essay's mark scheme. */
 export function rightAnswer(q: CourseTestQuestion): string {
-  if (q.type === 'mcq') return q.options[q.answer] ?? ''
+  if (q.type === 'mcq') return mcqAnswers(q).map((k) => q.options[k] ?? '').join('; ')
   if (q.type === 'explain') return q.points.map((p) => `- ${p}`).join('\n')
   return ''
 }
@@ -288,11 +288,11 @@ export function mistakesForPrompt(items: MistakeItem[]): string {
                       : 'WRONG'
                     : 'LEFT BLANK'
               const times = m.wrong + m.guessed > 1 ? ` · missed or guessed ${m.wrong + m.guessed} times in ${m.goes} goes` : ''
-              const lines = [`Q${n}. [${q.type === 'mcq' ? 'Multiple choice' : `Essay, ${courseTestMarks(q)} marks`}] ${how}${times}`, `Question: ${q.type === 'mcq' || q.type === 'explain' ? q.q : ''}`]
+              const lines = [`Q${n}. [${q.type === 'mcq' ? (isMultiSelect(q) ? 'Select all that apply' : 'Multiple choice') : `Essay, ${courseTestMarks(q)} marks`}] ${how}${times}`, `Question: ${q.type === 'mcq' || q.type === 'explain' ? q.q : ''}`]
               if (q.type === 'mcq') {
                 lines.push(`Options: ${q.options.map((o, k) => `(${String.fromCharCode(65 + k)}) ${o}`).join('  ')}`)
                 if (m.lastMiss.answer) lines.push(`I picked: ${m.lastMiss.answer}`)
-                lines.push(`Right answer: ${q.options[q.answer] ?? ''}`)
+                lines.push(`Right answer${isMultiSelect(q) ? 's' : ''}: ${rightAnswer(q)}`)
                 if (q.why) lines.push(`Why: ${q.why}`)
               } else if (q.type === 'explain') {
                 lines.push(`My answer: ${m.lastMiss.answer.trim() ? m.lastMiss.answer.trim().slice(0, 2500) : '(left blank)'}`)
@@ -316,7 +316,7 @@ export function mistakesForPrompt(items: MistakeItem[]): string {
 /** A question as dealt: multiple choice with its options in the order shown. */
 export function dealtQuestion(q: CourseTestQuestion, options?: number[]): CourseTestQuestion {
   if (q.type !== 'mcq' || !options || options.length !== q.options.length) return q
-  return { ...q, options: options.map((k) => q.options[k]), answer: options.indexOf(q.answer) }
+  return reorderMcq(q, options)
 }
 
 /** A fresh deal: multiple choice first in a new order with the options shuffled, then the essays in order. */
@@ -344,6 +344,7 @@ export function marksGot(q: CourseTestQuestion, m: Mark | null | undefined): num
 function answerText(q: CourseTestQuestion, a: CourseAnswer | null): string {
   if (!a) return ''
   if (q.type === 'mcq' && a.type === 'multiple_choice') return q.options[a.index] ?? ''
+  if (q.type === 'mcq' && a.type === 'multi_select') return [...a.indices].sort((x, y) => x - y).map((k) => q.options[k] ?? '').join('; ')
   if (a.type === 'free_answer') return a.text
   return ''
 }

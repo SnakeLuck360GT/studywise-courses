@@ -34,7 +34,15 @@ const extra = { hint: z.string().default(''), why: z.string().default('') }
 // Kept loose on purpose: one bad question shouldn't throw away a whole topic.
 // sanitizeQuestion() drops the ones that can't be used.
 export const CourseQuestion = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('mcq'), q: z.string(), options: z.array(z.string()), answer: z.number().int(), ...extra }),
+  z.object({
+    type: z.literal('mcq'),
+    q: z.string(),
+    options: z.array(z.string()),
+    answer: z.number().int(),
+    /** Select all that apply: every right option (two or more), with answer the first of them. Missing for one right answer. */
+    answers: z.array(z.number().int()).optional(),
+    ...extra
+  }),
   z.object({ type: z.literal('true_false'), q: z.string(), answer: z.boolean(), ...extra }),
   z.object({ type: z.literal('fill_blank'), text: z.string(), ...extra }),
   z.object({
@@ -128,6 +136,8 @@ export const AiWeekTest = z.object({
         q: z.string(),
         options: z.array(z.string()),
         answer: z.number().int(),
+        /** Select all that apply: the indexes of every right option. Empty when just one is right. */
+        answers: z.array(z.number().int()).default([]),
         hint: z.string().default(''),
         why: z.string().default(''),
         /** The topic it tests, by title. */
@@ -172,6 +182,8 @@ export const AiCourseTest = z.object({
           q: z.string(),
           options: z.array(z.string()),
           answer: z.number().int(),
+          /** Select all that apply: the indexes of every right option. Empty when just one is right. */
+          answers: z.array(z.number().int()).default([]),
           hint: z.string().default(''),
           why: z.string().default(''),
           topic: z.string().default('')
@@ -870,8 +882,15 @@ export function sanitizeQuestion(q: CourseQuestion): CourseQuestion | null {
   switch (q.type) {
     case 'mcq': {
       const options = q.options.map(t).filter(Boolean)
-      if (!t(q.q) || options.length < 2 || options.length !== q.options.length || q.answer < 0 || q.answer >= options.length) return null
-      return { ...q, options }
+      if (!t(q.q) || options.length < 2 || options.length !== q.options.length) return null
+      // Select all that apply: two or more right options, kept in order with answer the first.
+      const many = [...new Set((q.answers ?? []).filter((k) => Number.isInteger(k) && k >= 0 && k < options.length))].sort((a, b) => a - b)
+      if (many.length >= 2) return { ...q, options, answer: many[0], answers: many }
+      const answer = many.length === 1 ? many[0] : q.answer
+      if (answer < 0 || answer >= options.length) return null
+      const one = { ...q, options, answer }
+      delete one.answers
+      return one
     }
     case 'true_false':
       return t(q.q) ? q : null
@@ -930,9 +949,32 @@ export function shuffleOptions(options: string[], answer: number, rand: () => nu
   return { options: order.map((i) => options[i]), answer: order.indexOf(answer) }
 }
 
+type McqQuestion = Extract<CourseQuestion, { type: 'mcq' }>
+
+/** A multiple choice question's right options: one, or every one for select all that apply. */
+export const mcqAnswers = (q: Pick<McqQuestion, 'answer' | 'answers'>): number[] => (q.answers && q.answers.length > 1 ? q.answers : [q.answer])
+/** A select-all-that-apply question (more than one right option). */
+export const isMultiSelect = (q: { type: string; answers?: number[] }): boolean => q.type === 'mcq' && (q.answers?.length ?? 0) > 1
+
+/** The question with its options shown in `order` (order[k] is the original option shown k-th), right answers following them. */
+export function reorderMcq<T extends Pick<McqQuestion, 'options' | 'answer' | 'answers'>>(q: T, order: number[]): T {
+  if (order.length !== q.options.length) return q
+  const answers = q.answers && q.answers.length > 1 ? q.answers.map((k) => order.indexOf(k)).sort((a, b) => a - b) : undefined
+  return { ...q, options: order.map((k) => q.options[k]), answer: answers ? answers[0] : order.indexOf(q.answer), ...(answers ? { answers } : {}) }
+}
+
+function shuffled(n: number, rand: () => number): number[] {
+  const order = Array.from({ length: n }, (_, i) => i)
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  return order
+}
+
 /** Every multiple-choice question with its options shuffled, and each spot-the-wrong-word question at one of its versions. */
 export function shuffleMcqs(qs: CourseQuestion[], rand: () => number = Math.random): CourseQuestion[] {
-  return qs.map((q) => (q.type === 'mcq' ? { ...q, ...shuffleOptions(q.options, q.answer, rand) } : q.type === 'wrong_word' ? pickWrongWord(q, rand) : q))
+  return qs.map((q) => (q.type === 'mcq' ? reorderMcq(q, shuffled(q.options.length, rand)) : q.type === 'wrong_word' ? pickWrongWord(q, rand) : q))
 }
 
 export type WrongWordVersion = { text: string; wrong: string; correct: string }
@@ -972,6 +1014,7 @@ export function moveAnswer(options: string[], answer: number, rand: () => number
 
 /** The same course question with its answers in new places, for when it comes back. */
 export function reshuffleQuestion(q: CourseQuestion, rand: () => number = Math.random): CourseQuestion {
+  if (q.type === 'mcq' && isMultiSelect(q)) return reorderMcq(q, shuffled(q.options.length, rand))
   return q.type === 'mcq' ? { ...q, ...moveAnswer(q.options, q.answer, rand) } : q.type === 'wrong_word' ? pickWrongWord(q, rand, true) : q
 }
 
@@ -1009,7 +1052,7 @@ export function tokenIs(token: string, word: string): boolean {
 // ---------------------------------------------------------------------------
 // Rendering with the Learn components
 
-export type CourseAnswer = LearnAnswer | { type: 'wrong_word'; index: number } | { type: 'order'; order: number[] }
+export type CourseAnswer = LearnAnswer | { type: 'wrong_word'; index: number } | { type: 'order'; order: number[] } | { type: 'multi_select'; indices: number[] }
 
 /** The six types that map straight onto an existing Learn question component. */
 export function asLearnQuestion(q: CourseQuestion, id: string): LearnQuestion | null {
@@ -1055,6 +1098,13 @@ export function questionHints(q: CourseQuestion): string[] {
 
 /** Mark everything except explain (which goes to Claude). */
 export function markCourseAnswer(q: CourseQuestion, a: CourseAnswer, t?: Thresholds): Mark | null {
+  if (q.type === 'mcq' && isMultiSelect(q)) {
+    // Right only when you pick every right option and nothing else.
+    const picked = a.type === 'multi_select' ? [...new Set(a.indices)] : a.type === 'multiple_choice' ? [a.index] : []
+    const right = mcqAnswers(q)
+    const ok = picked.length === right.length && right.every((k) => picked.includes(k))
+    return { score: ok ? 10 : 0, verdict: ok ? 'correct' : 'wrong', by: 'code' }
+  }
   switch (q.type) {
     case 'wrong_word': {
       if (a.type !== 'wrong_word') throw new Error('Answer does not match the question')
@@ -1111,7 +1161,7 @@ export function questionText(q: CourseQuestion): string {
 export function expectedText(q: CourseQuestion): string {
   switch (q.type) {
     case 'mcq':
-      return q.options[q.answer] ?? ''
+      return mcqAnswers(q).map((k) => q.options[k] ?? '').join('; ')
     case 'true_false':
       return q.answer ? 'True' : 'False'
     case 'fill_blank':

@@ -1710,7 +1710,7 @@ export async function writeWeekTest(weekId: string, ctx: JobContext, difficulty:
   const titles = new Map(topics.map((t) => [(t.content?.title ?? t.plan.title).toLowerCase(), t.content?.title ?? t.plan.title]))
   const questions: WeekTestQuestion[] = []
   for (const q of r.data.questions) {
-    const [ok] = sanitizeQuestions([{ type: 'mcq', q: q.q, options: q.options, answer: q.answer, hint: q.hint, why: q.why }])
+    const [ok] = sanitizeQuestions([{ type: 'mcq', q: q.q, options: q.options, answer: q.answer, answers: q.answers, hint: q.hint, why: q.why }])
     if (ok?.type !== 'mcq') continue
     const topic = titles.get(q.topic.trim().toLowerCase()) ?? q.topic.trim()
     questions.push(topic ? { ...ok, topic } : ok)
@@ -1948,7 +1948,7 @@ export function courseTestQuestions(out: AiCourseTest): CourseTestQuestion[] {
     const topic = q.topic.trim()
     const [ok] =
       q.type === 'mcq'
-        ? sanitizeQuestions([{ type: 'mcq', q: q.q, options: q.options, answer: q.answer, hint: q.hint, why: q.why }])
+        ? sanitizeQuestions([{ type: 'mcq', q: q.q, options: q.options, answer: q.answer, answers: q.answers, hint: q.hint, why: q.why }])
         : sanitizeQuestions([{ type: 'explain', q: q.q, model: q.model, points: q.points.slice(0, COURSE_TEST_MAX.marks), hint: q.hint, why: '' }])
     if (ok?.type !== 'mcq' && ok?.type !== 'explain') continue
     qs.push(topic ? { ...ok, topic } : ok)

@@ -37,7 +37,9 @@ import {
   courseTestMarks,
   courseTestSummary,
   defaultCourseTestSetup,
+  isMultiSelect,
   markCourseAnswer,
+  mcqAnswers,
   planTotals,
   sortWeeks,
   type CourseAnswer,
@@ -565,7 +567,7 @@ function CramSection({ papers, onOpen, onCram }: { papers: CramPaper[]; onOpen: 
   const paperRow = (p: CramPaper) => (
     <div key={p.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
       <Timer className={cx('size-5 shrink-0', p.result ? 'text-muted' : 'text-accent')} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[14rem] flex-1">
         <div className="font-semibold">
           {name(p)}
           {p.shared?.author && <span className="ml-2 text-[0.86rem] font-normal text-muted">by {p.shared.author}</span>}
@@ -641,7 +643,7 @@ function TestRow({
     <div className={cx('overflow-hidden rounded-xl border bg-surface', info.progress ? 'border-accent/50' : 'border-line')}>
       <div className="flex flex-wrap items-center gap-3 px-5 py-4">
         <GraduationCap className={cx('size-5 shrink-0', info.progress ? 'text-accent' : 'text-muted')} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[14rem] flex-1">
           <div className="font-semibold">{t.name}</div>
           <div className="text-[0.86rem] text-muted">
             {courseTestSummary(t)} · {COURSE_TEST_LEVEL_INFO[t.setup.difficulty]?.label ?? ''} · {weeks ? weeks.join(', ') : 'every week'} · written {dateText(t.written_at)}
@@ -770,7 +772,11 @@ function AnswerCompare({ q, a }: { q: CourseTestQuestion; a: Pick<CourseTestAnsw
     return (
       <div className="mt-1.5 flex flex-col gap-1 text-[0.92rem]">
         {a && !right && <div className="text-bad">✗ You put: {a.answer || 'nothing (skipped)'}</div>}
-        <div className="text-good">✓ {q.options[q.answer]}</div>
+        {mcqAnswers(q).map((k) => (
+          <div key={k} className="text-good">
+            ✓ {q.options[k]}
+          </div>
+        ))}
         {q.why && <Markdown className="text-[0.88rem] text-muted">{q.why}</Markdown>}
       </div>
     )
@@ -809,7 +815,7 @@ function MistakeRow({ m, ticked, onTick, showTest }: { m: MistakeItem; ticked: b
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8rem] text-muted">
           <StatusPill status={m.status} />
-          <span>{q.type === 'mcq' ? 'Multiple choice' : `Essay · ${courseTestMarks(q)} marks`}</span>
+          <span>{q.type === 'mcq' ? (isMultiSelect(q) ? 'Select all that apply' : 'Multiple choice') : `Essay · ${courseTestMarks(q)} marks`}</span>
           {m.goes > 1 && (
             <span>
               · {times} in {plural(m.goes, 'go', 'goes')}
@@ -898,7 +904,7 @@ function RevisionLog({ c, tests, log, initialTestId }: { c: CourseFull; tests: S
         {guides.map((g) => (
           <li key={g.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
             <NotebookPen className="size-4 shrink-0 text-muted" />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[14rem] flex-1">
               <div className="truncate font-medium">{g.title}</div>
               <div className="text-[0.82rem] text-muted">
                 From {plural(g.questions, 'question')}
@@ -1596,7 +1602,7 @@ export function TestRunner({
         {q && (
           <div key={`${p.started_at}:${at}`} className="pop-in">
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              <Pill tone="accent">{q.type === 'mcq' ? 'Multiple choice' : 'Essay'}</Pill>
+              <Pill tone="accent">{q.type === 'mcq' ? (isMultiSelect(q) ? 'Select all that apply' : 'Multiple choice') : 'Essay'}</Pill>
               {q.topic && <span className="truncate text-[0.85rem] text-muted">{q.topic}</span>}
               <span className="flex-1" />
               {!slot.mark && q.hint && (

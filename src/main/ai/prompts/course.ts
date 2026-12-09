@@ -284,6 +284,7 @@ The student picks one:
 
 == EVERY QUESTION ==
 - "q": the question. "options": exactly 4. "answer": the index (0–3) of the right one. Vary where the right answer sits.
+- Never write combined options like "A and B", "1, 2 and 3 are correct", "only 1 is true" or "both of the above". When more than one statement is right, make it a select-all-that-apply question instead: say so in "q" ("Which of these are true? Select all that apply."), give each statement its own option, and put the index of every right option in "answers" (two or more; "answer" is the first of them). Leave "answers" empty for a normal question with one right answer. Use select all that apply for no more than about one question in five.
 - Make the right answer impossible to spot from its form: all four options about the same length and level of detail. The right answer must not be the longest, the most precise or complete-sounding, the only one with a qualifier ("usually", "only when"), or the only one that reuses the question's wording. No "all/none of the above", no joke options, no two options that mean the same thing.
 - "hint": a nudge that doesn't give it away. "why": 1–2 casual sentences explaining the right answer (and, where it helps, why the tempting wrong one is wrong).
 - "topic": the title of the topic it tests, exactly as listed.
@@ -361,6 +362,7 @@ The examples are the house style. Match them closely: the same wording patterns 
 
 == MULTIPLE CHOICE ("type": "mcq") ==
 - "q": the question. "options": as many as the examples use (4 when there are no examples). "answer": the index of the right one. Vary where the right answer sits.
+- Never write combined options like "A and B", "1, 2 and 3 are correct", "only 1 is true" or "both of the above", even when the examples do. Where the examples have a numbered list of statements to judge, or more than one statement is right, write a select-all-that-apply question instead: say so in "q" ("Which of these are true? Select all that apply."), give each statement its own option, and put the index of every right option in "answers" (two or more; "answer" is the first of them). Leave "answers" empty for a normal question with one right answer.
 - The right answer must be impossible to spot from its form: all options about the same length and detail. It must not be the longest, the most precise-sounding, the only one with a qualifier, or the only one that echoes the question. No joke options, no two options that mean the same thing, and no "all/none of the above" unless the examples use them.
 - "hint": a nudge that doesn't give it away. "why": 1–2 casual sentences explaining the right answer (and why the tempting wrong one is wrong, where it helps).
 

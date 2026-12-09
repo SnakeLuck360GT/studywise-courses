@@ -6,6 +6,8 @@ import {
   COURSE_TEST_LEVELS,
   COURSE_TEST_LEVEL_INFO,
   courseTestMarks,
+  isMultiSelect,
+  mcqAnswers,
   sortWeeks,
   type CourseFull,
   type CourseTestKind,
@@ -635,7 +637,9 @@ function PlanDays({
 // ---------------------------------------------------------------------------
 // Taking a paper: exam conditions, nothing marked until you hand it in
 
-type Given = number | string
+/** What you've put: an option, the options you ticked (select all that apply), or what you wrote. */
+type Given = number | number[] | string
+const isGiven = (g: Given | undefined) => g !== undefined && g !== '' && !(Array.isArray(g) && g.length === 0)
 
 function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: CramPaper; onLeave: () => void; onDone: (cram: Cram) => void }) {
   useEffect(() => {
@@ -652,7 +656,16 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
   const elapsed = started ? Math.floor((now - started) / 1000) : 0
   const remaining = limit - elapsed
   const outOf = qs.reduce((n, q) => n + courseTestMarks(q), 0)
-  const answered = qs.filter((_, i) => given[i] !== undefined && given[i] !== '').length
+  const answered = qs.filter((_, i) => isGiven(given[i])).length
+  // Pick an option: for select all that apply, tick or untick it.
+  const choose = (qi: number, k: number) =>
+    setGiven((g) => {
+      const q = qs[qi]
+      if (!q || q.type !== 'mcq' || !isMultiSelect(q)) return { ...g, [qi]: k }
+      const cur = Array.isArray(g[qi]) ? (g[qi] as number[]) : []
+      return { ...g, [qi]: cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k].sort((a, b) => a - b) }
+    })
+  const chosen = (qi: number, k: number) => (Array.isArray(given[qi]) ? (given[qi] as number[]).includes(k) : given[qi] === k)
   const handedIn = useRef(false)
 
   useEffect(() => {
@@ -688,6 +701,12 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
     const answers: CramAnswer[] = qs.map((q, i) => {
       const of = courseTestMarks(q)
       const g = given[i]
+      if (q.type === 'mcq' && isMultiSelect(q)) {
+        const picks = Array.isArray(g) ? g : []
+        const right = mcqAnswers(q)
+        const ok = picks.length === right.length && right.every((k) => picks.includes(k))
+        return { got: ok ? 1 : 0, of, answer: picks.map((k) => q.options[k]).join('; '), feedback: '' }
+      }
       if (q.type === 'mcq') {
         const pick = typeof g === 'number' ? g : -1
         return { got: pick === q.answer ? 1 : 0, of, answer: pick >= 0 ? q.options[pick] : '', feedback: '' }
@@ -730,7 +749,7 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
       else if (started && qs[at]?.type === 'mcq' && /^[1-9]$/.test(e.key)) {
         const n = Number(e.key) - 1
         const q = qs[at] as Extract<CourseTestQuestion, { type: 'mcq' }>
-        if (n < q.options.length) setGiven((g) => ({ ...g, [at]: n }))
+        if (n < q.options.length) choose(at, n)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -794,7 +813,7 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
             <div key={at} className="flex flex-col gap-4">
               <div className="flex flex-wrap gap-1.5" aria-label="Questions">
                 {qs.map((_, i) => {
-                  const has = given[i] !== undefined && given[i] !== ''
+                  const has = isGiven(given[i])
                   return (
                     <button
                       key={i}
@@ -820,17 +839,24 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
                 </div>
                 {q.type === 'mcq' ? (
                   <div className="flex flex-col gap-2">
+                    {isMultiSelect(q) && <div className="text-[0.85rem] font-medium text-muted">Select all that apply</div>}
                     {q.options.map((o, i) => (
                       <button
                         key={i}
-                        onClick={() => setGiven((g) => ({ ...g, [at]: i }))}
-                        aria-pressed={given[at] === i}
+                        onClick={() => choose(at, i)}
+                        aria-pressed={chosen(at, i)}
                         className={cx(
                           'flex items-start gap-3 rounded-lg border px-4 py-3 text-left transition-colors',
-                          given[at] === i ? 'border-accent bg-accent-soft/50' : 'border-line hover:border-ink/30'
+                          chosen(at, i) ? 'border-accent bg-accent-soft/50' : 'border-line hover:border-ink/30'
                         )}
                       >
-                        <span className={cx('mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border text-[0.78rem] font-semibold', given[at] === i ? 'border-accent bg-accent text-white' : 'border-line text-muted')}>
+                        <span
+                          className={cx(
+                            'mt-0.5 flex size-6 shrink-0 items-center justify-center border text-[0.78rem] font-semibold',
+                            isMultiSelect(q) ? 'rounded-md' : 'rounded-full',
+                            chosen(at, i) ? 'border-accent bg-accent text-white' : 'border-line text-muted'
+                          )}
+                        >
                           {String.fromCharCode(65 + i)}
                         </span>
                         <Markdown className="min-w-0 flex-1">{o}</Markdown>
@@ -965,7 +991,11 @@ function ReviewItem({ n, q, a, open }: { n: number; q: CourseTestQuestion; a: Cr
       {q.type === 'mcq' ? (
         <div className="flex flex-col gap-1 text-[0.92rem]">
           {!full && <div className="text-bad">✗ {a.answer ? `You picked: ${a.answer}` : 'Left blank'}</div>}
-          <div className="text-good">✓ {q.options[q.answer]}</div>
+          {mcqAnswers(q).map((k) => (
+            <div key={k} className="text-good">
+              ✓ {q.options[k]}
+            </div>
+          ))}
           {q.why && <Markdown className="mt-1 text-[0.88rem] text-muted">{q.why}</Markdown>}
         </div>
       ) : (
