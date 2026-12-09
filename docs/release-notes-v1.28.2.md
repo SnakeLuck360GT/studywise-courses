@@ -4,7 +4,7 @@
 
 **Whole-course tests go with the course.** A test you wrote on the whole course goes to the course on the marketplace. Anyone can press **Add to my course** to put it in one of their courses, ready to take. **Download missing weeks** and **Download all weeks** bring the course's tests too.
 
-**Week tests go in their weeks.** A test you wrote for particular weeks goes inside each of those weeks you've published. It's listed with them ("for Week 3 · comes with the week") and comes with them when someone adds them. When it lands in your course, it covers your weeks with the same names.
+**Week tests go in their weeks.** A test you wrote for particular weeks goes inside each of those weeks you've published. It's listed with those weeks, and comes with them when someone adds them. When it lands in your course, it covers your weeks with the same names.
 
 The marketplace needs an update before tests are listed and kept with courses ([studywise-server#2](https://github.com/SnakeLuck360GT/studywise-server/issues/2)). Until then, the app keeps doing what 1.28.1 did: whole-course tests go inside one week you've published, and still come to anyone who adds that week. Once the marketplace is updated, the app notices the next time it opens and moves them to the course. You don't need to do anything.
 
