@@ -1112,6 +1112,8 @@ export function queueAllCourseTests(): void {
 
 /** Set on this device once tests written before they went where they belong (whole-course ones with the course, week ones in their weeks) have been sent. */
 const TESTS_SENT_SETTING = 'market.courseTestsPlaced'
+/** Set on this device once cram papers written before they went on the marketplace have been sent. */
+const CRAM_SENT_SETTING = 'market.cramPapersPlaced'
 
 /**
  * On launch, when connected. Once on each device, tests written before this
@@ -1121,8 +1123,9 @@ const TESTS_SENT_SETTING = 'market.courseTestsPlaced'
  */
 export function sendExistingCourseTests(): void {
   if (!isReady() || !courseTestsOn()) return
-  if (!getSetting<boolean>(TESTS_SENT_SETTING, false)) {
+  if (!getSetting<boolean>(TESTS_SENT_SETTING, false) || !getSetting<boolean>(CRAM_SENT_SETTING, false)) {
     setSetting(TESTS_SENT_SETTING, true)
+    setSetting(CRAM_SENT_SETTING, true)
     queueAllCourseTests()
     return
   }
