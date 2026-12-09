@@ -26,6 +26,8 @@ import {
 } from '@shared/cram'
 import { courseTestQuestions, courseTestSource, courseTestTopics, ensureWeekDeck, priorityInstructions } from './course'
 import { examplesForAI } from './examples'
+import { cramDone } from './profile'
+import { testSize } from '@shared/profile'
 import { listTracker } from './liveProgress'
 
 function courseInfo(courseId: string): { name: string; module: string; level: string; cram: Cram } {
@@ -177,7 +179,14 @@ export function saveCramResult(courseId: string, paperId: string, result: CramRe
     answers
   }
   const earlier = p.result ? [...(p.earlier ?? []), { ...p.result, answers: [] }].slice(-CRAM_EARLIER_KEPT) : p.earlier
-  return setCram(courseId, { ...c, papers: c.papers.map((x) => (x.id === paperId ? { ...x, result: clean, ...(earlier?.length ? { earlier } : {}) } : x)) })
+  const saved = setCram(courseId, { ...c, papers: c.papers.map((x) => (x.id === paperId ? { ...x, result: clean, ...(earlier?.length ? { earlier } : {}) } : x)) })
+  // A finished paper earns experience for its size (essays count more) and score, and coins, once a day per paper.
+  try {
+    cramDone(courseId, paperId, p.shared?.name ?? `${p.minutes}-minute paper`, testSize(p.questions), clean.score, clean.total)
+  } catch (e) {
+    console.error('[profile]', e)
+  }
+  return saved
 }
 
 /**

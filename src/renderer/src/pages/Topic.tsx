@@ -335,7 +335,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
         // Only your first try at each question counts.
         const checks = steps.map((s, i) => [s, i] as const).filter(([s]) => s.kind === 'q' && s.section === -1 && !s.retry)
         const score = checks.reduce((n, [, i]) => n + credit(slots[i]?.mark ?? null), 0)
-        save({ checkScore: Math.round(score * 10) / 10, checkTotal: checks.length })
+        save({ checkScore: Math.round(score * 10) / 10, checkTotal: checks.length, checkAt: new Date().toISOString() })
       } else save({ section: topic.content.sections.length, done: true, step: null })
       useStore.getState().bump()
     }

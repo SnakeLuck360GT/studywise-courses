@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { getDb, uid, now, json } from '../db'
 import * as repo from '../db/repo'
+import { learnDone } from './profile'
 import { runAI } from '../ai'
 import { defaultPreset } from '../ai/presets'
 import { isOffline } from '../offline'
@@ -154,8 +155,17 @@ export function endSession(sessionId: string): { answered: number; correct: numb
     partial: rows.filter((r) => r.verdict === 'partial').length,
     wrong: rows.filter((r) => r.verdict === 'wrong').length
   }
+  const row = getDb().prepare('SELECT deck_id, ended_at FROM learn_sessions WHERE id = ?').get(sessionId) as { deck_id: string; ended_at: string | null } | undefined
   getDb().prepare('UPDATE learn_sessions SET ended_at = ?, stats = ? WHERE id = ?').run(now(), JSON.stringify(stats), sessionId)
   sessions.delete(sessionId)
+  // A session's experience: for each question answered, more for right ones (a partial counts half). Ending it twice pays once.
+  if (row && !row.ended_at) {
+    try {
+      learnDone(row.deck_id, stats.answered, stats.correct + stats.partial / 2)
+    } catch (e) {
+      console.error('[profile]', e)
+    }
+  }
   return stats
 }
 

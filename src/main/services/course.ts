@@ -9,7 +9,7 @@ import { getDb, uid, now, json } from '../db'
 import { withPointCount } from '@shared/ssText'
 import * as repo from '../db/repo'
 import { placeNote } from './noteOrder'
-import { testDone, topicProgressed } from './profile'
+import { testDone, topicProgressed, topicTestDone } from './profile'
 import { runAI } from '../ai'
 import { paths } from '../paths'
 import { extractText, pdfPageCount, IMAGE_EXT, isImageFile } from '../files'
@@ -2826,7 +2826,16 @@ export async function figureUrl(fileId: string, page: number): Promise<string> {
 // Learning
 
 export function saveProgress(topicId: string, progress: TopicProgress): Topic {
+  const before = getTopic(topicId).progress
   setTopic(topicId, { progress: JSON.stringify({ ...progress, lastStudied: now() }) })
+  // A go at the topic's test just finished: experience for it.
+  if (progress.checkAt && progress.checkAt !== before.checkAt && progress.checkTotal) {
+    try {
+      topicTestDone(topicId, progress.checkScore ?? 0, progress.checkTotal)
+    } catch (e) {
+      console.error('[profile]', e)
+    }
+  }
   refreshDormancy(topicId)
   touchCourse(getTopic(topicId).course_id)
   // Finishing a topic (and with it, maybe its week) earns experience.

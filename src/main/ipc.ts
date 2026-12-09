@@ -745,6 +745,7 @@ export const handlers = {
           correct: z.number().min(0),
           checkScore: z.number().nullable(),
           checkTotal: z.number().nullable(),
+          checkAt: z.string().max(40).nullable().optional(),
           lastStudied: z.string().nullable(),
           step: z.object({ kind: z.enum(['notes', 'cards', 'q']), section: z.number().int().min(0), index: z.number().int().min(0).optional() }).nullable().optional(),
           marked: z.boolean().optional()

@@ -12,7 +12,7 @@ export const PET_ASLEEP_SETTING = 'profile.petAsleep'
 // Rewards
 
 /** walkStep: each step of a coding walkthrough, the first time you get it right; walk: the whole walkthrough. */
-export const XP = { topic: 50, week: 150, deck: 15, share: 75, walkStep: 5, walk: 40 } as const
+export const XP = { topic: 50, week: 150, share: 75, walkStep: 5, walk: 40 } as const
 /** share: publishing a week to the marketplace; download: each time someone adds one you shared. */
 export const COINS = { week: 50, deck: 15, login: 10, weeklyWin: 300, share: 50, download: 5, walk: 25 } as const
 /** Rating flashcards (in a review or in Learn): CARD_COINS for every CARD_BATCH cards, for up to CARD_COINS_DAILY_MAX cards a day. */
@@ -26,6 +26,32 @@ export const CARD_XP_DAILY_MAX = 500
 export const TEST_COINS = { week: { base: 10, score: 30 }, course: { base: 25, score: 75 } } as const
 export const testCoins = (kind: 'week' | 'course', score: number, total: number) =>
   TEST_COINS[kind].base + Math.round(TEST_COINS[kind].score * Math.min(1, Math.max(0, score / Math.max(1, total))))
+/**
+ * Experience for finishing a test or paper (a week's or a course's test, a cram
+ * paper, a topic's test): it scales with how big it is and how well you did.
+ * `size` counts each multiple-choice question as 1 and each essay as ESSAY_SIZE.
+ * Half the experience is for finishing, half for the score; at least TEST_XP.min,
+ * at most TEST_XP.max. Paid once a day per test.
+ */
+export const TEST_XP = { perQuestion: 2, min: 5, max: 100 } as const
+export const ESSAY_SIZE = 3
+/** For the list of ways to earn. */
+export const XP_WALK_RANGE = `${XP.walkStep} a step, ${XP.walk} at the end`
+const ratio = (score: number, total: number) => Math.min(1, Math.max(0, score / Math.max(1, total)))
+export const testXp = (size: number, score: number, total: number) =>
+  Math.max(TEST_XP.min, Math.min(TEST_XP.max, Math.round(TEST_XP.perQuestion * Math.max(0, size) * (0.5 + 0.5 * ratio(score, total)))))
+/** How big a test is, for testXp: questions, with essays counting more. */
+export const testSize = (questions: { type: string }[]) => questions.reduce((n, q) => n + (q.type === 'explain' ? ESSAY_SIZE : 1), 0)
+
+/** Finishing a deck review: DECK_XP.base at DECK_MIN_REVIEWS cards, one more for every DECK_XP.per cards, up to DECK_XP.max. */
+export const DECK_XP = { base: 10, per: 3, max: 40 } as const
+export const deckXp = (cardsReviewed: number) => Math.min(DECK_XP.max, DECK_XP.base + Math.floor(Math.max(0, cardsReviewed) / DECK_XP.per))
+
+/** Finishing a Learn session of at least LEARN_MIN_ANSWERS questions: a point a question (half for finishing, half for getting it right), up to LEARN_XP_MAX; coins like a deck review. Shares the day's deck rewards. */
+export const LEARN_MIN_ANSWERS = 5
+export const LEARN_XP_MAX = 40
+export const learnXp = (answered: number, right: number) => Math.min(LEARN_XP_MAX, Math.round(Math.max(0, answered) * (0.5 + 0.5 * ratio(right, answered))))
+
 /** Fewer cards than this and finishing a deck review doesn't count (no farming a one-card deck). */
 export const DECK_MIN_REVIEWS = 15
 /** At most this many deck rewards a day, across every deck. */
@@ -548,7 +574,7 @@ export interface Leaderboard {
 export interface ProfileStatsView {
   /** The last 12 weeks, oldest first (ISO weeks, UTC, like the leaderboard). */
   weeks: { week: string; start: string; xp: number; reviews: number; seconds: number }[]
-  xpBySource: { topic: number; week: number; deck: number; cards: number; share: number }
+  xpBySource: { topic: number; week: number; deck: number; cards: number; test: number; walk: number; share: number }
   coinsBySource: { week: number; deck: number; cards: number; test: number; login: number; level: number; achievement: number; weekly: number; share: number; download: number }
   coinsSpent: number
   eggsBought: number
