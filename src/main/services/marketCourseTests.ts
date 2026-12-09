@@ -18,6 +18,8 @@ import { createHash } from 'node:crypto'
 import { getDb, now, uid } from '../db'
 import { getSetting, setSetting } from '../db/repo'
 import { listTests } from './courseTestStore'
+import { addSharedCramPapers, getCram } from './cram'
+import { cramPaperName } from '@shared/cram'
 import { CourseQuestion, defaultCourseTestSetup, weekNumber, type CourseTestQuestion } from '@shared/course'
 import { COURSE_TESTS_SETTING, IMPORTED_WEEKS_SETTING, TEST_WEEKS_SETTING, type SharedCourseTest } from '@shared/market'
 
@@ -27,6 +29,8 @@ const KEPT_ON_COURSE_SETTING = 'market.courseTestsOnCourse'
 /** At most this many tests come in at once. */
 const MAX_SHARED_TESTS = 50
 const MAX_QUESTIONS = 200
+/** At most this many of a course's whole-course tests and cram papers go up (studywise-server takes 100 a person a course). */
+const MAX_UP = 100
 
 export const courseTestsOn = () => getSetting<boolean>(COURSE_TESTS_SETTING, true) !== false
 
@@ -89,12 +93,44 @@ export function sharedTests(courseId: string): (SharedCourseTest & { weekIds: st
 
 const strip = ({ weekIds: _w, ...t }: SharedCourseTest & { weekIds: string[] }): SharedCourseTest => t
 
-/** The course's whole-course tests, for the marketplace course (empty when turned off, which takes them down). */
+/**
+ * The course's own cram papers (not ones that came from someone else), as
+ * they go up: always for the whole course, oldest first. Just the questions
+ * and the sitting's length: your goes, scores, plan and what you got wrong
+ * stay with you.
+ */
+export function sharedCramPapers(courseId: string): SharedCourseTest[] {
+  let cram
+  try {
+    cram = getCram(courseId)
+  } catch {
+    return []
+  }
+  return cram.papers
+    .filter((p) => p.questions.length && !p.shared)
+    .map((p) => {
+      const mcq = p.questions.filter((q) => q.type === 'mcq').length
+      return {
+        id: p.id,
+        kind: 'cram' as const,
+        cram: { minutes: p.minutes, answerMinutes: p.answerMinutes },
+        name: cramPaperName(p),
+        written_at: p.written_at,
+        setup: { kinds: [...(mcq ? (['mcq'] as const) : []), ...(mcq < p.questions.length ? (['essay'] as const) : [])], mcqCount: mcq, essayCount: p.questions.length - mcq, difficulty: cram.setup.difficulty },
+        questions: p.questions
+      }
+    })
+}
+
+/** The course's whole-course tests and its cram papers, for the marketplace course (empty when turned off, which takes them down). */
 export function wholeCourseTests(courseId: string): SharedCourseTest[] {
   if (!courseTestsOn()) return []
-  return sharedTests(courseId)
-    .filter((t) => !t.weekIds.length)
-    .map(strip)
+  return [
+    ...sharedTests(courseId)
+      .filter((t) => !t.weekIds.length)
+      .map(strip),
+    ...sharedCramPapers(courseId)
+  ].slice(0, MAX_UP)
 }
 
 /**
@@ -107,9 +143,13 @@ export function testsForWeek(weekId: string, publishing?: string): SharedCourseT
   const w = getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(weekId) as { course_id: string } | undefined
   if (!w) return null
   const carries = !testsKeptOnCourse() && testWeek(w.course_id, publishing) === weekId
-  const tests = sharedTests(w.course_id)
-    .filter((t) => (t.weekIds.length ? t.weekIds.includes(weekId) : carries))
-    .map(strip)
+  const tests = [
+    ...sharedTests(w.course_id)
+      .filter((t) => (t.weekIds.length ? t.weekIds.includes(weekId) : carries))
+      .map(strip),
+    // Cram papers are for the whole course: they ride along only where whole-course tests do.
+    ...(carries ? sharedCramPapers(w.course_id) : [])
+  ]
   return tests.length ? tests : null
 }
 
@@ -144,12 +184,27 @@ function weeksLabelled(courseId: string, labels: unknown): string[] {
  * aren't added twice. A test written for particular weeks covers your weeks
  * of the same names. Returns how many were added.
  */
-export function addSharedTests(courseId: string, tests: unknown): number {
+export function addSharedTests(courseId: string, tests: unknown, author: string | null = null): number {
   if (!Array.isArray(tests) || !tests.length) return 0
   const d = getDb()
   const names = new Set(listTests(courseId).map((t) => t.name.toLowerCase()))
   let added = 0
+  const papers: Parameters<typeof addSharedCramPapers>[1] = []
   for (const t of tests.slice(0, MAX_SHARED_TESTS) as Partial<SharedCourseTest>[]) {
+    // A cram paper goes into the course's cram papers, ready to take.
+    if (t && typeof t === 'object' && t.kind === 'cram') {
+      if (!Array.isArray(t.questions) || !t.questions.length || t.questions.length > MAX_QUESTIONS || !t.questions.every(isQuestion)) continue
+      const minutes = Number(t.cram?.minutes)
+      papers.push({
+        name: (typeof t.name === 'string' && t.name.trim().slice(0, 120)) || 'Cram paper',
+        author,
+        minutes: Number.isFinite(minutes) ? minutes : 45,
+        answerMinutes: Number(t.cram?.answerMinutes) || 0,
+        questions: t.questions,
+        written_at: typeof t.written_at === 'string' && !Number.isNaN(Date.parse(t.written_at)) ? t.written_at : now()
+      })
+      continue
+    }
     if (!t || typeof t !== 'object' || !Array.isArray(t.questions) || !t.questions.length || t.questions.length > MAX_QUESTIONS || !t.questions.every(isQuestion)) continue
     const questions = JSON.stringify(t.questions)
     if (d.prepare('SELECT 1 FROM course_tests WHERE course_id = ? AND questions = ?').get(courseId, questions)) continue
@@ -182,5 +237,5 @@ export function addSharedTests(courseId: string, tests: unknown): number {
     )
     added++
   }
-  return added
+  return added + addSharedCramPapers(courseId, papers)
 }

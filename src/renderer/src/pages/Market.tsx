@@ -597,7 +597,7 @@ function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: M
             <div className="flex items-start gap-1.5 border-t border-line pt-3 text-[0.88rem]">
               <ListChecks className="mt-0.5 size-4 shrink-0 text-accent" />
               <span>
-                <span className="font-medium">End-of-course {w.courseTests.length === 1 ? 'test' : 'tests'}:</span>{' '}
+                <span className="font-medium">{w.courseTests.every((t) => t.kind === 'cram') ? (w.courseTests.length === 1 ? 'Cram paper' : 'Cram papers') : `End-of-course ${w.courseTests.length === 1 ? 'test' : 'tests'}`}:</span>{' '}
                 <span className="text-muted">
                   {w.courseTests.map((t) => `${t.name} (${courseTestText(t)})`).join(', ')}. {w.courseTests.length === 1 ? 'It comes' : 'They come'} with the week.
                 </span>
@@ -639,7 +639,9 @@ function CardNews({ news }: { news: ReturnType<typeof newsForMarketCourse> }) {
 function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseFull; copies: Record<string, MarketCopy>; onAdded: () => void }) {
   const go = useStore((s) => s.go)
   const [busy, setBusy] = useState<string | null>(null)
-  const whole = course.tests ?? []
+  // Tests first, then cram papers.
+  const whole = [...(course.tests ?? [])].sort((a, b) => Number(a.kind === 'cram') - Number(b.kind === 'cram'))
+  const papers = whole.some((t) => t.kind === 'cram')
   // Week tests, once each (a test for weeks 3 and 4 is in both), with the weeks that have it.
   const inWeeks = new Map<string, { t: MarketCourseTest; weeks: MarketWeek[] }>()
   for (const w of [...course.weeks].sort((a, b) => a.number - b.number)) {
@@ -678,16 +680,18 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
   return (
     <section className="mt-8">
       <h2 className="flex items-center gap-2 text-lg font-semibold">
-        <ListChecks className="size-5 text-accent" /> End-of-course tests
+        <ListChecks className="size-5 text-accent" /> End-of-course tests{papers ? ' and cram papers' : ''}
       </h2>
-      <p className="mt-1 mb-3 text-[0.9rem] text-muted">Tests on the whole course go into a course of yours, ready to take. Tests written for particular weeks come with those weeks. Downloading the course brings them all.</p>
+      <p className="mt-1 mb-3 text-[0.9rem] text-muted">
+        Tests on the whole course go into a course of yours, ready to take.{papers ? ' Cram papers go into its cram papers, to sit against the clock.' : ''} Tests written for particular weeks come with those weeks. Downloading the course brings them all.
+      </p>
       <div className="overflow-hidden rounded-xl border border-line bg-surface">
         {whole.map((t, i) =>
           row(
             `c:${t.id}`,
             i,
             t,
-            'the whole course',
+            t.kind === 'cram' ? 'cram paper' : 'the whole course',
             <Button size="sm" variant="primary" loading={busy === t.id} onClick={() => void addTest(t)}>
               <Download className="size-4" /> Add to my course
             </Button>

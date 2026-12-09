@@ -644,10 +644,19 @@ export const handlers = {
     clearCramPlan: h(z.object({ courseId: id }), (i) => cram.clearCramPlan(i.courseId)),
     writeCramPaper: h(z.object({ courseId: id, minutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() }), (i) => {
       const c = course.getCourse(i.courseId)
-      return startJob('course_cram', `Cram paper: ${c.name}`, (ctx) => cram.writeCramPaper(i.courseId, { minutes: i.minutes, day: i.day }, ctx))
+      return startJob('course_cram', `Cram paper: ${c.name}`, async (ctx) => {
+        const r = await cram.writeCramPaper(i.courseId, { minutes: i.minutes, day: i.day }, ctx)
+        // Up on the marketplace with the course's tests (Settings → Marketplace).
+        market.queueCourseTests(i.courseId)
+        return r
+      })
     }),
     cramResult: h(z.object({ courseId: id, paperId: id, result: cramResult }), (i) => cram.saveCramResult(i.courseId, i.paperId, i.result)),
-    deleteCramPaper: h(z.object({ courseId: id, paperId: id }), (i) => cram.deleteCramPaper(i.courseId, i.paperId)),
+    deleteCramPaper: h(z.object({ courseId: id, paperId: id }), (i) => {
+      const r = cram.deleteCramPaper(i.courseId, i.paperId)
+      market.queueCourseTests(i.courseId)
+      return r
+    }),
     /** Write (or write again) a week's coding walkthrough: explain, show, then you try. */
     writeWalkthrough: h(z.object({ weekId: id, topicId: id.optional(), instructions: z.string().max(4000).default('') }), (i) => {
       const c = course.getCourse(course.getCourseIdForWeek(i.weekId))
@@ -832,7 +841,7 @@ export const handlers = {
     courses: h(z.object({ q: z.string().max(200).optional(), sort: z.enum(['recent', 'popular']).optional() }).optional(), (i) => market.listCourses(i ?? {})),
     course: h(z.object({ id }), (i) => market.getCourse(i.id)),
     /** Add a whole-course test from a marketplace course to one of your courses (once). */
-    addCourseTest: h(z.object({ courseId: id, testId: id, into: id }), (i) => market.addCourseTest(i.courseId, i.testId, i.into)),
+    addCourseTest: h(z.object({ courseId: id, testId: id, into: id, author: z.string().max(100).optional() }), (i) => market.addCourseTest(i.courseId, i.testId, i.into, i.author)),
     mine: h(none, () => market.mine()),
     published: h(none, () => market.publishedWeeks()),
     /** Marketplace weeks you already have here (added or published from here), by marketplace week id. */

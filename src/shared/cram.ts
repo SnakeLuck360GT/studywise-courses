@@ -102,7 +102,13 @@ export interface CramPaper {
   result: CramResult | null
   /** Your goes before that, oldest first (scores only, without the answers). */
   earlier?: CramResult[]
+  /** Someone else's paper, added from the marketplace: never uploaded as yours. */
+  shared?: { name: string; author: string | null }
 }
+
+/** What a paper of yours is called on the marketplace. */
+export const cramPaperName = (p: Pick<CramPaper, 'minutes' | 'written_at'>) =>
+  `${p.minutes}-minute paper, ${new Date(p.written_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
 
 export interface CramPlanDay {
   date: string

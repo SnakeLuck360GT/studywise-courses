@@ -132,12 +132,17 @@ export interface MarketCourseTest {
   writtenAt: string
   updatedAt?: string
   downloads?: number
+  /** A cram paper (a timed past paper) rather than an end-of-course test. Missing for tests, and from older marketplaces. */
+  kind?: 'cram'
+  /** A cram paper's sitting, in minutes. */
+  minutes?: number
 }
 
-/** "20 multiple choice and 2 written · medium". */
-export function courseTestText(t: Pick<MarketCourseTest, 'mcq' | 'essay' | 'difficulty'>): string {
+/** "20 multiple choice and 2 written · medium", or for a cram paper "45-minute paper · 20 multiple choice and 2 written". */
+export function courseTestText(t: Pick<MarketCourseTest, 'mcq' | 'essay' | 'difficulty' | 'kind' | 'minutes'>): string {
   const kinds = [t.mcq && `${t.mcq} multiple choice`, t.essay && `${t.essay} written`].filter(Boolean).join(' and ') || 'No questions'
-  return t.difficulty ? `${kinds} · ${t.difficulty}` : kinds
+  const text = t.difficulty ? `${kinds} · ${t.difficulty}` : kinds
+  return t.kind === 'cram' ? `${t.minutes ? `${t.minutes}-minute paper` : 'Cram paper'} · ${text}` : text
 }
 
 /** A published week made from (nearly) the same material as one of yours. */
@@ -187,6 +192,10 @@ export const PUBLISHED_COURSES_SETTING = 'market.publishedCourses'
 export interface SharedCourseTest {
   /** Your test's id, so publishing it again replaces it rather than adding another. */
   id: string
+  /** A cram paper (always for the whole course): it goes into the course's cram papers, not its tests. */
+  kind?: 'cram'
+  /** A cram paper's sitting and how much of it is for answering, in minutes. */
+  cram?: { minutes: number; answerMinutes: number }
   /** The weeks it was written for, by label; missing for the whole course. */
   weeks?: string[]
   name: string

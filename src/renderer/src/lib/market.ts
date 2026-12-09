@@ -474,20 +474,28 @@ export async function addMarketCourseTest(course: { id: string; name: string; mo
       toast('A test goes into one of your courses: add a week of this course first.', 'info')
       return null
     }
+    const cram = test.kind === 'cram'
     let into = await linkedCourse(course.id)
     if (!into || !courses.some((c) => c.id === into)) {
       const choice = await chooseDialog(
         `Add ${test.name}`,
         courses.map((c) => ({ value: c.id, label: `Add to ${c.name}` })),
-        { message: 'Which of your courses is it for? It joins that course’s end-of-course tests, ready to take.', confirmText: 'Add', initial: matching(courses, course)?.id ?? courses[0].id }
+        {
+          message: cram ? 'Which of your courses is it for? It joins that course’s cram papers, ready to sit against the clock.' : 'Which of your courses is it for? It joins that course’s end-of-course tests, ready to take.',
+          confirmText: 'Add',
+          initial: matching(courses, course)?.id ?? courses[0].id
+        }
       )
       if (!choice) return null
       into = choice
     }
-    const n = await api.market.addCourseTest({ courseId: course.id, testId: test.id, into })
+    const n = await api.market.addCourseTest({ courseId: course.id, testId: test.id, into, author: test.author })
     const name = courses.find((c) => c.id === into)?.name ?? 'your course'
     const target = into
-    toast(n ? `Added ${test.name} to ${name}` : `${name} has that test already`, n ? 'good' : 'info', { label: 'Open', run: () => useStore.getState().go({ name: 'coursetest', courseId: target, tab: 'tests' }) })
+    toast(n ? `Added ${test.name} to ${name}` : `${name} has that ${cram ? 'paper' : 'test'} already`, n ? 'good' : 'info', {
+      label: 'Open',
+      run: () => useStore.getState().go(cram ? { name: 'cram', courseId: target } : { name: 'coursetest', courseId: target, tab: 'tests' })
+    })
     return into
   } catch (e) {
     toast(errorText(e), 'bad')

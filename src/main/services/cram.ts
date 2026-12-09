@@ -180,6 +180,39 @@ export function saveCramResult(courseId: string, paperId: string, result: CramRe
   return setCram(courseId, { ...c, papers: c.papers.map((x) => (x.id === paperId ? { ...x, result: clean, ...(earlier?.length ? { earlier } : {}) } : x)) })
 }
 
+/**
+ * Cram papers from the marketplace (someone else's, or from a shared week)
+ * join the course's papers, ready to take, each once: the same questions
+ * again aren't added twice. Returns how many were added.
+ */
+export function addSharedCramPapers(courseId: string, papers: { name: string; author: string | null; minutes: number; answerMinutes: number; questions: CramPaper['questions']; written_at: string }[]): number {
+  if (!papers.length) return 0
+  const c = getCram(courseId)
+  const have = new Set(c.papers.map((p) => JSON.stringify(p.questions)))
+  const fresh: CramPaper[] = []
+  for (const p of papers) {
+    const key = JSON.stringify(p.questions)
+    if (have.has(key)) continue
+    have.add(key)
+    const minutes = clampMinutes(p.minutes)
+    fresh.push({
+      id: uid(),
+      minutes,
+      answerMinutes: Math.max(1, Math.min(minutes, Math.round(p.answerMinutes) || minutes)),
+      day: null,
+      questions: p.questions,
+      written_at: p.written_at,
+      result: null,
+      shared: { name: p.name, author: p.author }
+    })
+  }
+  if (!fresh.length) return 0
+  // Kept at most CRAM_PAPERS_KEPT: the oldest go first, but never the ones just added.
+  const all = [...c.papers, ...fresh]
+  setCram(courseId, { ...c, papers: all.slice(-Math.max(CRAM_PAPERS_KEPT, fresh.length)) })
+  return fresh.length
+}
+
 export function deleteCramPaper(courseId: string, paperId: string): Cram {
   const c = getCram(courseId)
   return setCram(courseId, { ...c, papers: c.papers.filter((p) => p.id !== paperId) })

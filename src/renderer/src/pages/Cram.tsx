@@ -244,7 +244,9 @@ function CramHome({
     const next = s.kinds.includes(k) ? s.kinds.filter((x) => x !== k) : COURSE_TEST_KINDS.filter((x) => x === k || s.kinds.includes(x))
     if (next.length) onSetup({ kinds: next })
   }
-  const ready = cram.papers.filter((p) => !p.result && (!p.day || p.day >= today())).at(-1)
+  const ready = cram.papers.filter((p) => !p.result && !p.shared && (!p.day || p.day >= today())).at(-1)
+  // Other people's papers, added from the marketplace and not taken yet.
+  const fromMarket = cram.papers.filter((p) => !p.result && p.shared)
   const done = cram.papers.filter((p) => p.result)
   const weak = useMemo(() => topicScores(done), [done])
   const left = daysUntil(c.exam_date)
@@ -434,6 +436,31 @@ function CramHome({
         </section>
       )}
 
+      {fromMarket.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">Papers from the marketplace</h2>
+          <ul className="flex flex-col gap-2">
+            {[...fromMarket].reverse().map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+                <Timer className="size-5 shrink-0 text-accent" />
+                <span className="min-w-0 flex-1 text-[0.9rem]">
+                  <span className="font-medium">{p.shared!.name}</span>
+                  <span className="text-muted">
+                    {p.shared!.author ? ` by ${p.shared!.author}` : ''} · {p.questions.length} questions · {p.questions.reduce((n, q) => n + courseTestMarks(q), 0)} marks · {p.answerMinutes} minutes on the clock
+                  </span>
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => onDelete(p.id)} aria-label="Remove this paper">
+                  <Trash2 className="size-4" />
+                </Button>
+                <Button size="sm" variant="primary" onClick={() => onTake(p.id)}>
+                  Start the paper <ArrowRight className="size-4" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {done.length > 0 && (
         <section>
           <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">Papers you’ve done</h2>
@@ -447,7 +474,7 @@ function CramHome({
                   <span className="font-medium">{new Date(p.result!.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
                   <span className="text-muted">
                     {' '}
-                    · {p.result!.score}/{p.result!.total} marks · {p.minutes} min sitting · took {fmtTook(p.result!.seconds)}
+                    {p.shared ? `· ${p.shared.name}${p.shared.author ? ` by ${p.shared.author}` : ''} ` : ''}· {p.result!.score}/{p.result!.total} marks · {p.minutes} min sitting · took {fmtTook(p.result!.seconds)}
                     {p.earlier?.length ? ` · before: ${p.earlier.map((e) => `${pct(e.score, e.total)}%`).join(', ')}` : ''}
                   </span>
                 </span>

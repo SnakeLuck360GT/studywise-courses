@@ -1137,10 +1137,10 @@ export function sendExistingCourseTests(): void {
  * Add a whole-course test from the marketplace to one of your courses (it
  * joins your tests, once). Returns how many were added: 0 when you have it.
  */
-export async function addCourseTest(marketCourseId: string, testId: string, courseId: string): Promise<number> {
+export async function addCourseTest(marketCourseId: string, testId: string, courseId: string, author?: string): Promise<number> {
   localCourse(courseId)
   const r = await request<{ test: SharedCourseTest }>(`/api/courses/${encodeURIComponent(marketCourseId)}/tests/${encodeURIComponent(testId)}`)
-  return addSharedTests(courseId, [r.test])
+  return addSharedTests(courseId, [r.test], author ?? null)
 }
 
 /** A downloaded course's whole-course tests join the course they went into (never stops the download). */
@@ -1148,7 +1148,7 @@ async function addCourseTestsOf(marketCourseId: string, courseId: string): Promi
   try {
     const remote = await getCourse(marketCourseId)
     let n = 0
-    for (const t of remote.tests ?? []) n += await addCourseTest(marketCourseId, t.id, courseId).catch(() => 0)
+    for (const t of remote.tests ?? []) n += await addCourseTest(marketCourseId, t.id, courseId, t.author).catch(() => 0)
     return n
   } catch {
     return 0

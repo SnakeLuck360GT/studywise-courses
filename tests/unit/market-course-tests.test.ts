@@ -269,6 +269,43 @@ describe('end-of-course tests on the marketplace', () => {
     }
   })
 
+  it('puts cram papers up with the course (just the questions), and adds them to whoever downloads them as cram papers ready to sit', async () => {
+    const course = svc.createCourse({ name: 'Cram 101', level: '' })
+    const w1 = writtenWeek(course.id, 'Week 1')
+    const written = '2026-12-01T10:00:00.000Z'
+    const paper = { id: 'paper-1', minutes: 45, answerMinutes: 32, day: null, questions: [mcq('Waves', 1), mcq('Light', 2)], written_at: written, result: { score: 1, total: 2, at: written, seconds: 100, answers: [{ got: 1, of: 1, answer: 'my answer', feedback: '' }] }, earlier: [{ score: 0, total: 2, at: written, seconds: 90, answers: [] }] }
+    const theirs = { ...paper, id: 'paper-2', questions: [mcq('Other', 3)], result: null, earlier: undefined, shared: { name: 'Their paper', author: 'sam' } }
+    getDb()
+      .prepare('UPDATE courses SET cram = ? WHERE id = ?')
+      .run(JSON.stringify({ setup: { weekIds: [], mode: 'now', minutes: 45, days: 7, dailyMinutes: 45, kinds: ['mcq'], difficulty: 'medium', instructions: 'my secret plan' }, plan: null, papers: [paper, theirs] }), course.id)
+    repo.setSetting('market.url', URL)
+    setSecret('secret.marketKey', 'swm_test')
+    repo.setSetting('market.courseTestsOnCourse', { [URL]: true })
+    const site = fakeMarket('Cram 101', true)
+    try {
+      await market.publish(w1.id)
+      // Your own paper goes up, not one you added from someone else; nothing of your goes or plan.
+      const sent = site.puts.at(-1)!
+      expect(sent.map((t) => [t.id, (t as { kind?: string }).kind, t.questions.length])).toEqual([['paper-1', 'cram', 2]])
+      expect((sent[0] as { cram?: unknown }).cram).toEqual({ minutes: 45, answerMinutes: 32 })
+      expect(JSON.stringify(sent)).not.toMatch(/my answer|my secret plan|result|earlier/)
+
+      // Added to a course of yours: a cram paper ready to sit, not a test, once.
+      const mine = svc.createCourse({ name: 'Mine', level: '' })
+      expect(await market.addCourseTest('mc1', 'paper-1', mine.id, 'alex')).toBe(1)
+      expect(await market.addCourseTest('mc1', 'paper-1', mine.id, 'alex')).toBe(0)
+      expect(store.listTests(mine.id)).toEqual([])
+      const cram = (await import('../../src/main/services/cram')).getCram(mine.id)
+      expect(cram.papers.map((p) => [p.minutes, p.answerMinutes, p.result, p.shared?.author, p.questions.length])).toEqual([[45, 32, null, 'alex', 2]])
+      // It isn't put up again as theirs.
+      expect(mct.sharedCramPapers(mine.id)).toEqual([])
+    } finally {
+      site.restore()
+      setSecret('secret.marketKey', null)
+      repo.setSetting('market.courseTestsOnCourse', {})
+    }
+  })
+
   it('only sends a week up again when its own tests changed, never an old week published before the app kept fingerprints', async () => {
     const course = svc.createCourse({ name: 'Old weeks', level: '' })
     const old = writtenWeek(course.id, 'Week 1')

@@ -128,9 +128,9 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
               setCourseTests(v)
               void api.settings.set({ key: COURSE_TESTS_SETTING, value: v })
             }}
-            label="Upload my end-of-course tests automatically"
+            label="Upload my end-of-course tests and cram papers automatically"
           />
-          <div className="text-[0.84rem] text-muted">Every end-of-course test you write goes on the marketplace, and goes up again when you write, rename or delete one. A test on the whole course is listed on the course’s page there. A test written for particular weeks goes in each of those weeks you’ve published, and comes with them. Just the questions: your goes, scores and what you wrote the test from stay with you. A course with nothing published has nowhere to put them yet. Turning this off takes them back off.</div>
+          <div className="text-[0.84rem] text-muted">Every end-of-course test and cram paper you write goes on the marketplace, and goes up again when you write, rename or delete one. A test on the whole course, and each cram paper, is listed on the course’s page there. A test written for particular weeks goes in each of those weeks you’ve published, and comes with them. Just the questions: your goes, scores, plan and what you wrote them from stay with you. A course with nothing published has nowhere to put them yet. Turning this off takes them back off.</div>
         </div>
       )}
       {status.hasKey && (
