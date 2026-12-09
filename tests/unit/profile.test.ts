@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CARD_XP, CARD_BATCH, CARD_COINS, CARD_COINS_DAILY_MAX, testCoins, ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
+import { CARD_XP, CARD_BATCH, CARD_COINS, CARD_COINS_DAILY_MAX, testCoins, testXp, ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
 
 let dir: string
 let profile: typeof import('../../src/main/services/profile')
@@ -352,13 +352,36 @@ describe('cards and mock tests', () => {
     const d = db.getDb()
     d.prepare('UPDATE weeks SET test = ? WHERE id = ?').run(JSON.stringify({ questions: [], last: null, best: null }), 'wt')
     course.saveWeekTestScore('wt', 8, 10)
-    const e = d.prepare("SELECT coins, label FROM profile_events WHERE id LIKE 'weektest:wt:%'").get() as { coins: number; label: string }
+    const e = d.prepare("SELECT coins, xp, label FROM profile_events WHERE id LIKE 'weektest:wt:%'").get() as { coins: number; xp: number; label: string }
     expect(e.coins).toBe(Math.round(testCoins('week', 8, 10) * profile.getState().multiplier))
+    expect(e.xp).toBe(testXp('week', 8, 10))
     expect(e.label).toBe('Physics · Week wt test · 80%')
     course.saveWeekTestScore('wt', 10, 10)
     expect((d.prepare("SELECT COUNT(*) n FROM profile_events WHERE kind = 'test'").get() as { n: number }).n).toBe(1)
     expect(testCoins('week', 0, 10)).toBe(10)
     expect(testCoins('week', 10, 10)).toBe(40)
     expect(testCoins('course', 10, 10)).toBe(100)
+    expect(testXp('week', 0, 10)).toBe(5)
+    expect(testXp('course', 10, 10)).toBe(75)
+  })
+  it('pays for a cram paper by score, once a day per paper', async () => {
+    const cram = await import('../../src/main/services/cram')
+    const d = db.getDb()
+    d.prepare("INSERT OR IGNORE INTO courses (id, name, created_at, updated_at) VALUES ('c1', 'Physics', ?, ?)").run(at, at)
+    const q = { type: 'mcq', q: 'Why?', options: ['a', 'b', 'c', 'd'], answer: 0, hint: '', why: '' }
+    const paper = (id: string) => ({ id, minutes: 30, answerMinutes: 21, day: null, questions: [q, q], written_at: at, result: null })
+    d.prepare('UPDATE courses SET cram = ? WHERE id = ?').run(JSON.stringify({ setup: null, plan: null, papers: [paper('p1'), paper('p2')] }), 'c1')
+    const result = (got: number) => ({ score: 0, total: 0, at, seconds: 60, answers: [{ got, of: 1, answer: 'a', feedback: '' }, { got: 1, of: 1, answer: 'a', feedback: '' }] })
+    const xpBefore = profile.getStats().xpBySource.test
+    cram.saveCramResult('c1', 'p1', result(0))
+    const e = d.prepare("SELECT coins, xp, label FROM profile_events WHERE id LIKE 'cramtest:p1:%'").get() as { coins: number; xp: number; label: string }
+    expect(e.label).toBe('Physics cram paper · 50%')
+    expect(e.xp).toBe(testXp('cram', 1, 2))
+    expect(e.coins).toBe(Math.round(testCoins('cram', 1, 2) * profile.getState().multiplier))
+    // Taking it again today: no more. Another paper: paid.
+    cram.saveCramResult('c1', 'p1', result(1))
+    cram.saveCramResult('c1', 'p2', result(1))
+    expect((d.prepare("SELECT COUNT(*) n FROM profile_events WHERE id LIKE 'cramtest:%'").get() as { n: number }).n).toBe(2)
+    expect(profile.getStats().xpBySource.test).toBe(xpBefore + testXp('cram', 1, 2) + testXp('cram', 2, 2))
   })
 })

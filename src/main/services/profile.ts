@@ -37,6 +37,8 @@ import {
   loginCoins,
   speciesOf,
   testCoins,
+  testXp,
+  type MockKind,
   weekKey,
   weekStart,
   type Egg,
@@ -386,12 +388,17 @@ function reviewed(at: Date, rated: Rated): void {
   tell([...cardCoins(at), ...cardXp(at, rated), ...settle({ nightOwl: h < 4, earlyBird: h >= 5 && h < 7 })])
 }
 
-/** Finished a mock test (a week's or a course's): coins for it, more for a better score, once a day per test. */
-export function testDone(kind: 'week' | 'course', id: string, score: number, total: number): ProfileGain[] {
+/**
+ * Finished a mock exam: a week's test, a course's test, or a cram paper (id is
+ * the course's, and paperId the paper's). Coins and experience for it, more
+ * for a better score, once a day per test (per paper for cram).
+ */
+export function testDone(kind: MockKind, id: string, score: number, total: number, paperId?: string): ProfileGain[] {
   if (!on()) return []
   const pct = Math.round((score / Math.max(1, total)) * 100)
   const name = kind === 'week' ? weekName(id) : ((getDb().prepare('SELECT name FROM courses WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? 'Course')
-  const g = award(`${kind}test:${id}:${localDay(new Date())}`, 'test', `${name} test · ${pct}%`, 0, testCoins(kind, score, total), true)
+  const key = kind === 'cram' ? `cramtest:${paperId ?? id}` : `${kind}test:${id}`
+  const g = award(`${key}:${localDay(new Date())}`, 'test', `${name} ${kind === 'cram' ? 'cram paper' : 'test'} · ${pct}%`, testXp(kind, score, total), testCoins(kind, score, total), true)
   return g ? tell([g, ...settle()]) : []
 }
 onReview(reviewed)
@@ -699,7 +706,7 @@ export function getStats(now = new Date()): ProfileStatsView {
 
   return {
     weeks,
-    xpBySource: { topic: bySource('topic', 'xp'), week: bySource('week', 'xp'), deck: bySource('deck', 'xp'), cards: bySource('learnt', 'xp'), share: bySource('share', 'xp') },
+    xpBySource: { topic: bySource('topic', 'xp'), week: bySource('week', 'xp'), deck: bySource('deck', 'xp'), cards: bySource('learnt', 'xp'), share: bySource('share', 'xp'), test: bySource('test', 'xp') },
     coinsBySource: {
       week: bySource('week', 'coins'),
       deck: bySource('deck', 'coins'),

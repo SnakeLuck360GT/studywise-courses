@@ -27,6 +27,7 @@ import {
 import { courseTestQuestions, courseTestSource, courseTestTopics, ensureWeekDeck, priorityInstructions } from './course'
 import { examplesForAI } from './examples'
 import { listTracker } from './liveProgress'
+import { testDone } from './profile'
 
 function courseInfo(courseId: string): { name: string; module: string; level: string; cram: Cram } {
   const r = getDb().prepare('SELECT name, module, level, cram FROM courses WHERE id = ?').get(courseId) as { name: string; module: string; level: string; cram: string | null } | undefined
@@ -177,7 +178,14 @@ export function saveCramResult(courseId: string, paperId: string, result: CramRe
     answers
   }
   const earlier = p.result ? [...(p.earlier ?? []), { ...p.result, answers: [] }].slice(-CRAM_EARLIER_KEPT) : p.earlier
-  return setCram(courseId, { ...c, papers: c.papers.map((x) => (x.id === paperId ? { ...x, result: clean, ...(earlier?.length ? { earlier } : {}) } : x)) })
+  const saved = setCram(courseId, { ...c, papers: c.papers.map((x) => (x.id === paperId ? { ...x, result: clean, ...(earlier?.length ? { earlier } : {}) } : x)) })
+  // A mock exam: coins and experience on your profile, more for a better score.
+  try {
+    testDone('cram', courseId, clean.score, Math.max(1, clean.total), paperId)
+  } catch (e) {
+    console.error('[profile]', e)
+  }
+  return saved
 }
 
 /**
