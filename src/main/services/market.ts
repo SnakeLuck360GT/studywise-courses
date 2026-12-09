@@ -615,6 +615,9 @@ export async function contributeTo(remoteWeekId: string, weekId: string, ctx?: J
 /** Download a published week to a temporary .studyweek file, to import like a shared week. */
 export async function download(remoteWeekId: string): Promise<string> {
   const res = await send(`/api/weeks/${encodeURIComponent(remoteWeekId)}/file`, { timeoutMs: 10 * 60_000 })
+  // Which version this is, by the marketplace's clock (recordAdded).
+  const version = res.headers.get('x-updated-at')
+  if (version && !Number.isNaN(Date.parse(version))) downloadedVersions.set(remoteWeekId, version)
   const bytes = new Uint8Array(await res.arrayBuffer())
   // The website has no disk: held in memory under a name that stands for the file.
   if (!weekFilesOnDisk()) return holdWeek(bytes)
@@ -633,6 +636,9 @@ export function discardDownload(file: string): void {
 
 const added = () => getSetting<Record<string, { weekId: string; at: string }>>(ADDED_SETTING, {})
 
+/** The version (the marketplace's updatedAt) of each week last downloaded, when the marketplace says. */
+const downloadedVersions = new Map<string, string>()
+
 /**
  * Brings a week you added up to date with the marketplace's newer version, in
  * place (course.updateWeekFrom): the new notes, questions, flashcards and
@@ -641,7 +647,7 @@ const added = () => getSetting<Record<string, { weekId: string; at: string }>>(A
  */
 export async function updateFromMarket(
   remoteWeekId: string,
-  opts: { mine: boolean; marketCourseId?: string; levels?: string[] }
+  opts: { mine: boolean; marketCourseId?: string; levels?: string[]; version?: string }
 ): Promise<Awaited<ReturnType<typeof updateWeekFrom>> & { week: string; course: string; fellBack: number }> {
   const copy = copies()[remoteWeekId]
   if (!copy) throw new Error('You don’t have this week any more. Add it instead.')
@@ -658,7 +664,7 @@ export async function updateFromMarket(
     } finally {
       setSetting(IMPORTED_WEEKS_SETTING, getSetting<string[]>(IMPORTED_WEEKS_SETTING, []).filter((id) => id !== fresh.weekId))
     }
-    recordAdded(remoteWeekId, copy.weekId, opts.mine, opts.marketCourseId)
+    recordAdded(remoteWeekId, copy.weekId, opts.mine, opts.marketCourseId, opts.version)
     return { ...r, week: copy.week, course: copy.course, fellBack: fresh.fellBack }
   } finally {
     discardDownload(file)
@@ -671,8 +677,15 @@ export async function updateFromMarket(
  * yours, so publishing it from here updates the same marketplace week rather
  * than adding a second, and it can be published automatically.
  */
-export function recordAdded(remoteWeekId: string, weekId: string, mine: boolean, marketCourseId?: string): void {
-  setSetting(ADDED_SETTING, { ...added(), [remoteWeekId]: { weekId, at: new Date().toISOString() } })
+export function recordAdded(remoteWeekId: string, weekId: string, mine: boolean, marketCourseId?: string, version?: string): void {
+  // When you added it, but never before the version you got: a computer whose clock is
+  // behind the marketplace's would otherwise see the same version as newer, and update
+  // to it again on every launch.
+  const now = new Date().toISOString()
+  const v = version ?? downloadedVersions.get(remoteWeekId)
+  downloadedVersions.delete(remoteWeekId)
+  const at = v && Date.parse(v) > Date.parse(now) ? new Date(v).toISOString() : now
+  setSetting(ADDED_SETTING, { ...added(), [remoteWeekId]: { weekId, at } })
   if (marketCourseId) linkCourse(marketCourseId, weekId)
   if (!mine) return
   setSetting(PUBLISHED_SETTING, { ...published(), [weekId]: remoteWeekId })
@@ -764,7 +777,7 @@ export async function news(): Promise<MarketNews> {
     if (autoUpdateOn())
       for (const w of remote.weeks) {
         const copy = have[w.id]
-        if (copy?.courseId === courseId && isOutdated(w, copy) && autoTried.get(w.id) !== w.updatedAt) toUpdate.push({ w, copy })
+        if (copy?.courseId === courseId && isOutdated(w, copy) && autoTried.get(w.id) !== w.updatedAt && failedTries()[w.id] !== w.updatedAt) toUpdate.push({ w, copy })
       }
     const n = newsFor(remote, courseId, have, seen, new Set(toUpdate.map((u) => u.w.id)))
     if (n) out.push(n)
@@ -777,6 +790,9 @@ export const autoUpdateOn = () => getSetting<boolean>(AUTO_UPDATE_SETTING, true)
 let autoUpdating = false
 /** Versions already updated to, or that wouldn't update (by marketplace week): not tried again until there's a newer one (even when this computer's clock is behind). */
 const autoTried = new Map<string, string>()
+/** Versions that wouldn't update, kept across launches (this device only), so one that fails isn't tried again every time the app opens. */
+const AUTO_FAILED_SETTING = 'market.autoUpdateFailed'
+const failedTries = () => getSetting<Record<string, string>>(AUTO_FAILED_SETTING, {})
 
 /** The levels of detail a week of yours has, so an update brings in the same ones (every level when it has no topics). */
 function levelsOf(weekId: string): string[] | undefined {
@@ -811,11 +827,12 @@ function autoUpdate(items: { w: MarketWeek; copy: MarketCopy }[]): void {
         ctx.progress(`Updating ${copy.course} · ${copy.week}…`)
         autoTried.set(w.id, w.updatedAt)
         try {
-          await updateFromMarket(w.id, { mine: w.mine, marketCourseId: w.courseId, levels: levelsOf(copy.weekId) })
+          await updateFromMarket(w.id, { mine: w.mine, marketCourseId: w.courseId, levels: levelsOf(copy.weekId), version: w.updatedAt })
           updated++
           ctx.meta({ marketUpdated: updated })
         } catch (e) {
           failed.push(`${copy.week}: ${(e as Error).message}`)
+          setSetting(AUTO_FAILED_SETTING, { ...failedTries(), [w.id]: w.updatedAt })
         }
       }
     } finally {

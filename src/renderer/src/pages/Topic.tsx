@@ -721,6 +721,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
           <Summary
             steps={steps}
             slots={slots}
+            saved={test ? null : progress.current}
             title={content.title}
             onCourse={() => go({ name: 'week', courseId: topic.course_id, weekId: topic.week_id })}
             onNext={nextTopic ? () => go({ name: 'topic', id: nextTopic.id }) : null}
@@ -1285,6 +1286,7 @@ const shownCards = new Set<string>()
 function Summary({
   steps,
   slots,
+  saved,
   title,
   onCourse,
   onNext,
@@ -1295,6 +1297,8 @@ function Summary({
 }: {
   steps: Step[]
   slots: Record<number, Slot>
+  /** Learning: what's saved for the topic (first tries, on any device and before switching offline mode), which the score comes from. */
+  saved: Pick<TopicProgress, 'answered' | 'correct'> | null
   title: string
   onCourse: () => void
   onNext: (() => void) | null
@@ -1311,8 +1315,14 @@ function Summary({
       bucket.of += 1
       bucket.got += credit(slots[i]?.mark ?? null)
     })
+    // Learning: your saved first tries, so a topic carried on from another device, or
+    // after switching offline mode, counts the answers you gave before as well.
+    if (saved) {
+      const firsts = steps.filter((s) => s.kind === 'q' && s.section >= 0 && !s.retry).length
+      out.sections = { got: Math.round(saved.correct * 10) / 10, of: Math.max(firsts, saved.answered) }
+    }
     return out
-  }, [steps, slots])
+  }, [steps, slots, saved])
   const shown = test ? tally.check : tally.sections
   const pct = shown.of ? shown.got / shown.of : 1
   const what = test ? 'Test' : 'Topic'
