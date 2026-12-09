@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Download, FileText, Flag, ListChecks, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users } from 'lucide-react'
 import { authorsText, courseTestText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketCourseTest, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
-import { NOTE_LEVELS, NOTE_LEVEL_INFO, isNoteLevel } from '@shared/course'
+import { NOTE_LEVELS, NOTE_LEVEL_INFO, isNoteLevel, weekNumber } from '@shared/course'
 import { api, errorText } from '../lib/api'
 import { addMarketCourseTest, addMarketWeek, testText, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
 import { askText, chooseDialog, confirmDialog } from '../lib/dialogs'
@@ -632,16 +632,19 @@ function CardNews({ news }: { news: ReturnType<typeof newsForMarketCourse> }) {
 }
 
 /**
- * The course's end-of-course tests: ones for the whole course, kept with the
- * course (add one to a course of yours), and ones written for particular
- * weeks, which come with those weeks. Only when there are some.
+ * The course's end-of-course tests and cram papers: ones kept with the course
+ * (add one to a course of yours) and ones that come inside weeks (add the
+ * week). Grouped by the weeks they cover, or newest first, or most added
+ * first; each says when it was written. Only when there are some.
  */
+type TestsSort = 'weeks' | 'newest' | 'popular'
+
 function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseFull; copies: Record<string, MarketCopy>; onAdded: () => void }) {
   const go = useStore((s) => s.go)
   const [busy, setBusy] = useState<string | null>(null)
-  // Tests first, then cram papers.
-  const whole = [...(course.tests ?? [])].sort((a, b) => Number(a.kind === 'cram') - Number(b.kind === 'cram'))
-  const papers = whole.some((t) => t.kind === 'cram')
+  const [sort, setSort] = useState<TestsSort>('weeks')
+  // Kept with the course: whole-course tests, tests for weeks their author didn't publish, cram papers.
+  const kept = course.tests ?? []
   // Week tests, once each (a test for weeks 3 and 4 is in both), with the weeks that have it.
   const inWeeks = new Map<string, { t: MarketCourseTest; weeks: MarketWeek[] }>()
   for (const w of [...course.weeks].sort((a, b) => a.number - b.number)) {
@@ -652,7 +655,7 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
       else inWeeks.set(key, { t, weeks: [w] })
     }
   }
-  if (!whole.length && !inWeeks.size) return null
+  if (!kept.length && !inWeeks.size) return null
   const addTest = async (t: MarketCourseTest) => {
     setBusy(t.id)
     if (await addMarketCourseTest(course, t)) onAdded()
@@ -663,60 +666,106 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
     if (await addMarketWeek(w)) onAdded()
     setBusy(null)
   }
-  const row = (key: string, i: number, t: MarketCourseTest, where: string, action: React.ReactNode) => (
-    <div key={key} className={cx('flex flex-wrap items-center gap-3 px-4 py-3', i > 0 && 'border-t border-line')}>
-      <div className="min-w-0 flex-1">
-        <div className="font-medium">
-          {t.name}
-          <span className="ml-2 text-[0.86rem] font-normal text-muted">by {t.author}</span>
-        </div>
-        <div className="text-[0.86rem] text-muted">
-          {courseTestText(t)} · {where}
-        </div>
-      </div>
-      {action}
-    </div>
+
+  interface Item {
+    key: string
+    t: MarketCourseTest
+    /** The weeks it's for, by label (none: the whole course). */
+    weeks: string[]
+    where: string
+    action: React.ReactNode
+  }
+  const items: Item[] = [
+    ...kept.map((t) => ({
+      key: `c:${t.id}`,
+      t,
+      weeks: t.kind === 'cram' ? [] : (t.weeks ?? []),
+      where: t.kind === 'cram' ? 'cram paper' : t.weeks?.length ? `for ${t.weeks.join(', ')}` : 'the whole course',
+      action: (
+        <Button size="sm" variant="primary" loading={busy === t.id} onClick={() => void addTest(t)}>
+          <Download className="size-4" /> Add to my course
+        </Button>
+      )
+    })),
+    ...[...inWeeks.entries()].map(([key, { t, weeks }]) => {
+      const have = weeks.map((w) => copies[w.id]).find(Boolean)
+      const first = weeks[0]
+      const forWeeks = t.weeks?.length ? t.weeks : weeks.map((w) => w.label)
+      const carried = weeks.map((w) => w.label)
+      const same = forWeeks.length === carried.length && forWeeks.every((l) => carried.includes(l))
+      return {
+        key: `w:${key}`,
+        t,
+        weeks: forWeeks,
+        where: `for ${forWeeks.join(', ')} · ${same ? `comes with the ${carried.length === 1 ? 'week' : 'weeks'}` : `comes with ${carried.join(' or ')}`}`,
+        action: have ? (
+          <Button size="sm" variant="outline" onClick={() => go({ name: 'coursetest', courseId: have.courseId, tab: 'tests' })} title={`In ${copyText(have)}`}>
+            <ListChecks className="size-4" /> Your tests
+          </Button>
+        ) : (
+          <Button size="sm" variant="primary" loading={busy === first.id} onClick={() => void addWeek(first)}>
+            <Download className="size-4" /> Add {first.label}
+          </Button>
+        )
+      }
+    })
+  ]
+  // The first week it covers, by number (whole course first, cram papers last).
+  const firstWeek = (i: Item) => (i.t.kind === 'cram' ? Infinity : i.weeks.length ? Math.min(...i.weeks.map((l) => weekNumber(l) ?? 99)) : -1)
+  const newest = (a: Item, b: Item) => (b.t.updatedAt ?? b.t.writtenAt).localeCompare(a.t.updatedAt ?? a.t.writtenAt)
+  const sorted = [...items].sort(
+    sort === 'newest' ? newest : sort === 'popular' ? (a, b) => (b.t.downloads ?? 0) - (a.t.downloads ?? 0) || newest(a, b) : (a, b) => firstWeek(a) - firstWeek(b) || a.weeks.length - b.weeks.length || newest(a, b)
   )
+  const groupOf = (i: Item) => (i.t.kind === 'cram' ? 'Cram papers' : i.weeks.length ? i.weeks.join(', ') : 'The whole course')
+  const papers = items.some((i) => i.t.kind === 'cram')
+  const written = (t: MarketCourseTest) => new Date(t.writtenAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+
   return (
     <section className="mt-8">
-      <h2 className="flex items-center gap-2 text-lg font-semibold">
-        <ListChecks className="size-5 text-accent" /> End-of-course tests{papers ? ' and cram papers' : ''}
-      </h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <ListChecks className="size-5 text-accent" /> End-of-course tests{papers ? ' and cram papers' : ''}
+        </h2>
+        <span className="flex-1" />
+        {items.length > 1 && (
+          <Segmented
+            value={sort}
+            onChange={setSort}
+            options={[
+              { value: 'weeks', label: 'By weeks' },
+              { value: 'newest', label: 'Newest' },
+              { value: 'popular', label: 'Most added' }
+            ]}
+          />
+        )}
+      </div>
       <p className="mt-1 mb-3 text-[0.9rem] text-muted">
         Add a test to a course of yours, ready to take; one written for particular weeks covers your weeks of the same names.{papers ? ' Cram papers go into its cram papers, to sit against the clock.' : ''} Tests that come with a week are added with it. Downloading the course brings them all.
       </p>
       <div className="overflow-hidden rounded-xl border border-line bg-surface">
-        {whole.map((t, i) =>
-          row(
-            `c:${t.id}`,
-            i,
-            t,
-            t.kind === 'cram' ? 'cram paper' : t.weeks?.length ? `for ${t.weeks.join(', ')}` : 'the whole course',
-            <Button size="sm" variant="primary" loading={busy === t.id} onClick={() => void addTest(t)}>
-              <Download className="size-4" /> Add to my course
-            </Button>
-          )
-        )}
-        {[...inWeeks.entries()].map(([key, { t, weeks }], j) => {
-          const have = weeks.map((w) => copies[w.id]).find(Boolean)
-          const first = weeks[0]
-          const forWeeks = t.weeks?.length ? t.weeks : weeks.map((w) => w.label)
-          const carried = weeks.map((w) => w.label)
-          const same = forWeeks.length === carried.length && forWeeks.every((l) => carried.includes(l))
-          return row(
-            `w:${key}`,
-            whole.length + j,
-            t,
-            `for ${forWeeks.join(', ')} · ${same ? `comes with the ${carried.length === 1 ? 'week' : 'weeks'}` : `comes with ${carried.join(' or ')}`}`,
-            have ? (
-              <Button size="sm" variant="outline" onClick={() => go({ name: 'coursetest', courseId: have.courseId, tab: 'tests' })} title={`In ${copyText(have)}`}>
-                <ListChecks className="size-4" /> Your tests
-              </Button>
-            ) : (
-              <Button size="sm" variant="primary" loading={busy === first.id} onClick={() => void addWeek(first)}>
-                <Download className="size-4" /> Add {first.label}
-              </Button>
-            )
+        {sorted.map((i, n) => {
+          const g = groupOf(i)
+          const heading = sort === 'weeks' && (n === 0 || groupOf(sorted[n - 1]) !== g)
+          return (
+            <div key={i.key}>
+              {heading && <div className={cx('bg-surface-2/60 px-4 py-1.5 text-[0.8rem] font-semibold text-muted', n > 0 && 'border-t border-line')}>{g}</div>}
+              <div className={cx('flex flex-wrap items-center gap-3 px-4 py-3', (n > 0 || heading) && 'border-t border-line')}>
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">
+                    {i.t.name}
+                    <span className="ml-2 text-[0.86rem] font-normal text-muted">by {i.t.author}</span>
+                  </div>
+                  <div className="text-[0.86rem] text-muted">
+                    {courseTestText(i.t)} · {i.where}
+                  </div>
+                  <div className="text-[0.82rem] text-muted">
+                    Written {written(i.t)}
+                    {i.t.downloads ? ` · added by ${i.t.downloads} ${i.t.downloads === 1 ? 'person' : 'people'}` : ''}
+                  </div>
+                </div>
+                {i.action}
+              </div>
+            </div>
           )
         })}
       </div>

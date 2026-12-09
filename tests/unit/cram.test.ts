@@ -2,8 +2,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { daysUntil, essayTopics, makePlan, paperShape, shareOut, topicScores, topicWeights, cleanCramSetup, typedExampleId, type CramPaper } from '../../src/shared/cram'
+import { daysUntil, essayTopics, makePlan, paperShape, shareOut, topicScores, topicWeights, testResults, cleanCramSetup, typedExampleId, type CramPaper } from '../../src/shared/cram'
 import type { CourseTestQuestion } from '../../src/shared/course'
+import type { SavedCourseTest } from '../../src/shared/courseTests'
 
 let dir: string
 let svc: typeof import('../../src/main/services/course')
@@ -76,6 +77,24 @@ describe('leaning on weak topics', () => {
     expect(w.get('B')!).toBeGreaterThan(w.get('C')!)
     expect(w.get('C')!).toBeGreaterThan(w.get('A')!)
     expect(w.get('A')!).toBeGreaterThan(0)
+  })
+  it('counts the latest go at each end-of-course or end-of-week test', () => {
+    const answer = (i: number, got: number) => ({ i, got, of: 1, answer: '', feedback: '', guessed: false })
+    const go = (answers: ReturnType<typeof answer>[]) => ({ id: 'g', started_at: '', at: '', score: 0, total: 0, answers })
+    const t = {
+      questions: [mcq('A'), mcq('B')],
+      // An old go got B wrong; the latest got it right. Answers to questions it no longer has are skipped.
+      attempts: [go([answer(0, 1), answer(1, 0)]), go([answer(1, 1), answer(0, 0), answer(7, 1)])]
+    } as unknown as SavedCourseTest
+    const untaken = { questions: [mcq('C')], attempts: [] } as unknown as SavedCourseTest
+    expect(topicScores(testResults([t, untaken]))).toEqual([
+      { topic: 'A', got: 0, of: 1 },
+      { topic: 'B', got: 1, of: 1 }
+    ])
+    // So a cram paper leans on A, and C (never tested) over B.
+    const w = topicWeights(['A', 'B', 'C'], testResults([t, untaken]))
+    expect(w.get('A')!).toBeGreaterThan(w.get('C')!)
+    expect(w.get('C')!).toBeGreaterThan(w.get('B')!)
   })
   it('shares questions out by weight, in course order, and gives essays to the heaviest', () => {
     const w = new Map([

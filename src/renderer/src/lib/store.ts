@@ -39,7 +39,7 @@ export type Route =
    * testId: take that test straight away (carrying on a go in progress).
    */
   | { name: 'coursetest'; courseId: string; tab?: 'tests' | 'revise' | 'new'; testId?: string }
-  | { name: 'cram'; courseId: string }
+  | { name: 'cram'; courseId: string; paperId?: string; view?: 'take' | 'review'; from?: 'tests' }
   /** A week's coding walkthrough (with topicId, one topic's): explain, show, then you try. */
   | { name: 'walkthrough'; courseId: string; weekId: string; topicId?: string }
   /** The course marketplace; with courseId, one course's weeks. */

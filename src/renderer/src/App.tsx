@@ -585,7 +585,7 @@ function Page({ route }: { route: Route }) {
     case 'coursetest':
       return <CourseTestPage key={`${route.courseId}:${route.tab ?? ''}:${route.testId ?? ''}`} courseId={route.courseId} tab={route.tab} testId={route.testId} />
     case 'cram':
-      return <CramPage key={route.courseId} courseId={route.courseId} />
+      return <CramPage key={`${route.courseId}:${route.paperId ?? ''}:${route.view ?? ''}`} courseId={route.courseId} paperId={route.paperId} open={route.view} from={route.from} />
     case 'walkthrough':
       return <WalkthroughPage key={route.topicId ?? route.weekId} courseId={route.courseId} weekId={route.weekId} topicId={route.topicId} />
     case 'topic':

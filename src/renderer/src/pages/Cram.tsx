@@ -21,11 +21,15 @@ import {
   shapeText,
   today,
   topicScores,
+  testResults,
+  type Scored,
   type Cram,
   type CramAnswer,
   type CramPaper,
   type CramSetup
 } from '@shared/cram'
+import type { SavedCourseTest } from '@shared/courseTests'
+import { TopicStrengths } from '../components/TopicStrengths'
 import type { Mark } from '@shared/questions'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
@@ -56,14 +60,18 @@ type View = { name: 'home' } | { name: 'take'; paperId: string } | { name: 'revi
  * examples' style; you do it against the clock from memory, hand it in, and go
  * over every mistake. Each new paper leans on what you got wrong.
  */
-export function CramPage({ courseId }: { courseId: string }) {
+export function CramPage({ courseId, paperId, open, from }: { courseId: string; paperId?: string; open?: 'take' | 'review'; from?: 'tests' }) {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
   const jobs = useStore((s) => s.jobs)
   const [c, setC] = useState<CourseFull | null>(null)
   const [cram, setCram] = useState<Cram | null>(null)
+  // Your latest go at each test, which says (with your papers) which topics you're weak on.
+  const [tested, setTested] = useState<Scored[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<View>({ name: 'home' })
+  // Opened at a paper (from the end-of-course tests list): start it or go over it, and leaving goes back there.
+  const [view, setView] = useState<View>(paperId && open ? (open === 'take' ? { name: 'take', paperId } : { name: 'review', paperId }) : { name: 'home' })
+  const home = () => (from === 'tests' ? go({ name: 'coursetest', courseId, tab: 'tests' }) : setView({ name: 'home' }))
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const writing = runningJob(jobs, 'course_cram', 'courseId', courseId)
 
@@ -82,6 +90,9 @@ export function CramPage({ courseId }: { courseId: string }) {
         })
       })
       .catch((e) => setError(errorText(e)))
+    Promise.all([api.courses.tests({ courseId }).catch((): SavedCourseTest[] => []), api.courses.weekTests({ courseId }).catch((): SavedCourseTest[] => [])])
+      .then(([a, b]) => setTested(testResults([...a, ...b])))
+      .catch(() => {})
   }, [courseId, version])
   useEffect(() => () => void (saveTimer.current && clearTimeout(saveTimer.current)), [])
 
@@ -124,7 +135,7 @@ export function CramPage({ courseId }: { courseId: string }) {
         key={paper.id}
         c={c}
         paper={paper}
-        onLeave={() => setView({ name: 'home' })}
+        onLeave={home}
         onDone={(next) => {
           setCram(next)
           useStore.getState().bump()
@@ -137,15 +148,15 @@ export function CramPage({ courseId }: { courseId: string }) {
       <Shell>
         <PageTitle
           eyebrow={
-            <button className="hover:text-ink" onClick={() => setView({ name: 'home' })}>
-              {c.name} · cram
+            <button className="hover:text-ink" onClick={home}>
+              {c.name} · {from === 'tests' ? 'end-of-course tests' : 'cram'}
             </button>
           }
           title="Go over it"
         >
           The past-paper method: for each mistake, read the right answer, then cover it and say or write it yourself from memory. That’s where the marks come from next time.
         </PageTitle>
-        <PaperReview paper={paper} onBack={() => setView({ name: 'home' })} onAgain={() => setView({ name: 'take', paperId: paper.id })} />
+        <PaperReview paper={paper} onBack={home} onAgain={() => setView({ name: 'take', paperId: paper.id })} />
       </Shell>
     )
 
@@ -164,6 +175,7 @@ export function CramPage({ courseId }: { courseId: string }) {
       <CramHome
         c={c}
         cram={cram}
+        tested={tested}
         writing={writing ? <WritingCard job={writing} /> : null}
         busy={!!writing}
         onSetup={setSetup}
@@ -208,6 +220,7 @@ function WritingCard({ job }: { job: Parameters<typeof JobLive>[0]['job'] }) {
 function CramHome({
   c,
   cram,
+  tested,
   writing,
   busy,
   onSetup,
@@ -220,6 +233,8 @@ function CramHome({
 }: {
   c: CourseFull
   cram: Cram
+  /** Your latest go at each test (testResults): weak topics count them too. */
+  tested: Scored[]
   writing: ReactNode
   busy: boolean
   onSetup: (p: Partial<CramSetup>) => void
@@ -248,7 +263,7 @@ function CramHome({
   // Other people's papers, added from the marketplace and not taken yet.
   const fromMarket = cram.papers.filter((p) => !p.result && p.shared)
   const done = cram.papers.filter((p) => p.result)
-  const weak = useMemo(() => topicScores(done), [done])
+  const weak = useMemo(() => topicScores([...done, ...tested]), [done, tested])
   const left = daysUntil(c.exam_date)
 
   return (
@@ -413,28 +428,7 @@ function CramHome({
         )}
       </div>
 
-      {weak.length > 0 && (
-        <section>
-          <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">Your topics, weakest first</h2>
-          <ul className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface p-4">
-            {weak.slice(0, 12).map((t) => {
-              const p = pct(t.got, t.of)
-              return (
-                <li key={t.topic} className="flex items-center gap-3 text-[0.92rem]">
-                  <span className="min-w-0 flex-1 truncate">{t.topic}</span>
-                  <span className="h-1.5 w-24 overflow-hidden rounded-full bg-surface-2">
-                    <span className={cx('block h-full rounded-full', p >= 70 ? 'bg-good' : p >= 40 ? 'bg-warn' : 'bg-bad')} style={{ width: `${p}%` }} />
-                  </span>
-                  <span className="w-20 text-right tabular text-muted">
-                    {t.got}/{t.of}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-          <p className="mt-2 text-[0.82rem] text-muted">The next paper asks most about the ones at the top.</p>
-        </section>
-      )}
+      <TopicStrengths scores={weak} note="From your cram papers and your latest go at each end-of-course and end-of-week test. The next paper asks most about the ones at the top." />
 
       {fromMarket.length > 0 && (
         <section>

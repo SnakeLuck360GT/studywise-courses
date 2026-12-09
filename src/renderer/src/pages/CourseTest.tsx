@@ -21,6 +21,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Timer,
   Trash2,
   Trophy,
   X,
@@ -81,6 +82,8 @@ import { CourseQuestionView } from '../learn/CourseQuestions'
 import { SUBMIT_EVENT } from '../learn/Questions'
 import { runningJob } from './Week'
 import { ExampleBank } from '../components/ExampleBank'
+import { TopicStrengths } from '../components/TopicStrengths'
+import { testResults, topicScores, type Cram, type CramPaper } from '@shared/cram'
 
 type Tab = 'tests' | 'revise' | 'new'
 type View =
@@ -113,6 +116,8 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
   const [tests, setTests] = useState<SavedCourseTest[] | null>(null)
   // The course's end-of-week tests: their wrong and guessed questions go on the same list.
   const [weekTests, setWeekTests] = useState<SavedCourseTest[]>([])
+  // Cram papers: listed in their own section, and with the tests they say which topics you're weak on.
+  const [cram, setCram] = useState<Cram | null>(null)
   const [error, setError] = useState<string | null>(null)
   // A test on the revise tab is the list for that test; otherwise it's the test to take.
   const [view, setView] = useState<View | null>(tab === 'revise' ? { kind: 'tab', tab, testId: testId ?? null } : testId ? { kind: 'take', testId } : tab ? { kind: 'tab', tab } : null)
@@ -137,6 +142,10 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
         })
       })
       .catch((e) => setError(errorText(e)))
+    api.courses
+      .cram({ courseId })
+      .then(setCram)
+      .catch(() => setCram(null))
   }, [courseId, version])
 
   // A test just written: show it with your other tests.
@@ -305,6 +314,8 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
         <TestHistory
           c={c}
           tests={tests}
+          weekTests={weekTests}
+          cram={cram}
           onTake={(id) => setView({ kind: 'take', testId: id })}
           onReview={(id, attemptId) => setView({ kind: 'review', testId: id, attemptId })}
           onRevise={(id) => revise(id)}
@@ -390,9 +401,16 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
 // ---------------------------------------------------------------------------
 // Your tests: every one kept, with each go at it
 
+type TestSort = 'recent' | 'weeks' | 'written'
+
+/** When you last had a go at a test (finished, or saved part way), or null for never. */
+const lastTaken = (t: SavedCourseTest): string | null => [t.attempts.at(-1)?.at, t.progress?.saved_at].filter((x): x is string => !!x).sort().at(-1) ?? null
+
 function TestHistory({
   c,
   tests,
+  weekTests,
+  cram,
   onTake,
   onReview,
   onRevise,
@@ -402,6 +420,8 @@ function TestHistory({
 }: {
   c: CourseFull
   tests: SavedCourseTest[]
+  weekTests: SavedCourseTest[]
+  cram: Cram | null
   onTake: (id: string) => void
   onReview: (id: string, attemptId: string) => void
   onRevise: (id: string) => void
@@ -410,18 +430,8 @@ function TestHistory({
   onDeleted: (id: string) => void
 }) {
   const [open, setOpen] = useState<string | null>(null)
-  if (!tests.length)
-    return (
-      <Empty icon={<GraduationCap className="size-7" strokeWidth={1.6} />} title="No tests yet">
-        <p>Set one up: multiple choice, essays or both, across the course, written like your example questions. Every test you make is kept here, with each go you have at it.</p>
-        {!IS_MOBILE && (
-          <Button className="mt-4" variant="primary" onClick={onNew}>
-            <Plus className="size-4" /> Set up a test
-          </Button>
-        )}
-      </Empty>
-    )
-
+  const [sort, setSort] = useState<TestSort>('recent')
+  const go = useStore((s) => s.go)
   const rename = async (t: SavedCourseTest) => {
     const name = await askText('Rename this test', { label: 'Name', initial: t.name, confirmText: 'Rename' })
     if (!name?.trim() || name.trim() === t.name) return
@@ -442,30 +452,164 @@ function TestHistory({
     }
   }
 
+  // Weeks in course order, so tests can be grouped by the weeks they cover.
+  const order = sortWeeks(c.weeks)
+  const at = new Map(order.map((w, i) => [w.id, i]))
+  const weeksOf = (t: SavedCourseTest) => t.setup.weekIds.filter((id) => at.has(id)).sort((a, b) => at.get(a)! - at.get(b)!)
+  const sorted = [...tests].sort((a, b) => {
+    if (sort === 'written') return b.written_at.localeCompare(a.written_at)
+    if (sort === 'weeks') {
+      const wa = weeksOf(a)
+      const wb = weeksOf(b)
+      // Whole-course tests first, then by the first week covered, then the newest.
+      return (wa.length ? 1 : 0) - (wb.length ? 1 : 0) || (at.get(wa[0]) ?? -1) - (at.get(wb[0]) ?? -1) || wa.length - wb.length || b.written_at.localeCompare(a.written_at)
+    }
+    // Recently taken: the last go (or one in progress) first; ones not taken yet after, newest first.
+    const la = lastTaken(a)
+    const lb = lastTaken(b)
+    if (la && lb) return lb.localeCompare(la)
+    if (la || lb) return la ? -1 : 1
+    return b.written_at.localeCompare(a.written_at)
+  })
+  // Sorted by weeks: a heading for each set of weeks.
+  const groupOf = (t: SavedCourseTest) => {
+    const ids = weeksOf(t)
+    return ids.length ? ids.map((id) => order[at.get(id)!].label).join(', ') : 'The whole course'
+  }
+  const row = (t: SavedCourseTest) => (
+    <TestRow
+      key={t.id}
+      c={c}
+      t={t}
+      open={open === t.id}
+      onToggle={() => setOpen(open === t.id ? null : t.id)}
+      onTake={() => onTake(t.id)}
+      onReview={(a) => onReview(t.id, a)}
+      onRevise={() => onRevise(t.id)}
+      onRename={() => void rename(t)}
+      onDelete={() => void remove(t)}
+    />
+  )
+  const papers = cram?.papers.filter((p) => p.questions.length) ?? []
+  const scores = topicScores([...papers.filter((p) => p.result), ...testResults([...tests, ...weekTests])])
+
   return (
-    <div className="flex flex-col gap-3 pb-10">
-      {!IS_MOBILE && (
-        <div className="flex justify-end">
-          <Button size="sm" variant="soft" onClick={onNew}>
-            <Plus className="size-4" /> New test
-          </Button>
+    <div className="flex flex-col gap-8 pb-10">
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-[1.05rem] font-semibold tracking-tight">Tests</h2>
+          {tests.length > 1 && (
+            <Segmented
+              value={sort}
+              onChange={setSort}
+              options={[
+                { value: 'recent', label: 'Recently taken' },
+                { value: 'weeks', label: 'By weeks' },
+                { value: 'written', label: 'Newest' }
+              ]}
+            />
+          )}
+          <span className="flex-1" />
+          {!IS_MOBILE && (
+            <Button size="sm" variant="soft" onClick={onNew}>
+              <Plus className="size-4" /> New test
+            </Button>
+          )}
         </div>
-      )}
-      {tests.map((t) => (
-        <TestRow
-          key={t.id}
-          c={c}
-          t={t}
-          open={open === t.id}
-          onToggle={() => setOpen(open === t.id ? null : t.id)}
-          onTake={() => onTake(t.id)}
-          onReview={(a) => onReview(t.id, a)}
-          onRevise={() => onRevise(t.id)}
-          onRename={() => void rename(t)}
-          onDelete={() => void remove(t)}
-        />
-      ))}
+        {!tests.length ? (
+          <Empty icon={<GraduationCap className="size-7" strokeWidth={1.6} />} title="No tests yet">
+            <p>Set one up: multiple choice, essays or both, across the course, written like your example questions. Every test you make is kept here, with each go you have at it.</p>
+            {!IS_MOBILE && (
+              <Button className="mt-4" variant="primary" onClick={onNew}>
+                <Plus className="size-4" /> Set up a test
+              </Button>
+            )}
+          </Empty>
+        ) : sort === 'weeks' ? (
+          sorted.map((t, i) => {
+            const g = groupOf(t)
+            const first = i === 0 || groupOf(sorted[i - 1]) !== g
+            return (
+              <div key={t.id} className="flex flex-col gap-3">
+                {first && <h3 className={cx('text-[0.84rem] font-semibold text-muted', i > 0 && 'mt-2')}>{g}</h3>}
+                {row(t)}
+              </div>
+            )
+          })
+        ) : (
+          sorted.map(row)
+        )}
+      </section>
+
+      <CramSection papers={papers} onOpen={(paperId, view) => go({ name: 'cram', courseId: c.id, paperId, view, from: 'tests' })} onCram={() => go({ name: 'cram', courseId: c.id })} />
+
+      <TopicStrengths scores={scores} note="From your cram papers and your latest go at each end-of-course and end-of-week test. Cram papers ask most about the weak ones." />
     </div>
+  )
+}
+
+/**
+ * The course's cram papers, under its tests: ready to sit, from the
+ * marketplace, and done (most recently sat first), each started or gone over
+ * in cram mode. Writing papers and the daily plan stay in cram mode.
+ */
+function CramSection({ papers, onOpen, onCram }: { papers: CramPaper[]; onOpen: (paperId: string, view: 'take' | 'review') => void; onCram: () => void }) {
+  const ready = papers.filter((p) => !p.result).sort((a, b) => b.written_at.localeCompare(a.written_at))
+  const done = papers.filter((p) => p.result).sort((a, b) => b.result!.at.localeCompare(a.result!.at))
+  const name = (p: CramPaper) => p.shared?.name ?? `${p.minutes}-minute paper`
+  const marks = (p: CramPaper) => p.questions.reduce((n, q) => n + courseTestMarks(q), 0)
+  const dayText = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number)
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+  }
+  const paperRow = (p: CramPaper) => (
+    <div key={p.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
+      <Timer className={cx('size-5 shrink-0', p.result ? 'text-muted' : 'text-accent')} />
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold">
+          {name(p)}
+          {p.shared?.author && <span className="ml-2 text-[0.86rem] font-normal text-muted">by {p.shared.author}</span>}
+        </div>
+        <div className="text-[0.86rem] text-muted">
+          {plural(p.questions.length, 'question')} · {marks(p)} marks · {p.answerMinutes} minutes on the clock{p.day ? ` · for ${dayText(p.day)}` : ''} · written {dateText(p.written_at)}
+        </div>
+        <div className="mt-0.5 text-[0.88rem] text-muted">
+          {p.result
+            ? `Last ${p.result.score}/${p.result.total} (${pctText(p.result.score, p.result.total)}) on ${dateText(p.result.at)}${p.earlier?.length ? ` · before: ${p.earlier.map((e) => pctText(e.score, e.total)).join(', ')}` : ''}`
+            : 'Not sat yet.'}
+        </div>
+      </div>
+      {p.result && (
+        <Button size="sm" variant="ghost" onClick={() => onOpen(p.id, 'review')}>
+          <BookOpen className="size-4" /> Go over it
+        </Button>
+      )}
+      <Button size="sm" variant={p.result ? 'soft' : 'primary'} onClick={() => onOpen(p.id, 'take')}>
+        <Play className="size-4" /> {p.result ? 'Take it again' : 'Start the paper'}
+      </Button>
+    </div>
+  )
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-[1.05rem] font-semibold tracking-tight">Cram papers</h2>
+        <span className="text-[0.86rem] text-muted">Timed past papers, each aimed at what you got wrong before.</span>
+        <span className="flex-1" />
+        <Button size="sm" variant="soft" onClick={onCram}>
+          <Timer className="size-4" /> {papers.length ? 'Cram mode' : 'Try cram mode'}
+        </Button>
+      </div>
+      {!papers.length ? (
+        <p className="rounded-xl border border-dashed border-line px-5 py-4 text-[0.9rem] text-muted">No cram papers yet. Cram mode writes a paper that fits the time you have (or one a day until the exam), you sit it against the clock, then go over every mistake.</p>
+      ) : (
+        <>
+          {ready.length > 0 && <h3 className="text-[0.84rem] font-semibold text-muted">Ready to sit</h3>}
+          {ready.map(paperRow)}
+          {done.length > 0 && <h3 className={cx('text-[0.84rem] font-semibold text-muted', ready.length > 0 && 'mt-2')}>Sat, most recent first</h3>}
+          {done.map(paperRow)}
+        </>
+      )}
+    </section>
   )
 }
 
@@ -512,7 +656,7 @@ function TestRow({
             {info.progress && info.best && <span className="text-muted"> · </span>}
             {info.best && info.last ? (
               <span className="text-muted">
-                Best {info.best.score}/{info.best.total} ({pctText(info.best.score, info.best.total)}) · last {info.last.score}/{info.last.total} · {plural(info.goes, 'go', 'goes')}
+                Best {info.best.score}/{info.best.total} ({pctText(info.best.score, info.best.total)}) · last {info.last.score}/{info.last.total} on {dateText(info.last.at)} · {plural(info.goes, 'go', 'goes')}
               </span>
             ) : (
               !info.progress && <span className="text-muted">Not taken yet.</span>

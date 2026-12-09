@@ -19,6 +19,7 @@ import {
   shareOut,
   topicScores,
   topicWeights,
+  testResults,
   type Cram,
   type CramPaper,
   type CramResult,
@@ -28,6 +29,7 @@ import { courseTestQuestions, courseTestSource, courseTestTopics, ensureWeekDeck
 import { examplesForAI } from './examples'
 import { listTracker } from './liveProgress'
 import { testDone } from './profile'
+import { listTests, listWeekTests } from './courseTestStore'
 
 function courseInfo(courseId: string): { name: string; module: string; level: string; cram: Cram } {
   const r = getDb().prepare('SELECT name, module, level, cram FROM courses WHERE id = ?').get(courseId) as { name: string; module: string; level: string; cram: string | null } | undefined
@@ -92,8 +94,10 @@ export async function writeCramPaper(courseId: string, input: { minutes: number;
 
   const titles = [...new Set(weeks.flatMap((w) => w.topics.map((t) => t.content?.title ?? t.plan.title)))]
   const done = course.cram.papers.filter((p) => p.result)
-  const weights = topicWeights(titles, done)
-  const scores = new Map(topicScores(done).map((s) => [s.topic.toLowerCase(), s]))
+  // Where you're weak: your papers, and your latest go at each end-of-course and end-of-week test.
+  const marked = [...done, ...testResults([...listTests(courseId), ...listWeekTests(courseId)])]
+  const weights = topicWeights(titles, marked)
+  const scores = new Map(topicScores(marked).map((s) => [s.topic.toLowerCase(), s]))
   const focus = (topic: string) => {
     const s = scores.get(topic.toLowerCase())
     if (!s || !s.of) return 'Something exam-worthy from this topic that earlier papers haven’t asked'

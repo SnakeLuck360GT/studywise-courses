@@ -10,6 +10,7 @@
 // test.
 
 import type { CourseTestKind, CourseTestLevel, CourseTestQuestion } from './course'
+import type { SavedCourseTest } from './courseTests'
 
 // ---------------------------------------------------------------------------
 // Example questions, kept with the course
@@ -200,8 +201,28 @@ export interface TopicScore {
   of: number
 }
 
-/** Marks on each topic over every paper you've handed in, weakest first. */
-export function topicScores(papers: readonly CramPaper[]): TopicScore[] {
+/** Something marked by topic: a cram paper you've handed in, or your latest go at a test (testResults). */
+export interface Scored {
+  questions: readonly { topic?: string }[]
+  result: { answers: readonly { got: number; of: number }[] } | null
+}
+
+/**
+ * Your latest go at each test (end-of-course or end-of-week), in the shape
+ * topicScores reads, so cram papers and tests say together which topics
+ * you're weak on.
+ */
+export function testResults(tests: readonly SavedCourseTest[]): Scored[] {
+  return tests.flatMap((t) => {
+    const last = t.attempts.at(-1)
+    if (!last?.answers.length) return []
+    const answers = last.answers.filter((a) => t.questions[a.i])
+    return [{ questions: answers.map((a) => t.questions[a.i]), result: { answers: answers.map((a) => ({ got: a.got, of: a.of })) } }]
+  })
+}
+
+/** Marks on each topic over every paper you've handed in (and test goes, from testResults), weakest first. */
+export function topicScores(papers: readonly Scored[]): TopicScore[] {
   const m = new Map<string, TopicScore>()
   for (const p of papers) {
     if (!p.result) continue
@@ -227,7 +248,7 @@ const splitTopics = (t: string | undefined) => (t ? t.split(' + ').map((x) => x.
  * topics not tested yet next, topics you've nailed least (but never zero, so
  * nothing is forgotten).
  */
-export function topicWeights(topics: readonly string[], papers: readonly CramPaper[]): Map<string, number> {
+export function topicWeights(topics: readonly string[], papers: readonly Scored[]): Map<string, number> {
   const scores = new Map(topicScores(papers).map((s) => [s.topic.toLowerCase(), s]))
   return new Map(
     topics.map((t) => {
