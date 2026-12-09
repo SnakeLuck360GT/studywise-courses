@@ -15,7 +15,7 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
-import { testWeek, testsForWeek } from './marketCourseTests'
+import { courseTestsOn, testWeek, testsForWeek } from './marketCourseTests'
 import { AUTO_PUBLISH_SETTING, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
@@ -1003,4 +1003,18 @@ export function queueCourseTests(courseId: string): void {
 export function queueAllCourseTests(): void {
   const courses = new Set(Object.keys(published()).map((w) => (getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(w) as { course_id: string } | undefined)?.course_id))
   for (const c of courses) if (c) queueCourseTests(c)
+}
+
+/** Set on this device once the tests written before uploading them was possible have been sent up. */
+const TESTS_SENT_SETTING = 'market.courseTestsSent'
+
+/**
+ * Once on each device (on launch, when connected): tests written before they
+ * went up automatically are put up with their courses. Only courses that have
+ * tests and a week on the marketplace send anything.
+ */
+export function sendExistingCourseTests(): void {
+  if (getSetting<boolean>(TESTS_SENT_SETTING, false) || !isReady() || !courseTestsOn()) return
+  setSetting(TESTS_SENT_SETTING, true)
+  queueAllCourseTests()
 }

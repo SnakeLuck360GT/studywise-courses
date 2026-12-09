@@ -127,6 +127,17 @@ describe('end-of-course tests on the marketplace', () => {
       expect(uploads[3].json.courseTests).toBeUndefined()
       repo.setSetting('market.courseTests', true)
 
+      // Tests written before this update go up once on launch, and only once.
+      vi.useFakeTimers()
+      try {
+        market.sendExistingCourseTests()
+        expect(market.pendingAutoPublish()).toEqual([w2.id])
+        expect(repo.getSetting('market.courseTestsSent', false)).toBe(true)
+      } finally {
+        vi.clearAllTimers()
+        vi.useRealTimers()
+      }
+
       // Someone adds the week: the tests join their course, as tests to take, once each.
       const file = join(dir, 'with-tests.studyweek')
       writeFileSync(file, uploads[2].bytes)

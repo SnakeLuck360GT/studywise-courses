@@ -18,6 +18,7 @@ import { loadWindowState, trackWindowState } from './windowState'
 import { onJobEvent, runningJobCount, setUsageProbe } from './jobs'
 import { startUsageLearning } from './services/usageEstimate'
 import { startMarketLive, stopMarketLive } from './services/marketLive'
+import { sendExistingCourseTests } from './services/market'
 import { startMakeNudges } from './services/makeNudge'
 import { requestTitle, type MakeNudge } from '@shared/market'
 import { activeProvider } from './ai/models'
@@ -335,6 +336,14 @@ app.whenReady().then(async () => {
 
   // Weeks you asked for on the marketplace, offered the moment they're done.
   startMarketLive({ onReady: (requests) => broadcast({ type: 'market:ready', requests }) })
+  // End-of-course tests written before they went up automatically: sent up once, a little after launch.
+  setTimeout(() => {
+    try {
+      sendExistingCourseTests()
+    } catch (e) {
+      console.error('[market] sending course tests', e)
+    }
+  }, 30_000).unref()
   // Near the end of your 5-hour window with most of it unused: suggest a wanted week of your course (you choose whether to make it).
   const upFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
   const nudge = (n: MakeNudge) => broadcast({ type: 'market:nudge', nudge: n })
