@@ -55,6 +55,8 @@ export interface MarketWeek {
   files: { name: string; size: number }[]
   /** Its end-of-week test, which comes with the week when it's added. Null when it has none; missing from older marketplaces. */
   test?: { questions: number; difficulty: string | null } | null
+  /** End-of-course tests that come with this week: ones written for this week (or weeks including it), and a whole-course test on a marketplace that can't keep tests with the course. Missing from older marketplaces. */
+  courseTests?: MarketCourseTest[]
   /** Size of the download in bytes. */
   size: number
   plannedWith: ModelChoice | null
@@ -113,6 +115,29 @@ export interface MarketCourse {
 
 export interface MarketCourseFull extends MarketCourse {
   weeks: MarketWeek[]
+  /** End-of-course tests written for the whole course, kept with the course (added on their own, or when you download the course). Missing from older marketplaces. */
+  tests?: MarketCourseTest[]
+}
+
+/** An end-of-course test as the marketplace lists it, without its questions. */
+export interface MarketCourseTest {
+  id: string
+  name: string
+  author: string
+  mcq: number
+  essay: number
+  difficulty: string | null
+  /** The weeks it was written for, by label; null for the whole course. */
+  weeks: string[] | null
+  writtenAt: string
+  updatedAt?: string
+  downloads?: number
+}
+
+/** "20 multiple choice and 2 written · medium". */
+export function courseTestText(t: Pick<MarketCourseTest, 'mcq' | 'essay' | 'difficulty'>): string {
+  const kinds = [t.mcq && `${t.mcq} multiple choice`, t.essay && `${t.essay} written`].filter(Boolean).join(' and ') || 'No questions'
+  return t.difficulty ? `${kinds} · ${t.difficulty}` : kinds
 }
 
 /** A published week made from (nearly) the same material as one of yours. */
@@ -147,14 +172,23 @@ export interface MarketStatus {
 export const AUTO_PUBLISH_SETTING = 'market.autoPublish'
 /** Settings: your end-of-course tests go up with your published weeks (on unless turned off). */
 export const COURSE_TESTS_SETTING = 'market.courseTests'
-/** Which published week of each course carries its end-of-course tests ({courseId: weekId}), so it stays the same one. */
+/** Which published week of each course carries its whole-course tests when the marketplace can't keep them with the course ({courseId: weekId}), so it stays the same one. */
 export const TEST_WEEKS_SETTING = 'market.testWeeks'
+/** Which marketplace course each of your courses publishes to ({courseId: marketCourseId}), where its whole-course tests go. */
+export const PUBLISHED_COURSES_SETTING = 'market.publishedCourses'
 /**
- * An end-of-course test as it goes on the marketplace, inside one published
- * week of its course (week.json's courseTests): its questions, without your
- * goes at it, your progress, or the examples and instructions you wrote it from.
+ * An end-of-course test as it goes on the marketplace: its questions, without
+ * your goes at it, your progress, or the examples and instructions you wrote
+ * it from. A test written for particular weeks goes inside each of those weeks
+ * you've published (week.json's courseTests). One for the whole course goes to
+ * the marketplace course (PUT /api/courses/:id/tests), or, on a marketplace
+ * that can't keep tests with a course, inside one published week of it.
  */
 export interface SharedCourseTest {
+  /** Your test's id, so publishing it again replaces it rather than adding another. */
+  id: string
+  /** The weeks it was written for, by label; missing for the whole course. */
+  weeks?: string[]
   name: string
   written_at: string
   setup: Pick<CourseTestSetup, 'kinds' | 'mcqCount' | 'essayCount' | 'difficulty'>

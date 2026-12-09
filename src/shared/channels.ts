@@ -145,6 +145,7 @@ export const CHANNELS = [
   'market.test',
   'market.courses',
   'market.course',
+  'market.addCourseTest',
   'market.mine',
   'market.published',
   'market.copies',

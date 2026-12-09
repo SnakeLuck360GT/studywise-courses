@@ -53,6 +53,7 @@ export function siteHandlers(emit: (ev: unknown) => void): Record<string, Fn> {
     'market.status': () => market.marketStatus(),
     'market.courses': (i?: { q?: string; sort?: 'recent' | 'popular' }) => market.listCourses(i ?? {}),
     'market.course': (i: { id: string }) => market.getCourse(i.id),
+    'market.addCourseTest': (i: { courseId: string; testId: string; into: string }) => market.addCourseTest(i.courseId, i.testId, i.into),
     'market.mine': () => market.mine(),
     'market.published': () => market.publishedWeeks(),
     'market.copies': () => market.copies(),

@@ -1,33 +1,60 @@
-// End-of-course tests on the marketplace. The marketplace keeps weeks, so a
-// course's tests travel inside one of its published weeks (week.json's
-// courseTests): the first of its weeks you published, which keeps carrying
-// them while it's up. Anyone who adds that week gets the tests in their copy
-// of the course. On unless turned off (Settings → Marketplace).
+// End-of-course tests on the marketplace (on unless turned off: Settings →
+// Marketplace). Where each one goes depends on what it was written for:
+//
+//   particular weeks   inside each of those weeks you've published
+//                      (week.json's courseTests), so it's listed with the week
+//                      and comes with it
+//   the whole course   to the marketplace course itself (PUT
+//                      /api/courses/:id/tests, see market.ts), listed on the
+//                      course's page. A marketplace that can't keep tests with
+//                      a course yet (that call isn't there: 404) gets them
+//                      inside one published week of the course instead: the
+//                      first one you published, which keeps carrying them.
+//
+// Anyone who adds a week gets the tests in it; whole-course tests come when
+// you download the course, or add one from its page.
 
 import { getDb, now, uid } from '../db'
 import { getSetting, setSetting } from '../db/repo'
 import { listTests } from './courseTestStore'
-import { CourseQuestion, defaultCourseTestSetup, type CourseTestQuestion } from '@shared/course'
+import { CourseQuestion, defaultCourseTestSetup, weekNumber, type CourseTestQuestion } from '@shared/course'
 import { COURSE_TESTS_SETTING, IMPORTED_WEEKS_SETTING, TEST_WEEKS_SETTING, type SharedCourseTest } from '@shared/market'
 
 const PUBLISHED_SETTING = 'market.published'
-/** At most this many tests come in with one week. */
+/** Whether each marketplace (by address) keeps whole-course tests with the course: learnt by trying. */
+const KEPT_ON_COURSE_SETTING = 'market.courseTestsOnCourse'
+/** At most this many tests come in at once. */
 const MAX_SHARED_TESTS = 50
 const MAX_QUESTIONS = 200
 
 export const courseTestsOn = () => getSetting<boolean>(COURSE_TESTS_SETTING, true) !== false
 
+const marketAddress = () => getSetting<string>('market.url', '')
+/** The marketplace keeps whole-course tests with the course (it took them before). */
+export const testsKeptOnCourse = () => getSetting<Record<string, boolean>>(KEPT_ON_COURSE_SETTING, {})[marketAddress()] === true
+/** Remember whether it does; true when that changes where tests go (not knowing yet counts as no). */
+export function setTestsKeptOnCourse(on: boolean): boolean {
+  const all = getSetting<Record<string, boolean>>(KEPT_ON_COURSE_SETTING, {})
+  const before = all[marketAddress()] === true
+  if (all[marketAddress()] !== on) setSetting(KEPT_ON_COURSE_SETTING, { ...all, [marketAddress()]: on })
+  return before !== on
+}
+
+/** One of your weeks that's on the marketplace (or going up now), public, and all your own work. */
+function weekUp(weekId: string, publishing?: string): boolean {
+  if (weekId !== publishing && !getSetting<Record<string, string>>(PUBLISHED_SETTING, {})[weekId]) return false
+  if (getSetting<string[]>(IMPORTED_WEEKS_SETTING, []).includes(weekId)) return false
+  const w = getDb().prepare('SELECT COALESCE(private, 0) p FROM weeks WHERE id = ?').get(weekId) as { p: number } | undefined
+  return !!w && !w.p
+}
+
 /**
- * The week of a course that carries its tests: one of its public weeks on the
- * marketplace (publishing: one going up now counts), and not one that holds
- * someone else's work. Once picked it stays, while it's still up.
+ * The week of a course that carries its whole-course tests when the
+ * marketplace can't keep them with the course: one of its weeks that's up
+ * (publishing: one going up now counts). Once picked it stays, while it's up.
  */
 export function testWeek(courseId: string, publishing?: string): string | null {
-  const up = getSetting<Record<string, string>>(PUBLISHED_SETTING, {})
-  const imported = new Set(getSetting<string[]>(IMPORTED_WEEKS_SETTING, []))
-  const weeks = (getDb().prepare('SELECT id FROM weeks WHERE course_id = ? AND COALESCE(private, 0) = 0 ORDER BY position').all(courseId) as { id: string }[])
-    .map((w) => w.id)
-    .filter((id) => (up[id] || id === publishing) && !imported.has(id))
+  const weeks = (getDb().prepare('SELECT id FROM weeks WHERE course_id = ? ORDER BY position').all(courseId) as { id: string }[]).map((w) => w.id).filter((id) => weekUp(id, publishing))
   const kept = getSetting<Record<string, string>>(TEST_WEEKS_SETTING, {})
   if (kept[courseId] && weeks.includes(kept[courseId])) return kept[courseId]
   const pick = weeks[0] ?? null
@@ -35,23 +62,53 @@ export function testWeek(courseId: string, publishing?: string): string | null {
   return pick
 }
 
-/** What goes up of the course's own tests (oldest first), or null when this week doesn't carry them (or none, or turned off). */
-export function testsForWeek(weekId: string, publishing?: string): SharedCourseTest[] | null {
-  if (!courseTestsOn()) return null
-  const w = getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(weekId) as { course_id: string } | undefined
-  if (!w || testWeek(w.course_id, publishing) !== weekId) return null
-  const tests = listTests(w.course_id)
-    .filter((t) => t.questions.length && !t.setup.shared)
-    // listTests is newest first (then last added first): oldest first, the same order every time.
-    .reverse()
-    .map(
-      (t): SharedCourseTest => ({
-        name: t.name,
-        written_at: t.written_at,
-        setup: { kinds: t.setup.kinds, mcqCount: t.setup.mcqCount, essayCount: t.setup.essayCount, difficulty: t.setup.difficulty },
-        questions: t.questions
+/** What goes up of each of the course's own tests (not ones that came from someone else), oldest first. */
+export function sharedTests(courseId: string): (SharedCourseTest & { weekIds: string[] })[] {
+  const labels = new Map((getDb().prepare('SELECT id, label FROM weeks WHERE course_id = ? ORDER BY position').all(courseId) as { id: string; label: string }[]).map((w) => [w.id, w.label]))
+  return (
+    listTests(courseId)
+      .filter((t) => t.questions.length && !t.setup.shared)
+      // listTests is newest first (then last added first): oldest first, the same order every time.
+      .reverse()
+      .map((t) => {
+        // Weeks deleted since don't count; none left means the whole course.
+        const weekIds = [...labels.keys()].filter((id) => t.setup.weekIds.includes(id))
+        return {
+          id: t.id,
+          ...(weekIds.length ? { weeks: weekIds.map((id) => labels.get(id)!) } : {}),
+          name: t.name,
+          written_at: t.written_at,
+          setup: { kinds: t.setup.kinds, mcqCount: t.setup.mcqCount, essayCount: t.setup.essayCount, difficulty: t.setup.difficulty },
+          questions: t.questions,
+          weekIds
+        }
       })
-    )
+  )
+}
+
+const strip = ({ weekIds: _w, ...t }: SharedCourseTest & { weekIds: string[] }): SharedCourseTest => t
+
+/** The course's whole-course tests, for the marketplace course (empty when turned off, which takes them down). */
+export function wholeCourseTests(courseId: string): SharedCourseTest[] {
+  if (!courseTestsOn()) return []
+  return sharedTests(courseId)
+    .filter((t) => !t.weekIds.length)
+    .map(strip)
+}
+
+/**
+ * The tests that go inside this week when it's published, or null for none:
+ * ones written for it (or for weeks including it), and the whole-course ones
+ * when it carries them for a marketplace that can't keep them with the course.
+ */
+export function testsForWeek(weekId: string, publishing?: string): SharedCourseTest[] | null {
+  if (!courseTestsOn() || !weekUp(weekId, publishing)) return null
+  const w = getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(weekId) as { course_id: string } | undefined
+  if (!w) return null
+  const carries = !testsKeptOnCourse() && testWeek(w.course_id, publishing) === weekId
+  const tests = sharedTests(w.course_id)
+    .filter((t) => (t.weekIds.length ? t.weekIds.includes(weekId) : carries))
+    .map(strip)
   return tests.length ? tests : null
 }
 
@@ -61,10 +118,27 @@ const isQuestion = (q: unknown): q is CourseTestQuestion => {
   return r.success && (r.data.type === 'mcq' || r.data.type === 'explain')
 }
 
+/** Your course's weeks with these labels (or the same week numbers). */
+function weeksLabelled(courseId: string, labels: unknown): string[] {
+  if (!Array.isArray(labels) || !labels.length) return []
+  const weeks = getDb().prepare('SELECT id, label FROM weeks WHERE course_id = ? ORDER BY position').all(courseId) as { id: string; label: string }[]
+  const want = labels.filter((l): l is string => typeof l === 'string').slice(0, 60)
+  return weeks
+    .filter((w) =>
+      want.some((l) => {
+        if (l.trim().toLowerCase() === w.label.trim().toLowerCase()) return true
+        const a = weekNumber(l)
+        return a !== null && a === weekNumber(w.label)
+      })
+    )
+    .map((w) => w.id)
+}
+
 /**
- * Tests that came in a week (from the marketplace, or a shared .studyweek)
- * join the course's tests, each once: the same questions again aren't added
- * twice. Returns how many were added.
+ * Tests from the marketplace (in a week, or a whole-course one) or a shared
+ * .studyweek join the course's tests, each once: the same questions again
+ * aren't added twice. A test written for particular weeks covers your weeks
+ * of the same names. Returns how many were added.
  */
 export function addSharedTests(courseId: string, tests: unknown): number {
   if (!Array.isArray(tests) || !tests.length) return 0
@@ -87,6 +161,7 @@ export function addSharedTests(courseId: string, tests: unknown): number {
       mcqCount: Number.isFinite(s.mcqCount) ? Number(s.mcqCount) : def.mcqCount,
       essayCount: Number.isFinite(s.essayCount) ? Number(s.essayCount) : def.essayCount,
       difficulty: typeof s.difficulty === 'string' ? s.difficulty : def.difficulty,
+      weekIds: weeksLabelled(courseId, t.weeks),
       shared: true
     }
     const at = now()

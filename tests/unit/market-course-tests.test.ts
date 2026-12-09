@@ -36,6 +36,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+const URL = 'https://market.test'
 const mcq = (topic: string, n: number): CourseTestQuestion => ({ type: 'mcq', q: `Question ${n}?`, options: ['right', 'wrong a', 'wrong b', 'wrong c'], answer: 0, hint: '', why: `Because ${n}.`, topic })
 
 /** A week with one written topic (no AI needed). */
@@ -47,107 +48,149 @@ function writtenWeek(courseId: string, label: string) {
   return w
 }
 
+type Shared = { id: string; name: string; weeks?: string[]; questions: unknown[]; setup: Record<string, unknown> }
+
+/**
+ * A marketplace: weeks go up as zips; with `keepsTests`, whole-course tests go
+ * to the course (an updated studywise-server), else that call isn't there.
+ */
+function fakeMarket(courseName: string, keepsTests: boolean) {
+  const now = new Date().toISOString()
+  let onSite: Record<string, unknown>[] = []
+  const uploads: { json: Record<string, unknown>; bytes: Uint8Array }[] = []
+  const puts: Shared[][] = []
+  const remoteWeek = (id: string, label: string) => ({ id, courseId: 'mc1', label, number: 1, author: 'me', topics: [], topicCount: 1, writtenCount: 1, cardCount: 0, files: [], size: 1, plannedWith: null, writtenWith: [], downloads: 0, createdAt: now, updatedAt: now, mine: true, courseName })
+  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+  const mock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    const u = String(url)
+    if (u.endsWith('/api/mine')) return ok({ weeks: onSite })
+    if (u.includes('/api/weeks') && init?.method === 'POST') {
+      const bytes = init.body as Uint8Array
+      const json = JSON.parse(await (await JSZip.loadAsync(bytes)).file('week.json')!.async('string'))
+      uploads.push({ json, bytes })
+      const id = `remote-${courseName}-${json.week.label}`
+      onSite = [...onSite.filter((w) => w.id !== id), remoteWeek(id, json.week.label)]
+      return ok({ week: remoteWeek(id, json.week.label) })
+    }
+    const tests = u.match(/\/api\/courses\/mc1\/tests(?:\/([^/?]+))?$/)
+    if (tests) {
+      if (!keepsTests) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'content-type': 'application/json' } })
+      if (init?.method === 'PUT') {
+        puts.push(JSON.parse(String(init.body)).tests)
+        return ok({ tests: [] })
+      }
+      const t = puts.at(-1)?.find((x) => x.id === tests[1])
+      return t ? ok({ test: t }) : new Response(JSON.stringify({ error: 'That test isn’t there any more' }), { status: 404 })
+    }
+    throw new Error(`unexpected ${u}`)
+  })
+  return { uploads, puts, restore: () => mock.mockRestore() }
+}
+
+/** Let promises started without waiting (queueCourseTests) finish, with timers faked. */
+const settle = async () => {
+  for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r))
+}
+
 describe('end-of-course tests on the marketplace', () => {
-  it('go up inside one published week of the course, without your goes, and come back into the course of whoever adds it', async () => {
+  it('on a marketplace that can’t keep tests with a course: week tests go in their weeks, whole-course ones ride in one week, and they come back to whoever adds them', async () => {
     const course = svc.createCourse({ name: 'Tests 101', level: '' })
     const w1 = writtenWeek(course.id, 'Week 1')
     const w2 = writtenWeek(course.id, 'Week 2')
-    const t1 = store.insertTest(course.id, { ...defaultCourseTestSetup(), examples: 'my private past paper', instructions: 'be harsh', weekIds: [w1.id] }, [mcq('Waves', 1), mcq('Light', 2)])
-    store.insertTest(course.id, defaultCourseTestSetup(), [mcq('Light', 3)])
-    store.updateTest(t1.id, {
+    const forWeek1 = store.insertTest(course.id, { ...defaultCourseTestSetup(), examples: 'my private past paper', instructions: 'be harsh', weekIds: [w1.id] }, [mcq('Waves', 1), mcq('Light', 2)])
+    const whole = store.insertTest(course.id, defaultCourseTestSetup(), [mcq('Light', 3)])
+    store.updateTest(forWeek1.id, {
       attempts: [{ id: 'a', started_at: '2026-01-01', at: '2026-01-01', score: 1, total: 2, answers: [] }],
       progress: { started_at: '2026-01-02', saved_at: '2026-01-02', order: [{ i: 0 }], at: 0, slots: {} }
     })
-
-    repo.setSetting('market.url', 'https://market.test')
+    repo.setSetting('market.url', URL)
     setSecret('secret.marketKey', 'swm_test')
-    const now = new Date().toISOString()
-    let onSite: Record<string, unknown>[] = []
-    const uploads: { url: string; json: Record<string, unknown>; bytes: Uint8Array }[] = []
-    const remoteWeek = (id: string, label: string) => ({ id, courseId: 'c', label, number: 1, author: 'me', topics: [], topicCount: 1, writtenCount: 1, cardCount: 0, files: [], size: 1, plannedWith: null, writtenWith: [], downloads: 0, createdAt: now, updatedAt: now, mine: true, courseName: 'Tests 101' })
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      const u = String(url)
-      const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
-      if (u.endsWith('/api/mine')) return ok({ weeks: onSite })
-      if (u.includes('/api/weeks') && init?.method === 'POST') {
-        const bytes = init.body as Uint8Array
-        const json = JSON.parse(await (await JSZip.loadAsync(bytes)).file('week.json')!.async('string'))
-        uploads.push({ url: u, json, bytes })
-        const id = `remote-${json.week.label}`
-        onSite = [...onSite.filter((w) => w.id !== id), remoteWeek(id, json.week.label)]
-        return ok({ week: remoteWeek(id, json.week.label) })
-      }
-      throw new Error(`unexpected ${u}`)
-    })
+    const site = fakeMarket('Tests 101', false)
     const state = async () => (await market.publishPlan(course.id)).map((x) => `${x.label}: ${x.state}`)
     try {
       // Nothing published: nowhere to put them.
       expect(mct.testWeek(course.id)).toBeNull()
       expect(mct.testsForWeek(w1.id)).toBeNull()
 
-      // The first week you publish carries them: just the questions, oldest test first.
+      // Week 2 goes up first: it carries the whole-course test (the course can't keep it), not Week 1's.
       await market.publish(w2.id)
-      const sent = uploads[0].json.courseTests as { name: string; questions: unknown[]; setup: Record<string, unknown> }[]
-      expect(sent.map((t) => t.name)).toEqual(['Test 1', 'Test 2'])
-      expect(sent[0].questions).toHaveLength(2)
+      expect(mct.testsKeptOnCourse()).toBe(false)
+      const sent = site.uploads[0].json.courseTests as Shared[]
+      expect(sent.map((t) => [t.name, t.weeks])).toEqual([['Test 2', undefined]])
+      expect(sent[0].id).toBe(whole.id)
       expect(sent[0].setup).toEqual({ kinds: ['mcq'], mcqCount: 20, essayCount: 2, difficulty: 'medium' })
-      const text = JSON.stringify(uploads[0].json)
-      for (const secret of ['my private past paper', 'be harsh', 'started_at', 'saved_at']) expect(text).not.toContain(secret)
 
-      // It keeps carrying them when an earlier week goes up after it.
+      // Week 1 has its own test, with the week it's for: just the questions.
       await market.publish(w1.id)
-      expect(uploads[1].json.courseTests).toBeUndefined()
+      const mine = site.uploads[1].json.courseTests as Shared[]
+      expect(mine.map((t) => [t.name, t.weeks])).toEqual([['Test 1', ['Week 1']]])
+      expect(mine[0].questions).toHaveLength(2)
+      const text = JSON.stringify(site.uploads[1].json)
+      for (const secret of ['my private past paper', 'be harsh', 'started_at', 'saved_at', 'weekIds']) expect(text).not.toContain(secret)
       expect(mct.testWeek(course.id)).toBe(w2.id)
       expect(await state()).toEqual(['Week 1: same', 'Week 2: same'])
 
-      // Taking a test isn't a change; renaming one is, for the week that carries them only.
-      store.updateTest(t1.id, { attempts: [] })
+      // Taking a test isn't a change; renaming one is, for the week that has it only.
+      store.updateTest(forWeek1.id, { attempts: [] })
       expect(await state()).toEqual(['Week 1: same', 'Week 2: same'])
-      store.updateTest(t1.id, { name: 'Mock exam' })
+      store.updateTest(whole.id, { name: 'Mock exam' })
       expect(await state()).toEqual(['Week 1: same', 'Week 2: changed'])
 
-      // A change queues that week to go up again, even with automatic publishing off.
-      vi.useFakeTimers()
+      // A change queues the course's weeks (each goes only if it changed), even with automatic publishing off.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         market.queueCourseTests(course.id)
-        expect(market.pendingAutoPublish()).toEqual([w2.id])
+        await settle()
+        expect(market.pendingAutoPublish()).toEqual(expect.arrayContaining([w1.id, w2.id]))
       } finally {
         vi.clearAllTimers()
         vi.useRealTimers()
       }
       await market.publish(w2.id)
-      expect((uploads[2].json.courseTests as { name: string }[]).map((t) => t.name)).toEqual(['Mock exam', 'Test 2'])
-      expect(await state()).toEqual(['Week 1: same', 'Week 2: same'])
+      expect((site.uploads[2].json.courseTests as Shared[]).map((t) => t.name)).toEqual(['Mock exam'])
 
-      // Turned off: they come off the next upload (the week counts as changed until then).
+      // Turned off: they come off the next upload (the weeks count as changed until then).
       repo.setSetting('market.courseTests', false)
+      expect(mct.testsForWeek(w1.id)).toBeNull()
       expect(mct.testsForWeek(w2.id)).toBeNull()
-      expect(await state()).toEqual(['Week 1: same', 'Week 2: changed'])
-      await market.publish(w2.id)
-      expect(uploads[3].json.courseTests).toBeUndefined()
+      expect(await state()).toEqual(['Week 1: changed', 'Week 2: changed'])
       repo.setSetting('market.courseTests', true)
 
-      // Tests written before this update go up once on launch, and only once.
-      vi.useFakeTimers()
+      // Tests written before this update go up once on launch.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         market.sendExistingCourseTests()
-        expect(market.pendingAutoPublish()).toEqual([w2.id])
-        expect(repo.getSetting('market.courseTestsSent', false)).toBe(true)
+        await settle()
+        expect(market.pendingAutoPublish()).toEqual(expect.arrayContaining([w1.id, w2.id]))
+        expect(repo.getSetting('market.courseTestsPlaced', false)).toBe(true)
       } finally {
         vi.clearAllTimers()
         vi.useRealTimers()
       }
 
-      // Someone adds the week: the tests join their course, as tests to take, once each.
-      const file = join(dir, 'with-tests.studyweek')
-      writeFileSync(file, uploads[2].bytes)
-      const r = await share.importWeek(file, { newCourse: true })
+      // Someone adds Week 1: its test joins their course, for their Week 1, once.
+      const file1 = join(dir, 'week1.studyweek')
+      writeFileSync(file1, site.uploads[1].bytes)
+      const r = await share.importWeek(file1, { newCourse: true })
       const theirs = store.listTests(r.courseId)
-      expect(theirs.map((t) => t.name).sort()).toEqual(['Mock exam', 'Test 2'])
-      expect(theirs.every((t) => t.setup.shared && !t.attempts.length && !t.progress)).toBe(true)
-      expect(theirs.find((t) => t.name === 'Mock exam')!.questions).toEqual([mcq('Waves', 1), mcq('Light', 2)])
-      await share.importWeek(file, { courseId: r.courseId })
-      expect(store.listTests(r.courseId)).toHaveLength(2)
+      expect(theirs.map((t) => [t.name, t.setup.weekIds, t.setup.shared])).toEqual([['Test 1', [r.weekId], true]])
+      expect(theirs[0].attempts).toEqual([])
+      expect(theirs[0].progress).toBeNull()
+      await share.importWeek(file1, { courseId: r.courseId })
+      expect(store.listTests(r.courseId)).toHaveLength(1)
+      // And Week 2, with the whole-course test.
+      const file2 = join(dir, 'week2.studyweek')
+      writeFileSync(file2, site.uploads[2].bytes)
+      await share.importWeek(file2, { courseId: r.courseId })
+      expect(
+        store
+          .listTests(r.courseId)
+          .map((t) => [t.name, t.setup.weekIds.length])
+          .sort()
+      ).toEqual([
+        ['Mock exam', 0],
+        ['Test 1', 1]
+      ])
 
       // Someone else's tests never go up as theirs, even from a week of their own.
       const own = writtenWeek(r.courseId, 'Week 9')
@@ -155,23 +198,79 @@ describe('end-of-course tests on the marketplace', () => {
       expect(mct.testWeek(r.courseId)).toBe(own.id)
       expect(mct.testsForWeek(own.id)).toBeNull()
     } finally {
-      fetchMock.mockRestore()
+      site.restore()
       setSecret('secret.marketKey', null)
     }
   })
 
-  it('skips damaged tests in a shared week, and numbers a name you already have', () => {
+  it('on a marketplace that keeps tests with a course: whole-course tests go to the course, week tests still go in their weeks, and anyone can add them', async () => {
+    const course = svc.createCourse({ name: 'Kept 101', level: '' })
+    const w1 = writtenWeek(course.id, 'Week 1')
+    const w2 = writtenWeek(course.id, 'Week 2')
+    store.insertTest(course.id, { ...defaultCourseTestSetup(), weekIds: [w1.id] }, [mcq('Waves', 10)])
+    const whole = store.insertTest(course.id, { ...defaultCourseTestSetup(), examples: 'secret examples' }, [mcq('Light', 11), mcq('Light', 12)])
+    repo.setSetting('market.url', URL)
+    setSecret('secret.marketKey', 'swm_test')
+    // (Known already, so nothing goes up twice while finding out.)
+    repo.setSetting('market.courseTestsOnCourse', { [URL]: true })
+    const site = fakeMarket('Kept 101', true)
+    try {
+      await market.publish(w2.id)
+      expect(site.uploads[0].json.courseTests).toBeUndefined()
+      expect(site.puts.at(-1)!.map((t) => [t.id, t.name, t.weeks])).toEqual([[whole.id, 'Test 2', undefined]])
+      expect(JSON.stringify(site.puts)).not.toContain('secret examples')
+      expect(repo.getSetting<Record<string, string>>('market.publishedCourses', {})[course.id]).toBe('mc1')
+
+      await market.publish(w1.id)
+      expect((site.uploads[1].json.courseTests as Shared[]).map((t) => [t.name, t.weeks])).toEqual([['Test 1', ['Week 1']]])
+
+      // Anyone adds the whole-course test to a course of theirs, once.
+      const theirs = svc.createCourse({ name: 'My copy', level: '' })
+      expect(await market.addCourseTest('mc1', whole.id, theirs.id)).toBe(1)
+      expect(await market.addCourseTest('mc1', whole.id, theirs.id)).toBe(0)
+      expect(store.listTests(theirs.id).map((t) => [t.name, t.questions.length, t.setup.shared])).toEqual([['Test 2', 2, true]])
+
+      // Turned off: the course's tests are taken down.
+      repo.setSetting('market.courseTests', false)
+      expect(await market.putCourseTests(course.id)).toBe('kept')
+      expect(site.puts.at(-1)).toEqual([])
+      repo.setSetting('market.courseTests', true)
+
+      // Finding out a marketplace now keeps them: the weeks that carried them go up again (without them).
+      repo.setSetting('market.courseTestsOnCourse', { [URL]: false })
+      // (Never needed before, so the first week of the course carries them, with its own.)
+      expect(mct.testWeek(course.id)).toBe(w1.id)
+      expect(mct.testsForWeek(w1.id)!.map((t) => t.name)).toEqual(['Test 1', 'Test 2'])
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        expect(await market.putCourseTests(course.id)).toBe('kept')
+        expect(market.pendingAutoPublish()).toEqual(expect.arrayContaining([w1.id, w2.id]))
+      } finally {
+        vi.clearAllTimers()
+        vi.useRealTimers()
+      }
+      expect(mct.testsForWeek(w1.id)!.map((t) => t.name)).toEqual(['Test 1'])
+      expect(mct.testsForWeek(w2.id)).toBeNull()
+    } finally {
+      site.restore()
+      setSecret('secret.marketKey', null)
+      repo.setSetting('market.courseTestsOnCourse', {})
+    }
+  })
+
+  it('skips damaged tests, numbers a name you already have, and matches week tests to your weeks by name or number', () => {
     const course = svc.createCourse({ name: 'Shared into', level: '' })
+    const w3 = svc.addWeek(course.id, 'W3: Optics')
     store.insertTest(course.id, defaultCourseTestSetup(), [mcq('A', 1)])
     const added = mct.addSharedTests(course.id, [
-      { name: 'Test 1', written_at: '2026-01-01T00:00:00.000Z', setup: { kinds: ['mcq'], mcqCount: 1, essayCount: 0, difficulty: 'hard' }, questions: [mcq('B', 2)] },
+      { id: 'x', name: 'Test 1', weeks: ['Week 3'], written_at: '2026-01-01T00:00:00.000Z', setup: { kinds: ['mcq'], mcqCount: 1, essayCount: 0, difficulty: 'hard' }, questions: [mcq('B', 2)] },
       { name: 'Broken', questions: [{ type: 'mcq', q: 'no options' }] },
       { name: 'Empty', questions: [] },
       'nonsense'
     ])
     expect(added).toBe(1)
-    const names = store.listTests(course.id).map((t) => t.name)
-    expect(names.sort()).toEqual(['Test 1', 'Test 1 (2)'])
+    const t = store.listTests(course.id).find((x) => x.name === 'Test 1 (2)')!
+    expect(t.setup.weekIds).toEqual([w3.id])
     expect(mct.addSharedTests(course.id, undefined)).toBe(0)
   })
 })

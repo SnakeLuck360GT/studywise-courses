@@ -15,8 +15,8 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
-import { courseTestsOn, testWeek, testsForWeek } from './marketCourseTests'
-import { AUTO_PUBLISH_SETTING, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { addSharedTests, courseTestsOn, setTestsKeptOnCourse, testsForWeek, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
+import { AUTO_PUBLISH_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
 const KEY_SETTING = 'secret.marketKey' as const
@@ -283,6 +283,13 @@ export async function publish(weekId: string, ctx?: JobContext): Promise<{ week:
   setSetting(PUBLISHED_SETTING, { ...published(), [weekId]: r.week.id })
   setPublishedHash(weekId, hash)
   linkCourse(r.week.courseId, weekId)
+  // Its course's whole-course tests go to the marketplace course it went into.
+  const local = getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(weekId) as { course_id: string } | undefined
+  if (local) {
+    const pc = getSetting<Record<string, string>>(PUBLISHED_COURSES_SETTING, {})
+    if (pc[local.course_id] !== r.week.courseId) setSetting(PUBLISHED_COURSES_SETTING, { ...pc, [local.course_id]: r.week.courseId })
+    await putCourseTests(local.course_id).catch((e) => console.error('[market] course tests', (e as Error).message))
+  }
   // Sharing a week earns coins and experience (once per week, not for each update).
   try {
     weekShared(weekId)
@@ -917,6 +924,8 @@ export async function addPlanned(plans: AddPlan[], ctx: JobContext, levels?: str
         if (file) discardDownload(file)
       }
     }
+    // The course's whole-course tests come too.
+    if (courseId && !ctx.signal.aborted) await addCourseTestsOf(p.marketCourseId, courseId)
   }
   if (!added && failed.length) throw new Error(failed[0])
   ctx.progress(`Added ${added} week${added === 1 ? '' : 's'}${failed.length ? `; ${failed.length} didn’t: ${failed.join('; ')}` : ''}`)
@@ -989,32 +998,114 @@ export function queueAutoPublish(weekId: string, opts: { ifPublished?: boolean }
   )
 }
 
+/** The marketplace course your course publishes to: the one its weeks went up to (or, from before that was kept, the one linked to it). */
+function publishedCourse(courseId: string): string | null {
+  const kept = getSetting<Record<string, string>>(PUBLISHED_COURSES_SETTING, {})[courseId]
+  if (kept) return kept
+  return Object.entries(links()).find(([, local]) => local === courseId)?.[0] ?? null
+}
+
+/** The marketplace answered that it has no such call (an older studywise-server), not that the course is gone. */
+const noSuchCall = (e: unknown) => e instanceof MarketError && (e.status === 405 || (e.status === 404 && /^not found\.?$/i.test(e.message.trim())))
+
+/**
+ * Put the course's whole-course tests on its marketplace course (replacing
+ * what you put there before; none takes them down). On a marketplace that
+ * can't keep tests with a course they ride in a week instead, and when that
+ * changes the weeks it affects go up again. 'kept', 'unsupported', or 'none'
+ * (nothing published of the course, or not connected).
+ */
+export async function putCourseTests(courseId: string): Promise<'kept' | 'unsupported' | 'none'> {
+  const mc = publishedCourse(courseId)
+  if (!mc || !isReady()) return 'none'
+  let r: 'kept' | 'unsupported' = 'kept'
+  try {
+    await request(`/api/courses/${encodeURIComponent(mc)}/tests`, { ...json({ tests: wholeCourseTests(courseId) }), method: 'PUT' })
+  } catch (e) {
+    if (!noSuchCall(e)) throw e
+    r = 'unsupported'
+  }
+  // Learnt something new about the marketplace. Now it keeps them: every course's go to their course
+  // first, then their weeks go up without them. Now it doesn't: the weeks that carry them go up again.
+  if (setTestsKeptOnCourse(r === 'kept')) {
+    for (const c of coursesUp()) {
+      if (r === 'kept' && c !== courseId) queueCourseTests(c)
+      else queueWeeksOf(c)
+    }
+  }
+  return r
+}
+
+/** Your courses with a week on the marketplace. */
+function coursesUp(): string[] {
+  const one = getDb().prepare('SELECT course_id FROM weeks WHERE id = ?')
+  return [...new Set(Object.keys(published()).map((w) => (one.get(w) as { course_id: string } | undefined)?.course_id).filter((c): c is string => !!c))]
+}
+
+/** Every week of the course that's up: each goes again only if what it would send has changed (its tests, say). */
+function queueWeeksOf(courseId: string): void {
+  const on = published()
+  for (const w of getDb().prepare('SELECT id FROM weeks WHERE course_id = ?').all(courseId) as { id: string }[]) if (on[w.id]) queueAutoPublish(w.id, { ifPublished: true })
+}
+
 /**
  * A course's end-of-course tests changed (one written, renamed or deleted, or
- * uploading them turned on or off): the week that carries them goes up again,
- * if one of the course's weeks is on the marketplace.
+ * uploading them turned on or off): whole-course ones go to the marketplace
+ * course, and the weeks holding week tests go up again.
  */
 export function queueCourseTests(courseId: string): void {
-  const w = testWeek(courseId)
-  if (w) queueAutoPublish(w, { ifPublished: true })
+  if (!isReady()) return
+  void putCourseTests(courseId)
+    .catch((e) => console.error('[market] course tests', (e as Error).message))
+    .finally(() => queueWeeksOf(courseId))
 }
 
 /** Uploading tests was turned on or off: every course with a week up has its tests put up, or taken off. */
 export function queueAllCourseTests(): void {
-  const courses = new Set(Object.keys(published()).map((w) => (getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(w) as { course_id: string } | undefined)?.course_id))
-  for (const c of courses) if (c) queueCourseTests(c)
+  for (const c of coursesUp()) queueCourseTests(c)
 }
 
-/** Set on this device once the tests written before uploading them was possible have been sent up. */
-const TESTS_SENT_SETTING = 'market.courseTestsSent'
+/** Set on this device once tests written before they went where they belong (whole-course ones with the course, week ones in their weeks) have been sent. */
+const TESTS_SENT_SETTING = 'market.courseTestsPlaced'
 
 /**
- * Once on each device (on launch, when connected): tests written before they
- * went up automatically are put up with their courses. Only courses that have
- * tests and a week on the marketplace send anything.
+ * On launch, when connected. Once on each device, tests written before this
+ * are put where they belong (only courses that have tests and a week on the
+ * marketplace send anything). After that, a marketplace that couldn't keep
+ * tests with a course is asked again.
  */
 export function sendExistingCourseTests(): void {
-  if (getSetting<boolean>(TESTS_SENT_SETTING, false) || !isReady() || !courseTestsOn()) return
-  setSetting(TESTS_SENT_SETTING, true)
-  queueAllCourseTests()
+  if (!isReady() || !courseTestsOn()) return
+  if (!getSetting<boolean>(TESTS_SENT_SETTING, false)) {
+    setSetting(TESTS_SENT_SETTING, true)
+    queueAllCourseTests()
+    return
+  }
+  // A marketplace that couldn't keep tests with a course may have been updated since: asking again
+  // (a small request) moves whole-course tests out of the week carrying them once it can.
+  if (testsKeptOnCourse()) return
+  const first = coursesUp().find((c) => publishedCourse(c))
+  if (first) void putCourseTests(first).catch(() => 'none')
+}
+
+/**
+ * Add a whole-course test from the marketplace to one of your courses (it
+ * joins your tests, once). Returns how many were added: 0 when you have it.
+ */
+export async function addCourseTest(marketCourseId: string, testId: string, courseId: string): Promise<number> {
+  localCourse(courseId)
+  const r = await request<{ test: SharedCourseTest }>(`/api/courses/${encodeURIComponent(marketCourseId)}/tests/${encodeURIComponent(testId)}`)
+  return addSharedTests(courseId, [r.test])
+}
+
+/** A downloaded course's whole-course tests join the course they went into (never stops the download). */
+async function addCourseTestsOf(marketCourseId: string, courseId: string): Promise<number> {
+  try {
+    const remote = await getCourse(marketCourseId)
+    let n = 0
+    for (const t of remote.tests ?? []) n += await addCourseTest(marketCourseId, t.id, courseId).catch(() => 0)
+    return n
+  } catch {
+    return 0
+  }
 }

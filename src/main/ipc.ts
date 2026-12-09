@@ -831,6 +831,8 @@ export const handlers = {
     }),
     courses: h(z.object({ q: z.string().max(200).optional(), sort: z.enum(['recent', 'popular']).optional() }).optional(), (i) => market.listCourses(i ?? {})),
     course: h(z.object({ id }), (i) => market.getCourse(i.id)),
+    /** Add a whole-course test from a marketplace course to one of your courses (once). */
+    addCourseTest: h(z.object({ courseId: id, testId: id, into: id }), (i) => market.addCourseTest(i.courseId, i.testId, i.into)),
     mine: h(none, () => market.mine()),
     published: h(none, () => market.publishedWeeks()),
     /** Marketplace weeks you already have here (added or published from here), by marketplace week id. */

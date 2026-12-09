@@ -1,4 +1,4 @@
-import { AUTO_PUBLISH_SETTING, modelLabel, sameCourse, type AddMode, type MarketCopy, type MarketMatch, type MarketModel, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, modelLabel, sameCourse, type AddMode, type MarketCopy, type MarketCourseTest, type MarketMatch, type MarketModel, type MarketWeek, type PublishableWeek } from '@shared/market'
 import { api, errorText } from './api'
 import { askLevels, chooseDialog, confirmDialog, confirmOrElse, pickDialog } from './dialogs'
 import { NOTE_LEVELS, WEEK_TEST_INFO, isNoteLevel, isWeekTestLevel, type NoteLevel } from '@shared/course'
@@ -459,5 +459,38 @@ export async function downloadMyWeeks(mode: AddMode): Promise<boolean> {
   } catch (e) {
     toast(errorText(e), 'bad')
     return false
+  }
+}
+
+/**
+ * Add a whole-course test from a marketplace course to one of your courses:
+ * the one its weeks went into before, else the one you pick. Answers the
+ * course it went into, or null.
+ */
+export async function addMarketCourseTest(course: { id: string; name: string; module?: string }, test: MarketCourseTest): Promise<string | null> {
+  try {
+    const courses = await api.courses.list()
+    if (!courses.length) {
+      toast('A test goes into one of your courses: add a week of this course first.', 'info')
+      return null
+    }
+    let into = await linkedCourse(course.id)
+    if (!into || !courses.some((c) => c.id === into)) {
+      const choice = await chooseDialog(
+        `Add ${test.name}`,
+        courses.map((c) => ({ value: c.id, label: `Add to ${c.name}` })),
+        { message: 'Which of your courses is it for? It joins that course’s end-of-course tests, ready to take.', confirmText: 'Add', initial: matching(courses, course)?.id ?? courses[0].id }
+      )
+      if (!choice) return null
+      into = choice
+    }
+    const n = await api.market.addCourseTest({ courseId: course.id, testId: test.id, into })
+    const name = courses.find((c) => c.id === into)?.name ?? 'your course'
+    const target = into
+    toast(n ? `Added ${test.name} to ${name}` : `${name} has that test already`, n ? 'good' : 'info', { label: 'Open', run: () => useStore.getState().go({ name: 'coursetest', courseId: target, tab: 'tests' }) })
+    return into
+  } catch (e) {
+    toast(errorText(e), 'bad')
+    return null
   }
 }

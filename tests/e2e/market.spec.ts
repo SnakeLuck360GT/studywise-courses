@@ -15,11 +15,16 @@ let dir: string
 let server: Server
 let url: string
 
+const mcq = (n: number) => ({ type: 'mcq', q: `Question ${n}?`, options: ['right', 'wrong a', 'wrong b', 'wrong c'], answer: 0, hint: '', why: `Because ${n}.`, topic: 'Waves' })
+/** End-of-course tests as the app publishes them: one for the whole course (kept with the course), one for Week 2 (inside it). */
+const wholeTest = { id: 'ct1', name: 'Mock exam', written_at: '2026-01-01T00:00:00.000Z', setup: { kinds: ['mcq'], mcqCount: 2, essayCount: 0, difficulty: 'medium' }, questions: [mcq(1), mcq(2)] }
+const weekTest = { id: 'wt1', name: 'Week 2 quiz', weeks: ['Week 2'], written_at: '2026-01-01T00:00:00.000Z', setup: { kinds: ['mcq'], mcqCount: 1, essayCount: 0, difficulty: 'easy' }, questions: [mcq(3)] }
+
 /** A shared week with nothing in it yet, as the server hands it out. */
 async function studyweek(label: string): Promise<Buffer> {
   const zip = new JSZip()
   const week = { id: `00000000-0000-4000-8000-${label.replace(/\D/g, '').padStart(12, '0')}`, course_id: '00000000-0000-4000-8000-ffffffffffff', label, status: 'empty', position: 0 }
-  zip.file('week.json', JSON.stringify({ app: 'studywise-courses', kind: 'week', format: 1, exportedAt: new Date().toISOString(), course: { name: 'Fake 101', module: '', level: '' }, week, files: [], topics: [], cards: [] }))
+  zip.file('week.json', JSON.stringify({ app: 'studywise-courses', kind: 'week', format: 1, exportedAt: new Date().toISOString(), course: { name: 'Fake 101', module: '', level: '' }, week, files: [], topics: [], cards: [], ...(label === 'Week 2' ? { courseTests: [weekTest] } : {}) }))
   return zip.generateAsync({ type: 'nodebuffer' })
 }
 
@@ -29,7 +34,9 @@ const week = (id: string, label: string) => ({
 })
 const course = {
   id: 'mc', name: 'Fake 101', module: '', level: '', authors: ['alex'], weekCount: 3, topicCount: 3, cardCount: 0, models: [], downloads: 0,
-  updatedAt: '2026-01-01', mine: false, noContent: [12], weeks: [week('r1', 'Week 1'), week('r2', 'Week 2'), week('r5', 'Week 5')]
+  updatedAt: '2026-01-01', mine: false, noContent: [12],
+  weeks: [week('r1', 'Week 1'), { ...week('r2', 'Week 2'), courseTests: [{ id: 'wt1', name: 'Week 2 quiz', author: 'alex', mcq: 1, essay: 0, difficulty: 'easy', weeks: ['Week 2'], writtenAt: '2026-01-01' }] }, week('r5', 'Week 5')],
+  tests: [{ id: 'ct1', name: 'Mock exam', author: 'alex', mcq: 2, essay: 0, difficulty: 'medium', weeks: null, writtenAt: '2026-01-01' }]
 }
 
 test.beforeAll(async () => {
@@ -41,6 +48,7 @@ test.beforeAll(async () => {
     if (path === '/api/app/me') return send({ user: { name: 'me' } })
     if (path === '/api/courses') return send({ courses: [course] })
     if (path === '/api/courses/mc') return send({ course })
+    if (path === '/api/courses/mc/tests/ct1') return send({ test: wholeTest })
     if (path === '/api/similar') return send({ matches: [] })
     if (path === '/api/mine') return send({ weeks: [] })
     if (file && files[file]) return res.end(files[file])
@@ -79,6 +87,8 @@ test('download a marketplace course into the remembered course, weeks in order',
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  // The daily welcome back.
+  await win.getByRole('button', { name: 'Let’s go' }).click()
   await expect(modal()).toHaveCount(0)
 
   // Connect to the fake marketplace.
@@ -91,6 +101,18 @@ test('download a marketplace course into the remembered course, weeks in order',
   if (process.env.MARKET_SHOT) await win.screenshot({ path: process.env.MARKET_SHOT })
   await main().getByRole('heading', { name: 'Fake 101' }).click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Fake 101')
+
+  // Its end-of-course tests: the whole-course one to add, Week 2's coming with Week 2.
+  const tests = main().locator('section').filter({ has: win.getByRole('heading', { name: 'End-of-course tests' }) })
+  await expect(tests).toContainText('Mock exam')
+  await expect(tests).toContainText('2 multiple choice · medium · the whole course')
+  await expect(tests).toContainText('Week 2 quiz')
+  await expect(tests).toContainText('for Week 2 · comes with the week')
+  await expect(tests.getByRole('button', { name: 'Add Week 2' })).toBeVisible()
+  if (process.env.MARKET_TESTS_SHOT) {
+    await tests.scrollIntoViewIfNeeded()
+    await win.screenshot({ path: process.env.MARKET_TESTS_SHOT })
+  }
 
   // Week 5 first, on its own: nowhere remembered yet, so it asks which course.
   await row('Week 5').getByRole('button', { name: 'Add to my courses' }).click()
@@ -116,6 +138,18 @@ test('download a marketplace course into the remembered course, weeks in order',
   await modal().getByRole('button', { name: 'Download 2 weeks' }).click()
   await expect(win.getByText(/Added 2 weeks from the marketplace/)).toBeVisible({ timeout: 20_000 })
   for (const w of ['Week 1', 'Week 2', 'Week 5']) await expect(row(w).getByText('In Fake 101')).toBeVisible()
+
+  // Both tests came with the download: Week 2's in the week, the whole-course one from the course.
+  const names = await win.evaluate(async () => {
+    const sw = (globalThis as unknown as { studywise: { courses: { list: () => Promise<{ id: string; name: string }[]>; tests: (i: { courseId: string }) => Promise<{ name: string }[]> } } }).studywise
+    const c = (await sw.courses.list()).find((x) => x.name === 'Fake 101')!
+    return (await sw.courses.tests({ courseId: c.id })).map((t) => t.name).sort()
+  })
+  expect(names).toEqual(['Mock exam', 'Week 2 quiz'])
+  await expect(tests.getByRole('button', { name: 'Your tests' })).toBeVisible()
+  // Adding the whole-course test again: you have it.
+  await tests.getByRole('button', { name: 'Add to my course' }).click()
+  await expect(win.getByText('Fake 101 has that test already')).toBeVisible()
 
   // Adding one you have asks first.
   await row('Week 1').getByRole('button', { name: 'Add again' }).click()

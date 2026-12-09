@@ -64,6 +64,7 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list' | 'value'> = {
   // Whether your end-of-course tests go up with your weeks, and which week of each course carries them.
   'market.courseTests': 'value',
   'market.testWeeks': 'map',
+  'market.publishedCourses': 'map',
   // Deadlines from your spreadsheet and your own tasks, on Home.
   'home.deadlines': 'map',
   'home.tasks': 'map',

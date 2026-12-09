@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Download, FileText, Flag, ListChecks, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users } from 'lucide-react'
-import { authorsText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
+import { authorsText, courseTestText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketCourseTest, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
 import { NOTE_LEVELS, NOTE_LEVEL_INFO, isNoteLevel } from '@shared/course'
 import { api, errorText } from '../lib/api'
-import { addMarketWeek, testText, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
+import { addMarketCourseTest, addMarketWeek, testText, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
 import { askText, chooseDialog, confirmDialog } from '../lib/dialogs'
 import { canMergeNow } from '../lib/courseFlows'
 import { toast, useStore } from '../lib/store'
@@ -300,6 +300,7 @@ function MarketCoursePage({ id }: { id: string }) {
           )
         )}
       </div>
+      <CourseTestsSection course={c} copies={copies.map} onAdded={added} />
       <TestsSection weeks={c.weeks} copies={copies.map} onAdded={added} />
     </Shell>
   )
@@ -592,6 +593,17 @@ function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: M
               </span>
             </div>
           )}
+          {!!w.courseTests?.length && (
+            <div className="flex items-start gap-1.5 border-t border-line pt-3 text-[0.88rem]">
+              <ListChecks className="mt-0.5 size-4 shrink-0 text-accent" />
+              <span>
+                <span className="font-medium">End-of-course {w.courseTests.length === 1 ? 'test' : 'tests'}:</span>{' '}
+                <span className="text-muted">
+                  {w.courseTests.map((t) => `${t.name} (${courseTestText(t)})`).join(', ')}. {w.courseTests.length === 1 ? 'It comes' : 'They come'} with the week.
+                </span>
+              </span>
+            </div>
+          )}
           {w.files.length > 0 && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 text-[0.84rem] text-muted">
               {w.files.map((f) => (
@@ -616,6 +628,95 @@ function CardNews({ news }: { news: ReturnType<typeof newsForMarketCourse> }) {
       <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-bad ring-2 ring-surface" />
       {newsCount(news)} new
     </span>
+  )
+}
+
+/**
+ * The course's end-of-course tests: ones for the whole course, kept with the
+ * course (add one to a course of yours), and ones written for particular
+ * weeks, which come with those weeks. Only when there are some.
+ */
+function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseFull; copies: Record<string, MarketCopy>; onAdded: () => void }) {
+  const go = useStore((s) => s.go)
+  const [busy, setBusy] = useState<string | null>(null)
+  const whole = course.tests ?? []
+  // Week tests, once each (a test for weeks 3 and 4 is in both), with the weeks that have it.
+  const inWeeks = new Map<string, { t: MarketCourseTest; weeks: MarketWeek[] }>()
+  for (const w of [...course.weeks].sort((a, b) => a.number - b.number)) {
+    for (const t of w.courseTests ?? []) {
+      const key = `${t.author}:${t.id}`
+      const e = inWeeks.get(key)
+      if (e) e.weeks.push(w)
+      else inWeeks.set(key, { t, weeks: [w] })
+    }
+  }
+  if (!whole.length && !inWeeks.size) return null
+  const addTest = async (t: MarketCourseTest) => {
+    setBusy(t.id)
+    if (await addMarketCourseTest(course, t)) onAdded()
+    setBusy(null)
+  }
+  const addWeek = async (w: MarketWeek) => {
+    setBusy(w.id)
+    if (await addMarketWeek(w)) onAdded()
+    setBusy(null)
+  }
+  const row = (key: string, i: number, t: MarketCourseTest, where: string, action: React.ReactNode) => (
+    <div key={key} className={cx('flex flex-wrap items-center gap-3 px-4 py-3', i > 0 && 'border-t border-line')}>
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">
+          {t.name}
+          <span className="ml-2 text-[0.86rem] font-normal text-muted">by {t.author}</span>
+        </div>
+        <div className="text-[0.86rem] text-muted">
+          {courseTestText(t)} · {where}
+        </div>
+      </div>
+      {action}
+    </div>
+  )
+  return (
+    <section className="mt-8">
+      <h2 className="flex items-center gap-2 text-lg font-semibold">
+        <ListChecks className="size-5 text-accent" /> End-of-course tests
+      </h2>
+      <p className="mt-1 mb-3 text-[0.9rem] text-muted">Tests on the whole course go into a course of yours, ready to take. Tests written for particular weeks come with those weeks. Downloading the course brings them all.</p>
+      <div className="overflow-hidden rounded-xl border border-line bg-surface">
+        {whole.map((t, i) =>
+          row(
+            `c:${t.id}`,
+            i,
+            t,
+            'the whole course',
+            <Button size="sm" variant="primary" loading={busy === t.id} onClick={() => void addTest(t)}>
+              <Download className="size-4" /> Add to my course
+            </Button>
+          )
+        )}
+        {[...inWeeks.entries()].map(([key, { t, weeks }], j) => {
+          const have = weeks.map((w) => copies[w.id]).find(Boolean)
+          const first = weeks[0]
+          const forWeeks = t.weeks?.length ? t.weeks : weeks.map((w) => w.label)
+          const carried = weeks.map((w) => w.label)
+          const same = forWeeks.length === carried.length && forWeeks.every((l) => carried.includes(l))
+          return row(
+            `w:${key}`,
+            whole.length + j,
+            t,
+            `for ${forWeeks.join(', ')} · ${same ? `comes with the ${carried.length === 1 ? 'week' : 'weeks'}` : `comes with ${carried.join(' or ')}`}`,
+            have ? (
+              <Button size="sm" variant="outline" onClick={() => go({ name: 'coursetest', courseId: have.courseId, tab: 'tests' })} title={`In ${copyText(have)}`}>
+                <ListChecks className="size-4" /> Your tests
+              </Button>
+            ) : (
+              <Button size="sm" variant="primary" loading={busy === first.id} onClick={() => void addWeek(first)}>
+                <Download className="size-4" /> Add {first.label}
+              </Button>
+            )
+          )
+        })}
+      </div>
+    </section>
   )
 }
 

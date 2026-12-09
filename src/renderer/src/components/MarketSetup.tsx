@@ -130,7 +130,7 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
             }}
             label="Upload my end-of-course tests automatically"
           />
-          <div className="text-[0.84rem] text-muted">Every end-of-course test you write goes up with your course on the marketplace, and goes up again when you write, rename or delete one, so anyone who adds your weeks gets them too. Just the questions: your goes, scores and what you wrote the test from stay with you. They travel with a week of the course you’ve published, so a course with nothing published has nowhere to put them yet. Turning this off takes them back off.</div>
+          <div className="text-[0.84rem] text-muted">Every end-of-course test you write goes on the marketplace, and goes up again when you write, rename or delete one. A test on the whole course is listed on the course’s page there. A test written for particular weeks goes in each of those weeks you’ve published, and comes with them. Just the questions: your goes, scores and what you wrote the test from stay with you. A course with nothing published has nowhere to put them yet. Turning this off takes them back off.</div>
         </div>
       )}
       {status.hasKey && (
