@@ -1,5 +1,3 @@
-# Studywise Courses 1.28.1
-
 ## What's new
 
 **Your end-of-course tests go on the marketplace.** Every end-of-course test you write now goes up with your course, so anyone who adds your weeks gets your tests too. It goes up again when you write, rename or delete a test. Tests you wrote before this update go up once, shortly after you open the app. It's on to start with. To turn it off, go to Settings → Marketplace and untick **Upload my end-of-course tests automatically**. Turning it off takes your tests back off the marketplace.
