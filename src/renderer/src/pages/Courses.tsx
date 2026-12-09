@@ -15,6 +15,7 @@ import { ResumeCard, useResumable } from '../components/ResumeCard'
 import { LAST_COURSE_SESSION_SETTING } from '../lib/lastSession'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
 import { Button, Card, Empty, Field, Input, Modal, Pill, ProgressBar, Textarea } from '../components/ui'
+import { CoursesSecret } from '../components/CoursesSecret'
 
 /**
  * Courses that are in the library more than once (two devices that each had
@@ -159,6 +160,7 @@ export function Courses() {
           </Card>
         ))}
       </div>
+      <CoursesSecret />
     </Shell>
   )
 }
