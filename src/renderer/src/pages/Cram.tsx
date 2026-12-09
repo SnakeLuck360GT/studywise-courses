@@ -145,7 +145,7 @@ export function CramPage({ courseId }: { courseId: string }) {
         >
           The past-paper method: for each mistake, read the right answer, then cover it and say or write it yourself from memory. That’s where the marks come from next time.
         </PageTitle>
-        <PaperReview paper={paper} onBack={() => setView({ name: 'home' })} />
+        <PaperReview paper={paper} onBack={() => setView({ name: 'home' })} onAgain={() => setView({ name: 'take', paperId: paper.id })} />
       </Shell>
     )
 
@@ -448,10 +448,14 @@ function CramHome({
                   <span className="text-muted">
                     {' '}
                     · {p.result!.score}/{p.result!.total} marks · {p.minutes} min sitting · took {fmtTook(p.result!.seconds)}
+                    {p.earlier?.length ? ` · before: ${p.earlier.map((e) => `${pct(e.score, e.total)}%`).join(', ')}` : ''}
                   </span>
                 </span>
                 <Button size="sm" variant="soft" onClick={() => onReview(p.id)}>
                   <ListChecks className="size-4" /> Go over it
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onTake(p.id)}>
+                  <RotateCcw className="size-4" /> Take it again
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => onDelete(p.id)} aria-label="Delete this paper">
                   <Trash2 className="size-4" />
@@ -569,6 +573,9 @@ function PlanDays({
                   </Pill>
                   <Button size="sm" variant="ghost" onClick={() => onReview(done.id)}>
                     Go over it
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => onTake(done.id)}>
+                    Take it again
                   </Button>
                 </>
               ) : open && (isToday || !past) ? (
@@ -736,6 +743,11 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
               <li>
                 {qs.length} questions, {outOf} marks. You have <span className="font-semibold text-ink">{paper.answerMinutes} minutes</span>.
               </li>
+              {paper.result ? (
+                <li>
+                  You’ve done this one before: <span className="font-semibold text-ink">{pct(paper.result.score, paper.result.total)}%</span> last time. Your new score replaces it, and the old one is kept beside it.
+                </li>
+              ) : null}
               <li>No notes, no hints. Nothing is marked until you hand it in, like the real thing.</li>
               <li>Move between questions freely. When the time runs out it’s handed in for you.</li>
               <li>Afterwards, go over every mistake. That’s the part that gets you the marks.</li>
@@ -831,7 +843,7 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
 // ---------------------------------------------------------------------------
 // Going over it
 
-function PaperReview({ paper, onBack }: { paper: CramPaper; onBack: () => void }) {
+function PaperReview({ paper, onBack, onAgain }: { paper: CramPaper; onBack: () => void; onAgain: () => void }) {
   const r = paper.result!
   const p = pct(r.score, r.total)
   const topics = useMemo(() => topicScores([paper]), [paper])
@@ -885,6 +897,9 @@ function PaperReview({ paper, onBack }: { paper: CramPaper; onBack: () => void }
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" onClick={onBack}>
           <ArrowLeft className="size-4" /> Back to cram
+        </Button>
+        <Button variant="soft" onClick={onAgain}>
+          <RotateCcw className="size-4" /> Take it again
         </Button>
       </div>
     </div>

@@ -156,6 +156,16 @@ describe('cram mode and examples kept with the course (mock AI)', () => {
     expect(r.score).toBe(1)
     expect(r.total).toBe(shape.marks)
     expect(svc.getCourse(course.id).cram!.papers).toHaveLength(1)
+    expect(after.papers[0].earlier).toBeUndefined()
+
+    // Taking it again: the new go replaces it, and the old score is kept (without its answers).
+    const again = cram.saveCramResult(course.id, p1.id, { score: 0, total: 0, at: '', seconds: 300, answers: p1.questions.map(() => ({ got: 99, of: 1, answer: 'x', feedback: '' })) })
+    const p1b = again.papers.find((p) => p.id === p1.id)!
+    expect(p1b.result!.score).toBe(shape.marks)
+    expect(p1b.earlier).toHaveLength(1)
+    expect(p1b.earlier![0].score).toBe(1)
+    expect(p1b.earlier![0].seconds).toBe(600)
+    expect(p1b.earlier![0].answers).toEqual([])
 
     // A day's paper: a new one for the same day takes the place of one not done yet.
     const plan = cram.makeCramPlan(course.id, { ...cram.getCram(course.id).setup, days: 3, dailyMinutes: 20 })

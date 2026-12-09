@@ -7,6 +7,7 @@ import { runAI } from '../ai'
 import type { JobContext } from '../jobs'
 import { courseTestMarks, COURSE_TEST_LEVEL_INFO, type AiCourseTest } from '@shared/course'
 import {
+  CRAM_EARLIER_KEPT,
   CRAM_PAPERS_KEPT,
   cleanCramSetup,
   clampMinutes,
@@ -158,7 +159,7 @@ export async function writeCramPaper(courseId: string, input: { minutes: number;
   return { questions: ordered.length, paperId: paper.id }
 }
 
-/** Save how a paper went (marks are checked against the questions). */
+/** Save how a paper went (marks are checked against the questions). Taking it again keeps the score you had before. */
 export function saveCramResult(courseId: string, paperId: string, result: CramResult): Cram {
   const c = getCram(courseId)
   const p = c.papers.find((x) => x.id === paperId)
@@ -175,7 +176,8 @@ export function saveCramResult(courseId: string, paperId: string, result: CramRe
     seconds: Math.max(0, Math.round(result.seconds)),
     answers
   }
-  return setCram(courseId, { ...c, papers: c.papers.map((x) => (x.id === paperId ? { ...x, result: clean } : x)) })
+  const earlier = p.result ? [...(p.earlier ?? []), { ...p.result, answers: [] }].slice(-CRAM_EARLIER_KEPT) : p.earlier
+  return setCram(courseId, { ...c, papers: c.papers.map((x) => (x.id === paperId ? { ...x, result: clean, ...(earlier?.length ? { earlier } : {}) } : x)) })
 }
 
 export function deleteCramPaper(courseId: string, paperId: string): Cram {

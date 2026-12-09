@@ -98,7 +98,10 @@ export interface CramPaper {
   day: string | null
   questions: CourseTestQuestion[]
   written_at: string
+  /** Your latest go at it. */
   result: CramResult | null
+  /** Your goes before that, oldest first (scores only, without the answers). */
+  earlier?: CramResult[]
 }
 
 export interface CramPlanDay {
@@ -117,6 +120,9 @@ export interface Cram {
   /** Newest last. */
   papers: CramPaper[]
 }
+
+/** Earlier goes kept for each paper. */
+export const CRAM_EARLIER_KEPT = 10
 
 /** Papers kept, at most (the oldest go first). */
 export const CRAM_PAPERS_KEPT = 30

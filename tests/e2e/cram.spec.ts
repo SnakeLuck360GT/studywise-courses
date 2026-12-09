@@ -59,6 +59,8 @@ test('cram: a timed paper in the style of past-paper screenshots, marked, then g
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  // Today's login celebration.
+  await win.getByRole('button', { name: 'Let’s go' }).click()
   const file = join(dir, 'optics.studyweek')
   writeFileSync(file, await studyweek())
   await win.evaluate((f) => (globalThis as unknown as { studywise: { courses: { importWeek: (i: { file: string; courseId: null }) => Promise<unknown> } } }).studywise.courses.importWeek({ file: f, courseId: null }), file)
@@ -107,6 +109,23 @@ test('cram: a timed paper in the style of past-paper screenshots, marked, then g
   await win.getByRole('button', { name: /Back to cram/ }).click()
   await expect(win.getByRole('heading', { name: 'Papers you’ve done' })).toBeVisible()
   await expect(win.getByRole('heading', { name: 'Your topics, weakest first' })).toBeVisible()
+
+  // Take it again: every one right this time, and the first score is kept beside it.
+  await win.getByRole('button', { name: /Take it again/ }).click()
+  await expect(win.getByText(/You’ve done this one before: \d+% last time/)).toBeVisible()
+  await shot('4b-again')
+  await win.getByRole('button', { name: /Start the clock/ }).click()
+  for (let i = 0; i < 6; i++) {
+    await win.getByRole('button', { name: /One photon with enough energy/ }).click()
+    await win.getByRole('button', { name: /^Next/ }).click()
+  }
+  await win.getByRole('button', { name: 'Hand it in' }).click()
+  await win.getByRole('button', { name: 'Hand it in' }).last().click()
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Go over it', { timeout: 20000 })
+  await win.getByRole('button', { name: /Back to cram/ }).click()
+  await expect(win.getByText(/before: \d+%/)).toBeVisible()
+  await win.getByRole('heading', { name: 'Papers you’ve done' }).scrollIntoViewIfNeeded()
+  await shot('4c-done-again')
 
   // Until the exam: 3 days of 30 minutes, today's paper written when you start it.
   await win.getByRole('button', { name: 'Until the exam' }).click()
