@@ -4,7 +4,10 @@ import { AUTO_PUBLISH_SETTING, AUTO_UPDATE_SETTING, COURSE_TESTS_SETTING, type M
 import { api, errorText } from '../lib/api'
 import { toast } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
-import { Button, Card, Field, Input, Pill, Toggle } from './ui'
+import { Blurb, Button, Card, Field, HeadInfo, Input, Pill, Toggle } from './ui'
+
+const ABOUT =
+  'Browse weeks other people have made and add them without generating anything, publish your own, and get a warning before you plan a week someone has already made from the same slides. Make an account on the marketplace’s site, then make an API key on its account page.'
 import { offerCloudSync } from './PhoneSync'
 import { checkTerms } from './TermsGate'
 
@@ -103,11 +106,10 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
     <Card className="flex flex-col gap-4">
       <h3 className="flex items-center gap-2 text-lg font-semibold">
         <Store className="size-5" /> Course marketplace
+        <HeadInfo>{ABOUT}</HeadInfo>
         {user && <Pill tone="good">Connected as {user}</Pill>}
       </h3>
-      <p className="text-[0.92rem] text-muted">
-        Browse weeks other people have made and add them without generating anything, publish your own, and get a warning before you plan a week someone has already made from the same slides. Make an account on the marketplace’s site, then make an API key on its account page.
-      </p>
+      <Blurb className="text-[0.92rem]">{ABOUT}</Blurb>
       <Field label="Marketplace address">
         <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://courses.example.com" spellCheck={false} />
       </Field>

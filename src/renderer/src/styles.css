@@ -1237,3 +1237,15 @@ h1, h2, h3 {
   .ach-in, .ach-out, .ach-pop, .ach-shine { animation: none !important; }
   .ach-out { opacity: 0; }
 }
+
+/* Settings → General: each group's cards in two columns that pack together (no gaps beside short cards). */
+.settings-cols > * {
+  break-inside: avoid;
+  margin-bottom: 1rem;
+}
+@media (min-width: 1024px) {
+  .settings-cols {
+    columns: 2;
+    column-gap: 1rem;
+  }
+}

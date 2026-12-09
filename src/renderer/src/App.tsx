@@ -45,6 +45,7 @@ import { CoursePage } from './pages/Course'
 import { WeekPage } from './pages/Week'
 import { IS_MOBILE, PHONE_UI } from './lib/platform'
 import { PERFORMANCE_SETTING, PET_IN_BAR_SETTING, applyPerformance, isPerformanceMode } from './lib/performance'
+import { TOP_BAR_SETTING, cleanTopBar } from '@shared/topBar'
 import { AWAY_REMINDER_SETTING } from './lib/awayReminder'
 import { offerCloudSync } from './components/PhoneSync'
 import { MobileTopBar, MobileTabBar, MobileOnboarding, STUDY_ROUTES } from './components/MobileShell'
@@ -108,7 +109,7 @@ export function App() {
       const s = await api.settings.all()
       if (s[OFFLINE_SETTING] === true) useStore.getState().setOffline(true, { save: false, quiet: true })
       applyPerformance(isPerformanceMode(s[PERFORMANCE_SETTING]) ? s[PERFORMANCE_SETTING] : 'off')
-      useStore.setState({ petInBar: s[PET_IN_BAR_SETTING] !== false, awayReminder: s[AWAY_REMINDER_SETTING] !== false })
+      useStore.setState({ petInBar: s[PET_IN_BAR_SETTING] !== false, awayReminder: s[AWAY_REMINDER_SETTING] !== false, topBar: cleanTopBar(s[TOP_BAR_SETTING]) })
       const t = (s['ui.theme'] as Theme) ?? 'system'
       setTheme(t)
       applyTheme(t)
@@ -491,7 +492,7 @@ export function App() {
       {!studying && <UpdateBanner />}
       {!studying && <AnnouncementBanner />}
       <main className="relative min-h-0 flex-1">
-        <div key={pageKey} className={cx('page-in absolute inset-0 overflow-y-auto', !PHONE_UI && '[scrollbar-gutter:stable_both-edges]')}>
+        <div key={pageKey} className={cx('page-in absolute inset-0 overflow-y-auto', PHONE_UI ? 'overflow-x-hidden overscroll-x-none' : '[scrollbar-gutter:stable_both-edges]')}>
           {!ready ? (
             <div className="grid h-full place-items-center">
               <Spinner className="size-6 text-muted" />

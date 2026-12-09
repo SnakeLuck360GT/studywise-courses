@@ -1,7 +1,7 @@
 import { createContext, forwardRef, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, type SelectHTMLAttributes } from 'react'
 import { IS_MOBILE, PHONE_UI } from '../lib/platform'
 import { createPortal } from 'react-dom'
-import { X, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
+import { X, Loader2, ChevronLeft, ChevronRight, Info } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { create } from 'zustand'
 import { prettyKey, keyLabel, COMMAND_BY_ID } from '@shared/keymap'
@@ -116,8 +116,9 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   )
 }
 
-export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; disabled?: boolean }) {
+export function Toggle({ checked, onChange, label, disabled, info }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; disabled?: boolean; /** More about it, behind an info icon. */ info?: ReactNode }) {
   return (
+    <span className="inline-flex items-center gap-1.5">
     <label className={cx('inline-flex cursor-pointer select-none items-center gap-3', disabled && 'opacity-50')}>
       <button
         type="button"
@@ -131,15 +132,106 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       </button>
       {label && <span className="text-[0.95rem]">{label}</span>}
     </label>
+    {info && <InfoTip>{info}</InfoTip>}
+    </span>
+  )
+}
+
+/** Inside it, a Field's hint goes behind an info icon by its label instead of underneath (Settings, to keep it tidy). */
+export const HintsAsInfo = createContext(false)
+
+/** A card's description for its heading: an info icon in Settings (HintsAsInfo), nothing elsewhere. Pair it with Blurb. */
+export function HeadInfo({ children }: { children: ReactNode }) {
+  return useContext(HintsAsInfo) ? <InfoTip>{children}</InfoTip> : null
+}
+
+/** A card's description under its heading, except in Settings, where HeadInfo shows it instead. */
+export function Blurb({ children, className }: { children: ReactNode; className?: string }) {
+  return useContext(HintsAsInfo) ? null : <p className={cx('text-[0.9rem] text-muted', className)}>{children}</p>
+}
+
+/** A little info icon; press it for a popup with more about the thing beside it. */
+export function InfoTip({ children, label = 'More about this', className }: { children: ReactNode; label?: string; className?: string }) {
+  const [open, setOpen] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<{ left: number; top: number; up: boolean } | null>(null)
+  useLayoutEffect(() => {
+    if (!open || !btn.current) return
+    const place = () => {
+      const r = btn.current!.getBoundingClientRect()
+      const w = Math.min(320, window.innerWidth - 16)
+      const h = pop.current?.offsetHeight ?? 0
+      const up = r.bottom + 8 + h > window.innerHeight - 8 && r.top - 8 - h > 8
+      setAt({ left: Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8)), top: up ? r.top - 8 - h : r.bottom + 8, up })
+    }
+    place()
+    const raf = requestAnimationFrame(place)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent) => {
+      if (!btn.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), setOpen(false))
+    document.addEventListener('pointerdown', down, true)
+    document.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('pointerdown', down, true)
+      document.removeEventListener('keydown', key, true)
+    }
+  }, [open])
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        aria-label={label}
+        aria-expanded={open}
+        title={open ? undefined : label}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setOpen((v) => !v)
+        }}
+        className={cx('no-drag inline-grid size-5 shrink-0 place-items-center rounded-full align-middle text-muted transition-colors hover:bg-surface-2 hover:text-accent', open && 'bg-accent-soft text-accent', className)}
+      >
+        <Info className="size-3.5" />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={pop}
+            role="dialog"
+            style={{ left: at?.left ?? -9999, top: at?.top ?? -9999, width: Math.min(320, window.innerWidth - 16) }}
+            className="fixed z-[200] flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 text-left text-[0.86rem] leading-relaxed font-normal text-muted shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {children}
+          </div>,
+          document.body
+        )}
+    </>
   )
 }
 
 export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
+  const asInfo = useContext(HintsAsInfo)
   return (
     <label className={cx('flex flex-col gap-1.5', className)}>
-      <span className="text-[0.84rem] font-medium text-ink/80">{label}</span>
+      <span className="flex items-center gap-1.5 text-[0.84rem] font-medium text-ink/80">
+        {label}
+        {hint && asInfo && <InfoTip>{hint}</InfoTip>}
+      </span>
       {children}
-      {hint && <span className="text-[0.8rem] text-muted">{hint}</span>}
+      {hint && !asInfo && <span className="text-[0.8rem] text-muted">{hint}</span>}
     </label>
   )
 }

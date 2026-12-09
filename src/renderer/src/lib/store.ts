@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { defaultTopBar, type TopBar } from '@shared/topBar'
 import type { AiStatus, ClaudeStatus, JobInfo } from '@shared/types'
 import type { ReviewAllOrder } from '@shared/reviewAll'
 import type { ExplainOpen } from '../components/ExplainPanel'
@@ -123,6 +124,8 @@ interface State {
   setOffline: (on: boolean, opts?: { save?: boolean; quiet?: boolean }) => void
   /** Your pet walking along the top bar (Settings → General; per device). */
   petInBar: boolean
+  /** The buttons on the right of the top bar (Settings → General → Top bar). */
+  topBar: TopBar
   /** Optimised performance is on (lib/performance.ts). */
   lite: boolean
   /** "Still studying?" when you leave in the middle of a set (lib/awayReminder.ts). */
@@ -212,6 +215,7 @@ export const useStore = create<State>((set, get) => ({
 
   offline: false,
   petInBar: true,
+  topBar: defaultTopBar(),
   lite: false,
   awayReminder: true,
   setOffline: (on, opts = {}) => {

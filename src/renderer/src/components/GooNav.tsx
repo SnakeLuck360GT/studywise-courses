@@ -10,6 +10,7 @@ import { ProfileButton, PetBuddy } from './ProfileBits'
 import { useProfile } from '../lib/profile'
 import { IS_SITE } from '../lib/platform'
 import { SyncChip } from './MobileShell'
+import { CustomTopBarButton } from './TopBarButtons'
 
 // Top navigation. Hovering a link sends three soft blobs after it at slightly
 // different speeds; an SVG goo filter (in index.html) melts them together.
@@ -30,6 +31,7 @@ export function GooNav() {
   const go = useStore((s) => s.go)
   const jobs = useStore((s) => s.jobs)
   const running = jobs.filter((j) => j.status === 'running').length
+  const topBar = useStore((s) => s.topBar)
   // New weeks and updates on the marketplace for courses you've added from it.
   const canGoBack = useStore((s) => s.back.length > 0)
   const canGoForward = useStore((s) => s.forward.length > 0)
@@ -227,28 +229,42 @@ export function GooNav() {
         <div className="flex-1" />
 
         <div ref={toolsRef} className="flex shrink-0 items-center gap-3">
-        {!IS_SITE && <OfflineButton />}
-        {!IS_SITE && <UsageMeter />}
-        <ProfileButton />
+        {topBar.items.map((it) => {
+          if (it.kind === 'custom') return <CustomTopBarButton key={it.id} b={it} />
+          switch (it.id) {
+            case 'offline':
+              return IS_SITE ? null : <OfflineButton key={it.id} />
+            case 'usage':
+              return IS_SITE ? null : <UsageMeter key={it.id} />
+            case 'profile':
+              return <ProfileButton key={it.id} />
+            case 'search':
+              return (
+                <button
+                  key={it.id}
+                  onClick={() => runCommand('palette')}
+                  className="no-drag hidden h-8 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[0.85rem] text-muted transition-colors hover:text-ink sm:flex"
+                >
+                  <Search className="size-3.5" />
+                  <span className="hidden xl:inline">Search</span>
+                  <Kbd>{keyLabel("⌘K")}</Kbd>
+                </button>
+              )
+            case 'generate':
+              return IS_SITE ? null : (
+                <button
+                  key={it.id}
+                  onClick={() => runCommand('gen.cards')}
+                  className="no-drag inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[0.85rem] font-medium text-accent-ink transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98]"
+                  title={keyLabel("Generate flashcards with AI (⌘G)")}
+                >
+                  <Plus className="size-4" />
+                  <span className="hidden sm:inline">Generate</span>
+                </button>
+              )
+          }
+        })}
         {IS_SITE && <SyncChip />}
-        <button
-          onClick={() => runCommand('palette')}
-          className="no-drag hidden h-8 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[0.85rem] text-muted transition-colors hover:text-ink sm:flex"
-        >
-          <Search className="size-3.5" />
-          <span className="hidden xl:inline">Search</span>
-          <Kbd>{keyLabel("⌘K")}</Kbd>
-        </button>
-        {!IS_SITE && (
-        <button
-          onClick={() => runCommand('gen.cards')}
-          className="no-drag inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[0.85rem] font-medium text-accent-ink transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98]"
-          title={keyLabel("Generate flashcards with AI (⌘G)")}
-        >
-          <Plus className="size-4" />
-          <span className="hidden sm:inline">Generate</span>
-        </button>
-        )}
         {fit.collapsed && (
           <button ref={menuBtnRef} className="menu-btn no-drag" aria-label="Menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             <span className="menu-bar menu-bar-1" />

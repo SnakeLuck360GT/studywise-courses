@@ -648,11 +648,8 @@ export function ProfileSettings() {
       </Card>
       <Card className="flex flex-col gap-4">
         <h3 className="text-lg font-semibold">Rewards</h3>
-        <Toggle checked={on} onChange={(v) => void savePrefs({ enabled: v })} label="Experience, coins and pets" />
-        <Toggle checked={st.prefs.leaderboard} disabled={!on} onChange={(v) => void savePrefs({ leaderboard: v })} label="Show me on the leaderboards" />
-        <p className="text-[0.85rem] text-muted">
-          Off, nothing is earned and your level, coins and pet are hidden everywhere; what you’ve earned stays. Off the leaderboards, others don’t see you or your picture. Both sync to your other devices.
-        </p>
+        <Toggle checked={on} onChange={(v) => void savePrefs({ enabled: v })} label="Experience, coins and pets" info="Off, nothing is earned and your level, coins and pet are hidden everywhere; what you’ve earned stays. It syncs to your other devices." />
+        <Toggle checked={st.prefs.leaderboard} disabled={!on} onChange={(v) => void savePrefs({ leaderboard: v })} label="Show me on the leaderboards" info="Off the leaderboards, others don’t see you or your picture. It syncs to your other devices." />
       </Card>
       {on && (
         <Card className="flex flex-col gap-4">
@@ -669,8 +666,7 @@ export function ProfileSettings() {
                   ))}
                 </Select>
               </Field>
-              <Toggle checked={asleep} disabled={!pet} onChange={(v) => setPetAsleep(v)} label="Asleep (it stays still)" />
-              <p className="text-[0.85rem] text-muted">Clicking it in the top bar does the same. Asleep is set on each device separately.</p>
+              <Toggle checked={asleep} disabled={!pet} onChange={(v) => setPetAsleep(v)} label="Asleep (it stays still)" info="Clicking it in the top bar does the same. Asleep is set on each device separately." />
             </>
           ) : (
             <p className="text-[0.9rem] text-muted">No pets yet. Once one hatches, you can choose it here.</p>
