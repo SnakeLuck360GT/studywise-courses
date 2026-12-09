@@ -107,6 +107,8 @@ import { assertCanMerge, planMerge } from './contentCombine'
 import type { Walkthrough } from '@shared/walkthrough'
 import type { Cram } from '@shared/cram'
 import { adoptSetupExamples, examplesForAI, hasExamples } from './examples'
+import { insertTest, listTests } from './courseTestStore'
+import { testInfo, type RevisionGuide } from '@shared/courseTests'
 
 // A course is a run of weeks. Each week has its own files; its topics are
 // planned from those files only, knowing what earlier weeks already cover.
@@ -122,10 +124,12 @@ const WHOLE_PDF_PAGES = 40
 // Rows
 
 type CourseRow = Course & { note_folder_id?: string | null }
-type RawCourseRow = Omit<CourseRow, 'private' | 'focus' | 'test' | 'test_draft' | 'cram' | 'code_lang'> & {
+type RawCourseRow = Omit<CourseRow, 'private' | 'focus' | 'revision_guides' | 'test_draft' | 'cram' | 'code_lang'> & {
   private: number
   focus?: string | null
+  /** The one test a course had before tests were kept (see courseTestStore.ts). */
   test?: string | null
+  revision_guides?: string | null
   test_draft?: string | null
   cram?: string | null
   code_lang?: string | null
@@ -221,11 +225,11 @@ const toWeek = ({ outline: _o, recall_off, private: p, planned_with: _p, test, w
   revised: !!revised,
   confidence: confidence ?? null
 })
-const toCourseRow = (r: RawCourseRow): CourseRow => ({
+const toCourseRow = ({ test: _old, ...r }: RawCourseRow): CourseRow => ({
   ...r,
   private: !!r.private,
   focus: json<string[]>(r.focus ?? null, []).filter(isCourseFocus),
-  test: json<CourseTest | null>(r.test ?? null, null),
+  revision_guides: json<RevisionGuide[]>(r.revision_guides ?? null, []),
   test_draft: json<CourseTestDraft | null>(r.test_draft ?? null, null),
   cram: json<Cram | null>(r.cram ?? null, null),
   code_lang: r.code_lang ?? null
@@ -255,7 +259,7 @@ export function getCourse(id: string): CourseFull {
   )
   // In week-number order, so a week added out of order (downloaded later) sits in its place.
   // Positions stay as they are: topic keys and "earlier weeks" when planning use them.
-  return { ...c, weeks: sortWeeks(weeks) }
+  return { ...c, weeks: sortWeeks(weeks), tests: listTests(id).map(testInfo) }
 }
 
 /** Where a course file's copy lives, to open it or show it in its folder. */
@@ -1738,7 +1742,7 @@ export function deleteWeekTest(weekId: string): Week {
 // call: just the topic list and your examples), you change the plan, then it's
 // written (one call with the course's notes).
 
-function setCourseTest(courseId: string, patch: { test?: CourseTest | null; test_draft?: CourseTestDraft | null }): void {
+function setCourseTest(courseId: string, patch: { test_draft?: CourseTestDraft | null }): void {
   const sets = Object.keys(patch).map((k) => `${k} = @${k}`)
   if (!sets.length) return
   const vals = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v == null ? null : JSON.stringify(v)]))
@@ -1881,10 +1885,10 @@ export async function courseTestSource(weeks: { week: Week; topics: Topic[] }[],
 }
 
 /**
- * Write the end-of-course test to the plan (as you've changed it). Replaces
- * the test the course had, and its scores. The plan stays as the draft.
+ * Write an end-of-course test to the plan (as you've changed it). It's kept
+ * alongside the tests the course already has. The plan stays as the draft.
  */
-export async function writeCourseTest(courseId: string, draft: CourseTestDraft, ctx: JobContext): Promise<{ questions: number }> {
+export async function writeCourseTest(courseId: string, draft: CourseTestDraft, ctx: JobContext): Promise<{ questions: number; testId: string }> {
   const course = courseRow(courseId)
   ctx.meta({ courseId })
   const setup = cleanCourseTestSetup(courseId, draft.setup)
@@ -1926,10 +1930,10 @@ export async function writeCourseTest(courseId: string, draft: CourseTestDraft, 
   live({ stage: 'Checking the questions…', percent: 0.97 })
   const questions = courseTestQuestions(r.data)
   if (!questions.length) throw new Error('Claude didn’t write any usable questions. Try again.')
-  const test: CourseTest = { setup, questions, written_at: now(), last: null, best: null }
-  setCourseTest(courseId, { test })
+  const test = insertTest(courseId, setup, questions)
+  ctx.meta({ courseId, testId: test.id })
   touchCourse(courseId)
-  return { questions: questions.length }
+  return { questions: questions.length, testId: test.id }
 }
 
 /** The questions Claude wrote that can be asked: essays become "explain" questions, marked against their mark scheme. */
@@ -1947,24 +1951,8 @@ export function courseTestQuestions(out: AiCourseTest): CourseTestQuestion[] {
   return qs
 }
 
-/** Save a go at the course's test (in marks): the last score, and the best if it beats it. */
-export function saveCourseTestScore(courseId: string, score: number, total: number): Course {
-  const c = courseRow(courseId)
-  if (!c.test) throw new Error('This course has no end-of-course test.')
-  const s = { score, total, at: now() }
-  const ratio = (x: { score: number; total: number } | null) => (x && x.total ? x.score / x.total : -1)
-  setCourseTest(courseId, { test: { ...c.test, last: s, best: ratio(s) >= ratio(c.test.best) ? s : c.test.best } })
-  testDone('course', courseId, score, total)
-  return courseRow(courseId)
-}
-
-/** What the course's test is out of, in marks. */
+/** What a test is out of, in marks. */
 export const courseTestTotal = (t: Pick<CourseTest, 'questions'>) => t.questions.reduce((n, q) => n + courseTestMarks(q), 0)
-
-export function deleteCourseTest(courseId: string): Course {
-  setCourseTest(courseId, { test: null })
-  return courseRow(courseId)
-}
 
 // ---------------------------------------------------------------------------
 // 2. Write a topic
@@ -3001,7 +2989,8 @@ export function tracker(): { courses: TrackerCourse[]; decks: TrackerDeck[] } {
   return { courses, decks }
 }
 
-function noteFolder(courseId: string): string {
+/** The course's notes folder, made when missing. */
+export function noteFolder(courseId: string): string {
   const c = courseRow(courseId)
   if (c.note_folder_id && repo.listFolders('note').some((f) => f.id === c.note_folder_id)) return c.note_folder_id
   const f = repo.createFolder(c.name, 'note')

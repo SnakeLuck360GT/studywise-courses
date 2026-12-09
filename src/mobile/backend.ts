@@ -13,6 +13,7 @@ import { wipeDb } from './db'
 import * as course from '../main/services/course'
 import * as dedupe from '../main/services/dedupe'
 import * as cram from '../main/services/cram'
+import * as courseTests from '../main/services/courseTests'
 import * as examples from '../main/services/examples'
 import * as walk from '../main/services/walkthrough'
 import * as learn from '../main/services/learn'
@@ -154,8 +155,14 @@ const local: Record<string, Fn> = {
   'courses.weekTestScore': (i: { weekId: string; score: number; total: number }) => course.saveWeekTestScore(i.weekId, i.score, i.total),
   'courses.deleteWeekTest': (i: { weekId: string }) => course.deleteWeekTest(i.weekId),
   'courses.saveCourseTestDraft': (i: { courseId: string; draft: Parameters<typeof course.saveCourseTestDraft>[1] }) => course.saveCourseTestDraft(i.courseId, i.draft),
-  'courses.courseTestScore': (i: { courseId: string; score: number; total: number }) => course.saveCourseTestScore(i.courseId, i.score, i.total),
-  'courses.deleteCourseTest': (i: { courseId: string }) => course.deleteCourseTest(i.courseId),
+  'courses.tests': (i: { courseId: string }) => courseTests.listCourseTests(i.courseId),
+  'courses.renameCourseTest': (i: { testId: string; name: string }) => courseTests.renameCourseTest(i.testId, i.name),
+  'courses.deleteCourseTest': (i: { testId: string }) => courseTests.deleteCourseTest(i.testId),
+  'courses.saveTestProgress': (i: { testId: string; progress: Parameters<typeof courseTests.saveTestProgress>[1] }) => courseTests.saveTestProgress(i.testId, i.progress),
+  'courses.finishCourseTest': (i: { testId: string; progress: Parameters<typeof courseTests.finishCourseTest>[1] }) => courseTests.finishCourseTest(i.testId, i.progress),
+  'courses.setGuessed': (i: { testId: string; attemptId: string; i: number; guessed: boolean }) => courseTests.setGuessed(i.testId, i.attemptId, i.i, i.guessed),
+  'courses.revisionGuides': (i: { courseId: string }) => courseTests.revisionGuides(i.courseId),
+  'courses.deleteRevisionGuide': (i: { courseId: string; guideId: string }) => courseTests.deleteRevisionGuide(i.courseId, i.guideId),
   'courses.examples': (i: { courseId: string }) => examples.listExamples(i.courseId),
   'courses.addExamples': (i: { courseId: string; items: Parameters<typeof examples.addExamples>[1] }) => examples.addExamples(i.courseId, i.items),
   'courses.removeExample': (i: { id: string }) => examples.removeExample(i.id),
@@ -279,6 +286,7 @@ const AI_CHANNELS = new Set([
   'courses.writeWeekTest',
   'courses.planCourseTest',
   'courses.writeCourseTest',
+  'courses.writeRevisionGuide',
   'courses.writeCramPaper',
   'courses.writeWalkthrough',
   'courses.reviewCode',

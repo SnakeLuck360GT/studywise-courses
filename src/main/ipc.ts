@@ -21,6 +21,7 @@ import * as explain from './services/explain'
 import * as course from './services/course'
 import * as dedupe from './services/dedupe'
 import * as cram from './services/cram'
+import * as courseTests from './services/courseTests'
 import * as examples from './services/examples'
 import { CRAM_DAYS_MAX, CRAM_MINUTES, MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT } from '@shared/cram'
 import { EGG_KINDS } from '@shared/profile'
@@ -104,6 +105,16 @@ const courseTestPlan = z.object({
   planned_at: z.string()
 })
 const courseTestDraft = z.object({ setup: courseTestSetup, plan: courseTestPlan.nullable() })
+/** A go at an end-of-course test in progress: the order dealt, where you are, and each question's answer, mark and whether you guessed. */
+const testProgress = z
+  .object({
+    started_at: z.string().max(40),
+    saved_at: z.string().max(40).default(''),
+    order: z.array(z.object({ i: z.number().int().min(0), options: z.array(z.number().int().min(0)).max(26).optional() })).max(COURSE_TEST_MAX.mcq + COURSE_TEST_MAX.essay),
+    at: z.number().int().min(-1),
+    slots: z.record(z.string(), z.object({ answer: z.any().nullable(), mark: z.any().nullable(), hint: z.boolean().default(false), guessed: z.boolean().default(false) }))
+  })
+  .refine((p) => JSON.stringify(p).length < 2_000_000, 'That go is too big to save.')
 /** An example question source to keep with a course: text, or a screenshot as a data URL. */
 const exampleItem = z.object({ kind: z.enum(['text', 'image']), name: z.string().max(300), data: z.string().max(MAX_EXAMPLE_IMAGE_CHARS) })
 const cramSetup = z.object({
@@ -588,8 +599,23 @@ export const handlers = {
       const c = course.getCourse(i.courseId)
       return startJob('course_test', `Course test: ${c.name}`, (ctx) => course.writeCourseTest(i.courseId, i.draft, ctx))
     }),
-    courseTestScore: h(z.object({ courseId: id, score: z.number().min(0), total: z.number().int().min(1) }), (i) => course.saveCourseTestScore(i.courseId, i.score, i.total)),
-    deleteCourseTest: h(z.object({ courseId: id }), (i) => course.deleteCourseTest(i.courseId)),
+    /** The course's end-of-course tests (every one written is kept), newest first, with your goes at each. */
+    tests: h(z.object({ courseId: id }), (i) => courseTests.listCourseTests(i.courseId)),
+    renameCourseTest: h(z.object({ testId: id, name: z.string().max(200) }), (i) => courseTests.renameCourseTest(i.testId, i.name)),
+    deleteCourseTest: h(z.object({ testId: id }), (i) => courseTests.deleteCourseTest(i.testId)),
+    /** Save a go in progress as you answer, so you can leave and carry on (null: drop it). */
+    saveTestProgress: h(z.object({ testId: id, progress: testProgress.nullable() }), (i) => courseTests.saveTestProgress(i.testId, i.progress)),
+    /** Finish a go: kept with what you put and what you guessed. */
+    finishCourseTest: h(z.object({ testId: id, progress: testProgress }), (i) => courseTests.finishCourseTest(i.testId, i.progress)),
+    /** Say you guessed a question of a finished go (or didn't). */
+    setGuessed: h(z.object({ testId: id, attemptId: id, i: z.number().int().min(0), guessed: z.boolean() }), (i) => courseTests.setGuessed(i.testId, i.attemptId, i.i, i.guessed)),
+    /** Write a revision guide (a note) from the questions you got wrong or guessed: these ones, or all you haven't since got right. */
+    writeRevisionGuide: h(z.object({ courseId: id, keys: z.array(z.string().max(200)).max(500).default([]), testId: id.nullable().default(null), instructions: z.string().max(4000).default('') }), (i) => {
+      const c = course.getCourse(i.courseId)
+      return startJob('course_revision_guide', `Revision guide: ${c.name}`, (ctx) => courseTests.writeRevisionGuide(i.courseId, { keys: i.keys, testId: i.testId, instructions: i.instructions }, ctx))
+    }),
+    revisionGuides: h(z.object({ courseId: id }), (i) => courseTests.revisionGuides(i.courseId)),
+    deleteRevisionGuide: h(z.object({ courseId: id, guideId: id }), (i) => courseTests.deleteRevisionGuide(i.courseId, i.guideId)),
     /** Example questions kept with the course (text, files and screenshots), for its test and cram papers. */
     examples: h(z.object({ courseId: id }), (i) => examples.listExamples(i.courseId)),
     addExamples: h(z.object({ courseId: id, items: z.array(exampleItem).min(1).max(MAX_EXAMPLE_IMAGES + 30) }), (i) => examples.addExamples(i.courseId, i.items)),

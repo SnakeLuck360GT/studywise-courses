@@ -373,6 +373,22 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX course_examples_course ON course_examples(course_id, position);
   ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 25))}
+  `,
+  /* 26: end-of-course tests are kept (a row each, with every go at it and a go in progress), and revision guides written from the questions you got wrong or guessed */ `
+  CREATE TABLE course_tests (
+    id TEXT PRIMARY KEY,
+    course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    name TEXT NOT NULL DEFAULT '',
+    setup TEXT NOT NULL,
+    questions TEXT NOT NULL,
+    attempts TEXT NOT NULL DEFAULT '[]',
+    progress TEXT,
+    written_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX course_tests_course ON course_tests(course_id, written_at);
+  ALTER TABLE courses ADD COLUMN revision_guides TEXT;
+  ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 26))}
   `
 ]
 

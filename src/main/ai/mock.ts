@@ -415,6 +415,14 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       }
       return { text: JSON.stringify(out), structured: out }
     }
+    case 'course_revision_guide': {
+      // A guide with a section per topic the log names, in the shape the prompt asks for.
+      const topics = [...new Set([...v('mistakes').matchAll(/^### Topic: (.*)$/gm)].map((m) => m[1]))]
+      const text = `## What to fix first:\n${topics.map((t) => `- **${t}**: the gap in one line`).join('\n')}\n\n${topics
+        .map((t) => `## ${t}:\n**What went wrong:** you picked a near miss\n\n**The idea, properly:**\n- one photon frees one electron\n\n| Wrong idea | Right idea |\n|---|---|\n| brighter means more energy | frequency sets the energy |\n\n**Remember:** frequency, not brightness`)
+        .join('\n\n')}\n\n## Test yourself:\n> [!question]- Why doesn't dim blue light fail?\n> each photon has enough energy\n\n## Night-before summary:\n- ${v('count')} questions went into this guide\n`
+      return { text, structured: null }
+    }
     case 'course_update': {
       const ids = [...v('topics').matchAll(/"id": "([^"]+)"/g)].map((m) => m[1])
       const file = v('files').split(',')[0]?.replace(/\s*\(\d+ pages\)\s*$/, '').trim() || 'notes.txt'

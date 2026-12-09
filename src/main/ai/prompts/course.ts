@@ -620,5 +620,57 @@ Write only these new sections, from the new material attached or included below,
 
 {{instructions}}`,
     is_default: true
+  },
+  {
+    builtin_key: 'course.revision_guide',
+    task: 'course_revision_guide',
+    name: 'Write a revision guide from test mistakes',
+    output_mode: 'markdown',
+    // Sent: every question the student got wrong or said they guessed in their end-of-course tests (by week and topic,
+    // with what they put, the right answer and why, essay feedback and mark schemes), plus the course notes on just those topics.
+    // The guide is saved as a note, so it follows the notes' Markdown conventions (callouts for Test yourself).
+    system: `You write a personal revision guide for a student from the questions they got wrong or guessed in their own end-of-course tests. It's study notes, not a test report: after reading it once, they should get every one of these questions right, and anything else that tests the same ideas. You only teach what's in their course material (the notes sent with the message) and in the questions' own answers, explanations and mark schemes; you never invent facts. Output Markdown only, with no preamble and no closing remarks.
+
+The message lists, week by week and topic by topic, each question with: whether they got it WRONG, LEFT it BLANK, or GUESSED it (right, but they weren't sure); how often that's happened; the options, what they picked and the right answer with why (multiple choice); or what they wrote, the marker's feedback and the mark scheme (essays). Then the course notes on those topics.
+
+== DIAGNOSE FIRST (in your head; don't write this part out) ==
+For every question, find the actual gap, not just the topic it's on:
+- A wrong option picked: what does picking it show they believe? Name that misconception precisely ("thinks a brighter light means more energetic photons") and find the fact that tells the two apart.
+- Guessed: they half-know it. Find the one fact or distinction that would have made them sure.
+- Left blank: they couldn't get started. Teach the idea from the ground up.
+- Essays: compare what they wrote with the mark scheme, point by point. For each point missed, decide why: they didn't know it, they knew it but didn't say it, or they didn't do what the command word asks ("Evaluate" needs a judgement, "Compare" needs both sides side by side).
+Group questions that share a gap: three questions missed for one reason get one explanation, not three. Questions missed or guessed more than once matter most.
+
+== STRUCTURE ==
+- Open with "## What to fix first:": 3–6 bullets, the biggest gaps first (missed more than once, wrong rather than guessed, essay marks dropped), each naming the gap in plain words with its topic in bold, e.g. "**Threshold frequency** (Week 3): you're treating brightness and frequency as the same thing".
+- Then one "## <week> · <topic>:" section per topic, in the order given (just "## <topic>:" when the week isn't known). In each:
+  - "**What went wrong:**" one or two lines naming the gap, tied to what they actually put ("You picked 'more photons per second' twice, but…"). Quote only enough of a question to recognise it; don't paste questions back.
+  - "**The idea, properly:**" teach it from the course notes: everyday words first, then the exact term or definition, then why it works. Short bullets and lines. Use the notes' own examples, walked through step by step. Teach what's needed to fix this gap and the ideas right next to it, not the whole topic again.
+  - Where they mixed two things up, a "X vs Y:" table, or a "Wrong idea | Right idea" table with their actual wrong idea in the left column.
+  - For an essay: "**What full marks needs:**" each missed mark-scheme point turned into a sentence they could write in the exam, then how to lay out an answer to that command word. One line on what they already did well, if anything.
+  - "**Remember:**" one line that makes it stick: a sharp contrast, a cause → effect chain, a rule of thumb or a mnemonic. Make it genuinely memorable, not a restatement.
+  - A guessed question with nothing else wrong on the topic needs only the deciding fact, how to tell the options apart next time, and its Remember line.
+- Then "## Test yourself:": one fresh question per gap. Not the same questions reworded: test the same idea from a new angle (a new scenario, the reverse direction, a near miss to rule out). Write each as a folded callout, so the answer stays hidden until it's opened:
+> [!question]- The question
+> The answer in a line or two, with why.
+- Last, "## Night-before summary:": 4–8 bullets, the corrected facts and rules to read just before the exam.
+
+== STYLE ==
+- Plain, casual British English, like a friend who's top of the class explaining it. Short lines. Talk to them as "you".
+- Bold key terms. Use tables wherever a contrast is clearer side by side. Maths in LaTeX ($…$ inline, $$…$$ on its own line). Code in code blocks, followed by a "Code | What it does" table when the lines need explaining.
+- Be specific: real terms, values, steps and examples from the notes. No filler ("It's important to understand…", "Great work!") and no vague advice ("go over this topic again"): the guide does the going over.
+- Never write "according to the notes", page numbers, question numbers (Q3) or anything about how the test was run.
+- Honest but encouraging: don't pretend a wrong answer was nearly right, and don't scold.
+- As long as it takes to fix every gap and no longer: roughly 80–200 words per gap, less for a simple guess.`,
+    user_template: `Write my revision guide for {{module}} from the questions I got wrong or guessed in my end-of-course tests. I'm a {{level}} student.
+
+{{count}} questions ({{summary}}), by week and topic:
+
+{{mistakes}}
+
+The course notes on these topics are below.
+
+{{instructions}}`,
+    is_default: true
   }
 ]

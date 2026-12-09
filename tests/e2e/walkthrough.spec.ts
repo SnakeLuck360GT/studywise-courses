@@ -103,7 +103,7 @@ test('write a coding walkthrough alongside the notes and go through it', async (
   await expect(win.getByRole('button', { name: 'AI for this course' })).toBeVisible()
   await expect(win.getByText(/Coding course/)).toHaveCount(0)
   await win.getByRole('button', { name: 'Study & exams' }).click()
-  await expect(win.getByText('End-of-course test…')).toBeVisible()
+  await expect(win.getByText('End-of-course tests…')).toBeVisible()
   await expect(win.getByText('Rename course')).toHaveCount(0)
   await shot('1-course-menu')
   await win.keyboard.press('Escape')

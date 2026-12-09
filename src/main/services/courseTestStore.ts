@@ -1,0 +1,111 @@
+// End-of-course tests kept with a course: one row each in course_tests (which
+// syncs), with every go at it and a go in progress. Shared by writing a test
+// (course.ts) and taking, keeping and revising from them (courseTests.ts).
+
+import { getDb, uid, now } from '../db'
+import { defaultCourseTestSetup, type CourseTest, type CourseTestQuestion, type CourseTestSetup } from '@shared/course'
+import type { CourseTestAttempt, CourseTestProgress, SavedCourseTest } from '@shared/courseTests'
+
+interface Row {
+  id: string
+  course_id: string
+  name: string
+  setup: string
+  questions: string
+  attempts: string
+  progress: string | null
+  written_at: string
+  updated_at: string
+}
+
+const parse = <T>(s: string | null | undefined, fallback: T): T => {
+  if (!s) return fallback
+  try {
+    return (JSON.parse(s) as T) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
+function toTest(r: Row): SavedCourseTest {
+  return {
+    id: r.id,
+    course_id: r.course_id,
+    name: r.name,
+    setup: { ...defaultCourseTestSetup(), ...parse<Partial<CourseTestSetup>>(r.setup, {}) },
+    questions: parse<CourseTestQuestion[]>(r.questions, []),
+    written_at: r.written_at,
+    attempts: parse<CourseTestAttempt[]>(r.attempts, []),
+    progress: parse<CourseTestProgress | null>(r.progress, null),
+    updated_at: r.updated_at
+  }
+}
+
+/**
+ * A test written before tests were kept (courses.test, one per course, with
+ * just its last and best scores) becomes the course's first kept test. Its id
+ * comes from the course and when it was written, so two devices doing this
+ * make the same row.
+ */
+function adoptOldTest(courseId: string): void {
+  const r = getDb().prepare('SELECT test FROM courses WHERE id = ?').get(courseId) as { test: string | null } | undefined
+  if (!r?.test) return
+  const old = parse<CourseTest | null>(r.test, null)
+  getDb().transaction(() => {
+    if (old?.questions?.length) {
+      const scores = [old.best, old.last].filter((s, k, all): s is NonNullable<typeof s> => !!s && all.findIndex((x) => x?.at === s.at) === k)
+      const attempts: CourseTestAttempt[] = scores
+        .sort((a, b) => a.at.localeCompare(b.at))
+        .map((s, k) => ({ id: `old-${k}`, started_at: s.at, at: s.at, score: s.score, total: s.total, answers: [] }))
+      const id = `legacy-${courseId}-${(old.written_at || '').replace(/\D/g, '')}`
+      getDb()
+        .prepare('INSERT OR IGNORE INTO course_tests (id, course_id, name, setup, questions, attempts, progress, written_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)')
+        .run(id, courseId, 'Test 1', JSON.stringify(old.setup ?? defaultCourseTestSetup()), JSON.stringify(old.questions), JSON.stringify(attempts), old.written_at || now(), now())
+    }
+    getDb().prepare('UPDATE courses SET test = NULL WHERE id = ?').run(courseId)
+  })()
+}
+
+/** The course's tests, newest first. */
+export function listTests(courseId: string): SavedCourseTest[] {
+  adoptOldTest(courseId)
+  return (getDb().prepare('SELECT * FROM course_tests WHERE course_id = ? ORDER BY written_at DESC, rowid DESC').all(courseId) as Row[]).map(toTest)
+}
+
+export function getTest(id: string): SavedCourseTest {
+  const r = getDb().prepare('SELECT * FROM course_tests WHERE id = ?').get(id) as Row | undefined
+  if (!r) throw new Error('That test isn’t there any more.')
+  return toTest(r)
+}
+
+/** The next "Test N" for a course. */
+function nextName(courseId: string): string {
+  const names = (getDb().prepare('SELECT name FROM course_tests WHERE course_id = ?').all(courseId) as { name: string }[]).map((r) => r.name)
+  const top = names.reduce((n, s) => Math.max(n, Number(/^Test (\d+)$/.exec(s)?.[1] ?? 0)), names.length)
+  return `Test ${top + 1}`
+}
+
+/** Keep a newly written test (the tests you have stay). */
+export function insertTest(courseId: string, setup: CourseTestSetup, questions: CourseTestQuestion[]): SavedCourseTest {
+  adoptOldTest(courseId)
+  const t = now()
+  const id = uid()
+  getDb()
+    .prepare('INSERT INTO course_tests (id, course_id, name, setup, questions, attempts, progress, written_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)')
+    .run(id, courseId, nextName(courseId), JSON.stringify(setup), JSON.stringify(questions), '[]', t, t)
+  return getTest(id)
+}
+
+export function updateTest(id: string, patch: Partial<Pick<SavedCourseTest, 'name' | 'attempts' | 'progress'>>): SavedCourseTest {
+  const cols: string[] = []
+  const vals: Record<string, unknown> = { id, updated_at: now() }
+  if (patch.name !== undefined) (cols.push('name = @name'), (vals.name = patch.name))
+  if (patch.attempts !== undefined) (cols.push('attempts = @attempts'), (vals.attempts = JSON.stringify(patch.attempts)))
+  if (patch.progress !== undefined) (cols.push('progress = @progress'), (vals.progress = patch.progress ? JSON.stringify(patch.progress) : null))
+  if (cols.length) getDb().prepare(`UPDATE course_tests SET ${cols.join(', ')}, updated_at = @updated_at WHERE id = @id`).run(vals)
+  return getTest(id)
+}
+
+export function deleteTest(id: string): void {
+  getDb().prepare('DELETE FROM course_tests WHERE id = ?').run(id)
+}

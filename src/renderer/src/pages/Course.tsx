@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, Timer, RotateCcw } from 'lucide-react'
+import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, Timer, RotateCcw, History, ListChecks } from 'lucide-react'
 import { looksLikeCoding, mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { declinedMarketWeek, marketMatches, offerMarketWeek, publishAllToMarket, setCourseVisibility } from '../lib/market'
 import { TrimCardsModal } from '../components/TrimCards'
-import { READING_WEEK, courseTestSummary, asReadingWeek, showError, examPhase, isReadingWeek, missingReadingWeek, nextWeekLabel, revisionMaxGapDays, sortWeeks, weekNumber, type CourseFocus, type CourseFull, type WeekFull, type WeekOrder } from '@shared/course'
+import { READING_WEEK, asReadingWeek, showError, examPhase, isReadingWeek, missingReadingWeek, nextWeekLabel, revisionMaxGapDays, sortWeeks, weekNumber, type CourseFocus, type CourseFull, type WeekFull, type WeekOrder } from '@shared/course'
 import { CourseFocusPicker, focusText } from '../components/CourseFocus'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
@@ -15,6 +15,7 @@ import { PrivatePill, VisibilityField, type Visibility } from '../components/Vis
 import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle, cx } from '../components/ui'
 import { FileDrop } from './Courses'
 import { runningJob } from './Week'
+import { IS_MOBILE } from '../lib/platform'
 import { DeckSettings } from './Deck'
 import type { Deck } from '@shared/types'
 
@@ -137,7 +138,12 @@ export function CoursePage({ id }: { id: string }) {
                   <MenuSub label="Study & exams" icon={<GraduationCap className="size-4" />}>
                     {topics.length > 0 && (
                       <MenuItem icon={<GraduationCap className="size-4" />} onClick={() => (close(), go({ name: 'coursetest', courseId: c.id }))}>
-                        End-of-course test…
+                        End-of-course tests…
+                      </MenuItem>
+                    )}
+                    {c.tests.length > 0 && (
+                      <MenuItem icon={<ListChecks className="size-4" />} onClick={() => (close(), go({ name: 'coursetest', courseId: c.id, tab: 'revise' }))}>
+                        Questions to revise & revision guides…
                       </MenuItem>
                     )}
                     {topics.length > 0 && (
@@ -304,56 +310,89 @@ export function CoursePage({ id }: { id: string }) {
   )
 }
 
-/** The end-of-course test: what it has, or a way in to set one up. Everything happens on its own page. */
+/**
+ * End-of-course tests: the test you're part way through (or the newest), and
+ * ways into your tests, the questions you got wrong or guessed, and setting up
+ * a new one. Everything happens on its own page.
+ */
 function CourseTestCard({ c }: { c: CourseFull }) {
   const go = useStore((s) => s.go)
   const jobs = useStore((s) => s.jobs)
-  const open = () => go({ name: 'coursetest', courseId: c.id })
+  const open = (tab?: 'tests' | 'revise' | 'new', testId?: string) => go({ name: 'coursetest', courseId: c.id, ...(tab ? { tab } : {}), ...(testId ? { testId } : {}) })
   const planning = runningJob(jobs, 'course_test_plan', 'courseId', c.id)
   const writing = runningJob(jobs, 'course_test', 'courseId', c.id)
-  const t = c.test
+  const guiding = runningJob(jobs, 'course_revision_guide', 'courseId', c.id)
+  // The one you're part way through, or the newest.
+  const t = c.tests.find((x) => x.progress) ?? c.tests[0]
+  const toRevise = c.tests.reduce((n, x) => n + x.to_revise, 0)
   const pct = (s: { score: number; total: number }) => `${Math.round((s.score / Math.max(1, s.total)) * 100)}%`
   return (
     <section className="mt-8">
-      <h2 className="mb-3 text-[1.1rem] font-semibold tracking-tight">End-of-course test</h2>
-      {planning || writing ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-accent/30 bg-accent-soft/40 px-5 py-4">
+      <h2 className="mb-3 text-[1.1rem] font-semibold tracking-tight">End-of-course tests</h2>
+      {(planning || writing) && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-accent/30 bg-accent-soft/40 px-5 py-4">
           <GraduationCap className="size-5 text-accent" />
-          <div className="min-w-0 flex-1 font-semibold">{planning ? 'Planning the test…' : 'Writing the test…'}</div>
-          <Button size="sm" variant="soft" onClick={open}>
+          <div className="min-w-0 flex-1 font-semibold">{planning ? 'Planning a test…' : 'Writing a test…'}</div>
+          <Button size="sm" variant="soft" onClick={() => open('new')}>
             Open
           </Button>
         </div>
-      ) : t ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
-          <GraduationCap className="size-5 text-muted" />
-          <div className="min-w-0 flex-1">
-            <div className="font-semibold">{courseTestSummary(t)}</div>
-            <div className="text-[0.88rem] text-muted">
-              {t.best
-                ? `Best ${t.best.score}/${t.best.total} marks (${pct(t.best)})${t.last && t.last.at !== t.best.at ? ` · last time ${t.last.score}/${t.last.total}` : ''}`
-                : 'Across the whole course. Take it from memory once you’ve studied it.'}
+      )}
+      {t ? (
+        <div className="overflow-hidden rounded-xl border border-line bg-surface">
+          <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+            <GraduationCap className={cx('size-5', t.progress ? 'text-accent' : 'text-muted')} />
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold">
+                {t.name} <span className="font-normal text-muted">· {[t.mcq ? `${t.mcq} multiple choice` : '', t.essay ? `${t.essay} essay${t.essay === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} · {t.marks} marks</span>
+              </div>
+              <div className="text-[0.88rem] text-muted">
+                {t.progress ? (
+                  <span className="font-semibold text-accent">
+                    Part way through: {t.progress.answered} of {t.progress.of} answered
+                  </span>
+                ) : t.best ? (
+                  `Best ${t.best.score}/${t.best.total} marks (${pct(t.best)})${t.last && t.last.at !== t.best.at ? ` · last time ${t.last.score}/${t.last.total}` : ''}`
+                ) : (
+                  'Across the whole course. Take it from memory once you’ve studied it.'
+                )}
+              </div>
             </div>
+            <Button size="sm" variant={t.progress || !t.best ? 'primary' : 'soft'} onClick={() => open(undefined, t.id)}>
+              {t.progress ? 'Carry on' : t.best ? 'Take it again' : 'Take the test'}
+            </Button>
           </div>
-          <Button size="sm" variant={t.best ? 'soft' : 'primary'} onClick={open}>
-            {t.best ? 'Take it again' : 'Take the test'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-1 border-t border-line px-3 py-1.5">
+            <Button size="sm" variant="ghost" onClick={() => open('tests')}>
+              <History className="size-4" /> Your tests · {c.tests.length}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => open('revise')} title="Questions you got wrong or guessed, by week and topic, and revision guides from them">
+              <ListChecks className={cx('size-4', toRevise > 0 && 'text-bad')} /> {guiding ? 'Writing a revision guide…' : toRevise ? `${toRevise} to revise` : 'To revise'}
+            </Button>
+            {!IS_MOBILE && (
+              <Button size="sm" variant="ghost" onClick={() => open('new')}>
+                <Plus className="size-4" /> New test
+              </Button>
+            )}
+          </div>
         </div>
-      ) : c.test_draft?.plan ? (
+      ) : planning || writing ? null : c.test_draft?.plan ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
           <GraduationCap className="size-5 text-muted" />
           <div className="min-w-0 flex-1 text-[0.92rem]">
             <span className="font-semibold">The plan is ready.</span> <span className="text-muted">Check it and change anything, then write the test.</span>
           </div>
-          <Button size="sm" variant="primary" onClick={open}>
+          <Button size="sm" variant="primary" onClick={() => open('new')}>
             Check the plan
           </Button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line px-5 py-4">
           <GraduationCap className="size-5 text-muted" />
-          <div className="min-w-0 flex-1 text-[0.9rem] text-muted">Test yourself on the whole course: multiple choice and/or essay questions, written like example questions you give. Claude plans it first, so you can change it.</div>
-          <Button size="sm" variant="soft" onClick={open}>
+          <div className="min-w-0 flex-1 text-[0.9rem] text-muted">
+            Test yourself on the whole course: multiple choice and/or essay questions, written like example questions you give. Every test you make is kept, your place is saved, and what you get wrong becomes a revision guide.
+          </div>
+          <Button size="sm" variant="soft" onClick={() => open('new')}>
             Set up a test…
           </Button>
         </div>

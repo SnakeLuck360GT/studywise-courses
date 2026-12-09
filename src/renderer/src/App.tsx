@@ -213,6 +213,12 @@ export function App() {
             const name = j.title.replace(/^(Plan test|Course test): /, '')
             if (first) toast(j.kind === 'course_test_plan' ? `${name}: test planned${n ? ` (${n} questions)` : ''}. Have a look and change anything before it’s written.` : `${name}: end-of-course test ready${n ? ` (${n} questions)` : ''}`, 'good', st.route.name === 'coursetest' ? undefined : { label: 'Open', run: () => st.go({ name: 'coursetest', courseId: String(j.meta?.courseId ?? '') }) })
           }
+          if (j.kind === 'course_revision_guide') {
+            if (j.status !== 'done' || first) st.bump()
+            const r = j.result as { questions?: number; noteId?: string } | null
+            const noteId = r?.noteId
+            if (first) toast(`${j.title.replace(/^Revision guide: /, '')}: your revision guide is ready${r?.questions ? ` (from ${r.questions} question${r.questions === 1 ? '' : 's'})` : ''}. It’s in Notes too.`, 'good', noteId ? { label: 'Read it', run: () => st.go({ name: 'notes', id: noteId }) } : undefined)
+          }
           if (j.kind === 'course_cram') {
             if (j.status !== 'done' || first) st.bump()
             const n = (j.result as { questions?: number } | null)?.questions
@@ -577,7 +583,7 @@ function Page({ route }: { route: Route }) {
     case 'weektest':
       return <WeekTestPage key={route.weekId} courseId={route.courseId} weekId={route.weekId} />
     case 'coursetest':
-      return <CourseTestPage key={route.courseId} courseId={route.courseId} />
+      return <CourseTestPage key={`${route.courseId}:${route.tab ?? ''}:${route.testId ?? ''}`} courseId={route.courseId} tab={route.tab} testId={route.testId} />
     case 'cram':
       return <CramPage key={route.courseId} courseId={route.courseId} />
     case 'walkthrough':

@@ -6,6 +6,7 @@ import { courseTestCounts, courseTestExamples, courseTestSummary, defaultCourseT
 
 let dir: string
 let svc: typeof import('../../src/main/services/course')
+let tests: typeof import('../../src/main/services/courseTests')
 let ai: typeof import('../../src/main/ai')
 let closeDb: () => void
 
@@ -18,6 +19,7 @@ beforeAll(async () => {
   const { seedPresets } = await import('../../src/main/ai/presets')
   seedPresets()
   svc = await import('../../src/main/services/course')
+  tests = await import('../../src/main/services/courseTests')
   ai = await import('../../src/main/ai')
 })
 afterAll(() => {
@@ -52,7 +54,7 @@ describe('end-of-course test (mock AI)', () => {
     const w = svc.addWeek(course.id)
     await svc.addFiles(w.id, [resolve('tests/fixtures/photoelectric-lecture.pdf')])
     await svc.planWeek(w.id, ctx())
-    expect(svc.getCourse(course.id).test).toBeNull()
+    expect(svc.getCourse(course.id).tests).toEqual([])
 
     const s = setup({ kinds: ['mcq', 'essay'], mcqCount: 5, essayCount: 2, examples: 'Explain why X happens. [4 marks]' })
     expect((await svc.planCourseTest(course.id, s, ctx())).questions).toBe(7)
@@ -67,7 +69,7 @@ describe('end-of-course test (mock AI)', () => {
     expect(draft.plan!.style.essay).toMatch(/Like your examples/)
     expect(draft.plan!.questions[0].topic).toBe('What the photoelectric effect is')
     // Not written yet.
-    expect(svc.getCourse(course.id).test).toBeNull()
+    expect(svc.getCourse(course.id).tests).toEqual([])
 
     // You change it: drop two multiple choice, make an essay worth 6, add your own.
     const plan = draft.plan!
@@ -78,8 +80,10 @@ describe('end-of-course test (mock AI)', () => {
     svc.saveCourseTestDraft(course.id, { setup: draft.setup, plan: edited })
     expect(svc.getCourse(course.id).test_draft!.plan!.questions).toHaveLength(6)
 
-    expect((await svc.writeCourseTest(course.id, { setup: draft.setup, plan: edited }, ctx())).questions).toBe(6)
-    const test = svc.getCourse(course.id).test!
+    const written = await svc.writeCourseTest(course.id, { setup: draft.setup, plan: edited }, ctx())
+    expect(written.questions).toBe(6)
+    const test = tests.getCourseTest(written.testId)
+    expect(test.name).toBe('Test 1')
     expect(test.questions.map((q) => q.type)).toEqual(['mcq', 'mcq', 'mcq', 'explain', 'explain', 'explain'])
     const essays = test.questions.filter((q) => q.type === 'explain')
     // One mark-scheme point per mark the plan gave it.
@@ -90,14 +94,12 @@ describe('end-of-course test (mock AI)', () => {
     // The plan stays, to start the next test from.
     expect(svc.getCourse(course.id).test_draft!.plan!.questions).toHaveLength(6)
 
-    svc.saveCourseTestScore(course.id, 10, 16)
-    svc.saveCourseTestScore(course.id, 4, 16)
-    const scored = svc.getCourse(course.id).test!
-    expect(scored.last).toMatchObject({ score: 4, total: 16 })
-    expect(scored.best).toMatchObject({ score: 10, total: 16 })
+    // Writing another keeps the first.
+    const second = await svc.writeCourseTest(course.id, { setup: draft.setup, plan: edited }, ctx())
+    expect(svc.getCourse(course.id).tests.map((t) => t.name)).toEqual(['Test 2', 'Test 1'])
 
-    svc.deleteCourseTest(course.id)
-    expect(svc.getCourse(course.id).test).toBeNull()
+    tests.deleteCourseTest(second.testId)
+    expect(svc.getCourse(course.id).tests.map((t) => t.id)).toEqual([written.testId])
     expect(svc.getCourse(course.id).test_draft).not.toBeNull()
   })
 

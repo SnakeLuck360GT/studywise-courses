@@ -33,8 +33,12 @@ export type Route =
   | { name: 'topic'; id: string; section?: number; test?: boolean }
   /** A week's end-of-week test (multiple choice). */
   | { name: 'weektest'; courseId: string; weekId: string }
-  /** A course's end-of-course test: set it up, plan it, change the plan, write it, take it. */
-  | { name: 'coursetest'; courseId: string }
+  /**
+   * A course's end-of-course tests: the tests you've kept (tab 'tests'), the questions you got wrong
+   * or guessed and revision guides from them ('revise'), and setting up a new one ('new').
+   * testId: take that test straight away (carrying on a go in progress).
+   */
+  | { name: 'coursetest'; courseId: string; tab?: 'tests' | 'revise' | 'new'; testId?: string }
   | { name: 'cram'; courseId: string }
   /** A week's coding walkthrough (with topicId, one topic's): explain, show, then you try. */
   | { name: 'walkthrough'; courseId: string; weekId: string; topicId?: string }

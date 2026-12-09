@@ -1,12 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  BookOpen,
   Brain,
   CheckCircle2,
+  ChevronDown,
+  Dices,
+  ExternalLink,
   GraduationCap,
+  History,
   Lightbulb,
+  ListChecks,
+  MoreHorizontal,
+  NotebookPen,
+  Pencil,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -28,11 +38,9 @@ import {
   defaultCourseTestSetup,
   markCourseAnswer,
   planTotals,
-  shuffleOptions,
   sortWeeks,
   type CourseAnswer,
   type CourseFull,
-  type CourseTest,
   type CourseTestDraft,
   type CourseTestKind,
   type CourseTestPlan,
@@ -40,49 +48,85 @@ import {
   type CourseTestQuestion,
   type CourseTestSetup
 } from '@shared/course'
-import type { Mark } from '@shared/questions'
+import {
+  REVISION_GUIDE_MAX,
+  dealOrder,
+  dealtQuestion,
+  groupMistakes,
+  isMiss,
+  logWeeks,
+  marksGot,
+  mistakeLog,
+  testInfo,
+  weekForTopic,
+  type CourseTestAnswer,
+  type CourseTestAttempt,
+  type CourseTestProgress,
+  type CourseTestSlot,
+  type MistakeItem,
+  type MistakeStatus,
+  type RevisionGuide,
+  type SavedCourseTest
+} from '@shared/courseTests'
 import { useStore, toast } from '../lib/store'
 import { useCommands } from '../lib/commands'
 import { api, errorText } from '../lib/api'
-import { confirmDialog } from '../lib/dialogs'
+import { askText, confirmDialog } from '../lib/dialogs'
 import { IS_MOBILE } from '../lib/platform'
 import { Markdown } from '../components/Markdown'
 import { Shell, PageTitle } from '../components/Shell'
 import { JobLive } from '../components/JobLive'
-import { Button, Dots, Field, Input, Kbd, Pill, Select, Textarea, cx } from '../components/ui'
+import { Button, Dots, Empty, Field, Input, Kbd, Menu, MenuItem, Modal, Pill, Segmented, Select, Textarea, Toggle, cx } from '../components/ui'
 import { CourseQuestionView } from '../learn/CourseQuestions'
 import { SUBMIT_EVENT } from '../learn/Questions'
 import { runningJob } from './Week'
 import { ExampleBank } from '../components/ExampleBank'
 
-type View = 'auto' | 'setup' | 'plan'
+type Tab = 'tests' | 'revise' | 'new'
+type View =
+  /** One of the tabs; on "new", the setup or the plan; on "revise", which test's questions (null: every test). */
+  | { kind: 'tab'; tab: Tab; sub?: 'setup' | 'plan'; testId?: string | null }
+  | { kind: 'take'; testId: string }
+  | { kind: 'review'; testId: string; attemptId: string; fresh?: boolean }
+
+const pctText = (score: number, total: number) => `${Math.round((score / Math.max(1, total)) * 100)}%`
+const dateText = (iso: string) => {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })
+}
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /**
- * A course's end-of-course test. Set it up (multiple choice, essays or both,
- * how many, how hard, which weeks, and example questions to copy the style
- * of), Claude plans it, you change the plan, then it's written and you take it.
+ * A course's end-of-course tests. Every test written is kept (Your tests), with
+ * each go at it; a go you leave is saved, so you can carry on. Questions you got
+ * wrong or said you guessed are listed by week and topic (To revise), and Claude
+ * writes revision guides from them. New test: set one up (multiple choice,
+ * essays or both, how many, how hard, which weeks, example questions to copy the
+ * style of), Claude plans it, you change the plan, then it's written.
  */
-export function CourseTestPage({ courseId }: { courseId: string }) {
+export function CourseTestPage({ courseId, tab, testId }: { courseId: string; tab?: Tab; testId?: string }) {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
   const jobs = useStore((s) => s.jobs)
   const [c, setC] = useState<CourseFull | null>(null)
+  const [tests, setTests] = useState<SavedCourseTest[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<View>('auto')
+  const [view, setView] = useState<View | null>(testId ? { kind: 'take', testId } : tab ? { kind: 'tab', tab } : null)
   const [draft, setDraft] = useState<CourseTestDraft | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const planning = runningJob(jobs, 'course_test_plan', 'courseId', courseId)
   const writing = runningJob(jobs, 'course_test', 'courseId', courseId)
 
   useEffect(() => {
-    api.courses
-      .get({ id: courseId })
-      .then((course) => {
+    Promise.all([api.courses.get({ id: courseId }), api.courses.tests({ courseId })])
+      .then(([course, list]) => {
         setC(course)
+        setTests(list)
         setDraft((cur) => {
           const saved = course.test_draft
           // First load: what you had set up, or the last test's setup, or the defaults.
-          if (!cur) return { setup: { ...defaultCourseTestSetup(), ...(saved?.setup ?? course.test?.setup ?? {}) }, plan: saved?.plan ?? null }
+          if (!cur) return { setup: { ...defaultCourseTestSetup(), ...(saved?.setup ?? list[0]?.setup ?? {}) }, plan: saved?.plan ?? null }
           // A new plan came in (planning finished): show it.
           if (saved?.plan && saved.plan.planned_at !== cur.plan?.planned_at) return { ...cur, plan: saved.plan }
           return cur
@@ -91,6 +135,17 @@ export function CourseTestPage({ courseId }: { courseId: string }) {
       .catch((e) => setError(errorText(e)))
   }, [courseId, version])
 
+  // A test just written: show it with your other tests.
+  const wasWriting = useRef(false)
+  useEffect(() => {
+    if (writing) wasWriting.current = true
+    else if (wasWriting.current) {
+      wasWriting.current = false
+      setView({ kind: 'tab', tab: 'tests' })
+    }
+  }, [writing])
+
+  const log = useMemo(() => (c && tests ? mistakeLog(tests, logWeeks(c.weeks)) : []), [c, tests])
   const leave = () => go({ name: 'course', id: courseId })
   useEffect(() => () => void (saveTimer.current && clearTimeout(saveTimer.current)), [])
 
@@ -100,7 +155,7 @@ export function CourseTestPage({ courseId }: { courseId: string }) {
         <p className="text-muted">{error}</p>
       </Shell>
     )
-  if (!c || !draft) return null
+  if (!c || !draft || !tests) return null
 
   /** Change the setup or the plan; it's saved a moment later, so leaving the page keeps it. */
   const edit = (fn: (d: CourseTestDraft) => CourseTestDraft) =>
@@ -121,7 +176,7 @@ export function CourseTestPage({ courseId }: { courseId: string }) {
     try {
       await api.courses.planCourseTest({ courseId, setup: draft.setup })
       setDraft({ ...draft, plan: null })
-      setView('plan')
+      setView({ kind: 'tab', tab: 'new', sub: 'plan' })
     } catch (e) {
       toast(errorText(e), 'bad')
     }
@@ -129,19 +184,36 @@ export function CourseTestPage({ courseId }: { courseId: string }) {
   const write = async () => {
     if (!draft.plan) return
     flush()
-    if (c.test && !(await confirmDialog('Write a new test?', 'It takes the place of the test you have, and its scores go.', { confirmText: 'Write it' }))) return
     try {
       await api.courses.writeCourseTest({ courseId, draft })
-      setView('auto')
+      setView({ kind: 'tab', tab: 'new' })
     } catch (e) {
       toast(errorText(e), 'bad')
     }
   }
-  const remove = async () => {
-    if (!(await confirmDialog('Delete this test?', 'Its questions and scores go. Your setup and plan stay, so you can write it again.', { confirmText: 'Delete', danger: true }))) return
-    await api.courses.deleteCourseTest({ courseId })
-    useStore.getState().bump()
-    setView('auto')
+  const replaceTest = (t: SavedCourseTest) => setTests((cur) => (cur ?? []).map((x) => (x.id === t.id ? t : x)))
+  const toTests = () => setView({ kind: 'tab', tab: 'tests' })
+  const revise = (id: string | null = null) => setView({ kind: 'tab', tab: 'revise', testId: id })
+
+  const current: View = view ?? (tests.length ? { kind: 'tab', tab: 'tests' } : { kind: 'tab', tab: 'new' })
+
+  if (current.kind === 'take') {
+    const t = tests.find((x) => x.id === current.testId)
+    if (t)
+      return (
+        <TestRunner
+          key={t.id}
+          c={c}
+          test={t}
+          onLeave={toTests}
+          onSaved={replaceTest}
+          onDone={(saved) => {
+            replaceTest(saved)
+            const last = saved.attempts.at(-1)
+            setView(last ? { kind: 'review', testId: saved.id, attemptId: last.id, fresh: true } : { kind: 'tab', tab: 'tests' })
+          }}
+        />
+      )
   }
 
   const header = (title: string, sub?: ReactNode) => (
@@ -157,11 +229,100 @@ export function CourseTestPage({ courseId }: { courseId: string }) {
     </PageTitle>
   )
 
+  if (current.kind === 'review') {
+    const t = tests.find((x) => x.id === current.testId)
+    const a = t?.attempts.find((x) => x.id === current.attemptId)
+    if (t && a)
+      return (
+        <Shell>
+          <AttemptReview
+            c={c}
+            test={t}
+            attempt={a}
+            fresh={!!current.fresh}
+            onAgain={() => setView({ kind: 'take', testId: t.id })}
+            onBack={toTests}
+            onRevise={() => revise(null)}
+            onChanged={replaceTest}
+          />
+        </Shell>
+      )
+  }
+
+  const tabNow: Tab = current.kind === 'tab' ? current.tab : 'tests'
+  const toRevise = log.filter((m) => m.status !== 'fixed').length
+  const tabs = (
+    <Segmented
+      className="mb-7"
+      value={tabNow}
+      onChange={(t) => setView({ kind: 'tab', tab: t })}
+      options={[
+        {
+          value: 'tests' as Tab,
+          label: (
+            <span className="flex items-center gap-1.5">
+              <History className="size-4" /> Your tests{tests.length ? ` · ${tests.length}` : ''}
+            </span>
+          )
+        },
+        {
+          value: 'revise' as Tab,
+          label: (
+            <span className="flex items-center gap-1.5">
+              <ListChecks className="size-4" /> To revise{toRevise ? ` · ${toRevise}` : ''}
+            </span>
+          )
+        },
+        ...(IS_MOBILE
+          ? []
+          : [
+              {
+                value: 'new' as Tab,
+                label: (
+                  <span className="flex items-center gap-1.5">
+                    <Plus className="size-4" /> New test
+                  </span>
+                )
+              }
+            ])
+      ]}
+    />
+  )
+
+  if (tabNow === 'tests')
+    return (
+      <Shell>
+        {header('End-of-course tests', 'Every test you make is kept here, with each go you’ve had at it. Leave a test halfway and your place is saved.')}
+        {tabs}
+        <TestHistory
+          c={c}
+          tests={tests}
+          onTake={(id) => setView({ kind: 'take', testId: id })}
+          onReview={(id, attemptId) => setView({ kind: 'review', testId: id, attemptId })}
+          onRevise={(id) => revise(id)}
+          onNew={() => setView({ kind: 'tab', tab: 'new', sub: 'setup' })}
+          onChanged={replaceTest}
+          onDeleted={(id) => setTests((cur) => (cur ?? []).filter((x) => x.id !== id))}
+        />
+      </Shell>
+    )
+
+  if (tabNow === 'revise')
+    return (
+      <Shell>
+        {header('End-of-course tests', 'Every question you got wrong, or said you guessed, by week and topic. Tick the ones you want and Claude writes you a revision guide on exactly those.')}
+        {tabs}
+        <RevisionLog key={current.kind === 'tab' ? (current.testId ?? '') : ''} c={c} tests={tests} log={log} initialTestId={current.kind === 'tab' ? (current.testId ?? null) : null} />
+      </Shell>
+    )
+
+  // New test: planning or writing, the plan, or the setup.
   if (planning || writing) {
     const job = (planning ?? writing)!
     return (
       <Shell>
-        {header('End-of-course test')}
+        {header('End-of-course tests')}
+        {tabs}
         <div className="rounded-xl border border-accent/30 bg-accent-soft/40 p-5">
           <div className="flex items-center gap-2 font-semibold">
             <GraduationCap className="size-4 text-accent" /> {planning ? 'Planning the test' : 'Writing the test'} <Dots />
@@ -169,7 +330,7 @@ export function CourseTestPage({ courseId }: { courseId: string }) {
           <p className="mt-1 text-[0.9rem] text-muted">
             {planning
               ? 'Claude is reading your examples and the course’s topics, and working out what each question will test. You can change the plan before anything is written.'
-              : 'Claude is writing each question to the plan, from the course’s notes. You can leave this page; it keeps going.'}
+              : 'Claude is writing each question to the plan, from the course’s notes. You can leave this page; it keeps going. It’s added to your tests (the ones you have stay).'}
           </p>
           <div className="mt-4">
             <JobLive job={job} />
@@ -182,21 +343,18 @@ export function CourseTestPage({ courseId }: { courseId: string }) {
     )
   }
 
-  const shown: Exclude<View, 'auto'> | 'test' = view !== 'auto' ? (view === 'plan' && !draft.plan ? 'setup' : view) : c.test ? 'test' : draft.plan ? 'plan' : 'setup'
-
-  if (shown === 'test' && c.test)
-    return <TestRunner key={c.test.written_at} c={c} test={c.test} onLeave={leave} onNew={() => setView('setup')} onDelete={() => void remove()} />
-
-  if (shown === 'plan' && draft.plan)
+  const sub = (current.kind === 'tab' && current.sub) || (!tests.length && draft.plan ? 'plan' : 'setup')
+  if (sub === 'plan' && draft.plan)
     return (
       <Shell>
         {header('Check the plan', 'Nothing’s written yet. Change anything you like: what each question tests, its kind, its marks, or how they’re worded. Then write the test.')}
+        {tabs}
         <PlanEditor
           c={c}
           setup={draft.setup}
           plan={draft.plan}
           onChange={(p) => edit((d) => ({ ...d, plan: p }))}
-          onBack={() => setView('setup')}
+          onBack={() => setView({ kind: 'tab', tab: 'new', sub: 'setup' })}
           onReplan={() => void plan()}
           onWrite={() => void write()}
         />
@@ -205,18 +363,539 @@ export function CourseTestPage({ courseId }: { courseId: string }) {
 
   return (
     <Shell>
-      {header('End-of-course test', 'Multiple choice, essays or both, across the course. Give example questions and the test copies how they’re written. Claude plans it first, so you can change it before it’s written.')}
+      {header('End-of-course tests', 'Multiple choice, essays or both, across the course. Give example questions and the test copies how they’re written. Claude plans it first, so you can change it before it’s written.')}
+      {tabs}
       <SetupForm
         c={c}
         setup={draft.setup}
         hasPlan={!!draft.plan}
-        hasTest={!!c.test}
+        hasTest={tests.length > 0}
         onChange={(s) => edit((d) => ({ ...d, setup: s }))}
         onPlan={() => void plan()}
-        onOpenPlan={() => setView('plan')}
-        onOpenTest={() => setView('auto')}
+        onOpenPlan={() => setView({ kind: 'tab', tab: 'new', sub: 'plan' })}
+        onOpenTest={toTests}
       />
     </Shell>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Your tests: every one kept, with each go at it
+
+function TestHistory({
+  c,
+  tests,
+  onTake,
+  onReview,
+  onRevise,
+  onNew,
+  onChanged,
+  onDeleted
+}: {
+  c: CourseFull
+  tests: SavedCourseTest[]
+  onTake: (id: string) => void
+  onReview: (id: string, attemptId: string) => void
+  onRevise: (id: string) => void
+  onNew: () => void
+  onChanged: (t: SavedCourseTest) => void
+  onDeleted: (id: string) => void
+}) {
+  const [open, setOpen] = useState<string | null>(null)
+  if (!tests.length)
+    return (
+      <Empty icon={<GraduationCap className="size-7" strokeWidth={1.6} />} title="No tests yet">
+        <p>Set one up: multiple choice, essays or both, across the course, written like your example questions. Every test you make is kept here, with each go you have at it.</p>
+        {!IS_MOBILE && (
+          <Button className="mt-4" variant="primary" onClick={onNew}>
+            <Plus className="size-4" /> Set up a test
+          </Button>
+        )}
+      </Empty>
+    )
+
+  const rename = async (t: SavedCourseTest) => {
+    const name = await askText('Rename this test', { label: 'Name', initial: t.name, confirmText: 'Rename' })
+    if (!name?.trim() || name.trim() === t.name) return
+    try {
+      onChanged(await api.courses.renameCourseTest({ testId: t.id, name }))
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
+  }
+  const remove = async (t: SavedCourseTest) => {
+    if (!(await confirmDialog(`Delete ${t.name}?`, 'Its questions and every go you’ve had at it go, and its questions come off your list to revise. Revision guides you’ve had written stay in Notes.', { confirmText: 'Delete', danger: true }))) return
+    try {
+      await api.courses.deleteCourseTest({ testId: t.id })
+      onDeleted(t.id)
+      useStore.getState().bump()
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 pb-10">
+      {!IS_MOBILE && (
+        <div className="flex justify-end">
+          <Button size="sm" variant="soft" onClick={onNew}>
+            <Plus className="size-4" /> New test
+          </Button>
+        </div>
+      )}
+      {tests.map((t) => (
+        <TestRow
+          key={t.id}
+          c={c}
+          t={t}
+          open={open === t.id}
+          onToggle={() => setOpen(open === t.id ? null : t.id)}
+          onTake={() => onTake(t.id)}
+          onReview={(a) => onReview(t.id, a)}
+          onRevise={() => onRevise(t.id)}
+          onRename={() => void rename(t)}
+          onDelete={() => void remove(t)}
+        />
+      ))}
+    </div>
+  )
+}
+
+function TestRow({
+  c,
+  t,
+  open,
+  onToggle,
+  onTake,
+  onReview,
+  onRevise,
+  onRename,
+  onDelete
+}: {
+  c: CourseFull
+  t: SavedCourseTest
+  open: boolean
+  onToggle: () => void
+  onTake: () => void
+  onReview: (attemptId: string) => void
+  onRevise: () => void
+  onRename: () => void
+  onDelete: () => void
+}) {
+  const info = testInfo(t)
+  const weeks = t.setup.weekIds.length ? sortWeeks(c.weeks.filter((w) => t.setup.weekIds.includes(w.id))).map((w) => w.label) : null
+  const last = t.attempts.at(-1)
+  return (
+    <div className={cx('overflow-hidden rounded-xl border bg-surface', info.progress ? 'border-accent/50' : 'border-line')}>
+      <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+        <GraduationCap className={cx('size-5 shrink-0', info.progress ? 'text-accent' : 'text-muted')} />
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold">{t.name}</div>
+          <div className="text-[0.86rem] text-muted">
+            {courseTestSummary(t)} · {COURSE_TEST_LEVEL_INFO[t.setup.difficulty]?.label ?? ''} · {weeks ? weeks.join(', ') : 'every week'} · written {dateText(t.written_at)}
+          </div>
+          <div className="mt-0.5 text-[0.88rem]">
+            {info.progress && (
+              <span className="font-semibold text-accent">
+                Part way through: {info.progress.answered} of {info.progress.of} answered
+              </span>
+            )}
+            {info.progress && info.best && <span className="text-muted"> · </span>}
+            {info.best && info.last ? (
+              <span className="text-muted">
+                Best {info.best.score}/{info.best.total} ({pctText(info.best.score, info.best.total)}) · last {info.last.score}/{info.last.total} · {plural(info.goes, 'go', 'goes')}
+              </span>
+            ) : (
+              !info.progress && <span className="text-muted">Not taken yet.</span>
+            )}
+          </div>
+        </div>
+        <Button size="sm" variant={info.progress || !info.goes ? 'primary' : 'soft'} onClick={onTake}>
+          <Play className="size-4" /> {info.progress ? 'Carry on' : info.goes ? 'Take it again' : 'Take the test'}
+        </Button>
+        <Menu
+          trigger={(o) => (
+            <Button variant="ghost" size="icon" onClick={o} aria-label={`More for ${t.name}`}>
+              <MoreHorizontal className="size-5" />
+            </Button>
+          )}
+        >
+          {(close) => (
+            <>
+              <MenuItem icon={<Pencil className="size-4" />} onClick={() => (close(), onRename())}>
+                Rename…
+              </MenuItem>
+              <MenuItem icon={<Trash2 className="size-4" />} danger onClick={() => (close(), onDelete())}>
+                Delete…
+              </MenuItem>
+            </>
+          )}
+        </Menu>
+      </div>
+      {info.goes > 0 && (
+        <div className="flex flex-wrap items-center gap-1 border-t border-line px-3 py-1.5">
+          {last && last.answers.length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => onReview(last.id)}>
+              <BookOpen className="size-4" /> Go over your last go
+            </Button>
+          )}
+          {info.to_revise > 0 && (
+            <Button size="sm" variant="ghost" onClick={onRevise} title="The questions from this test you got wrong or guessed last time">
+              <ListChecks className="size-4 text-bad" /> {info.to_revise} to revise
+            </Button>
+          )}
+          <span className="flex-1" />
+          <Button size="sm" variant="ghost" onClick={onToggle} aria-expanded={open}>
+            <History className="size-4" /> Every go <ChevronDown className={cx('size-4 transition-transform', open && 'rotate-180')} />
+          </Button>
+        </div>
+      )}
+      {open && (
+        <ol className="border-t border-line px-5 py-2">
+          {[...t.attempts].reverse().map((a) => {
+            const wrong = a.answers.filter(isMiss).length
+            const guessed = a.answers.filter((x) => x.guessed).length
+            return (
+              <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1.5 text-[0.9rem]">
+                <span className="w-24 shrink-0 text-muted tabular">{dateText(a.at)}</span>
+                <span className="font-semibold tabular">
+                  {a.score}/{a.total}
+                </span>
+                <span className="text-muted tabular">{pctText(a.score, a.total)}</span>
+                {a.answers.length > 0 && (
+                  <span className="text-muted">
+                    {wrong} wrong · {guessed} guessed
+                  </span>
+                )}
+                <span className="flex-1" />
+                {a.answers.length > 0 ? (
+                  <Button size="sm" variant="ghost" onClick={() => onReview(a.id)}>
+                    Go over
+                  </Button>
+                ) : (
+                  <span className="text-[0.8rem] text-muted">Score only (from before goes were kept)</span>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// To revise: the questions you got wrong or guessed, and revision guides from them
+
+function StatusPill({ status }: { status: MistakeStatus }) {
+  if (status === 'wrong')
+    return (
+      <Pill tone="bad">
+        <XCircle className="mr-1 inline size-3.5" />
+        Wrong
+      </Pill>
+    )
+  if (status === 'guessed')
+    return (
+      <Pill tone="warn">
+        <Dices className="mr-1 inline size-3.5" />
+        Guessed
+      </Pill>
+    )
+  return (
+    <Pill tone="good">
+      <CheckCircle2 className="mr-1 inline size-3.5" />
+      Got it since
+    </Pill>
+  )
+}
+
+/** What you put next to the right answer: the option and why, or your essay, the feedback, the mark scheme and a model answer. */
+function AnswerCompare({ q, a }: { q: CourseTestQuestion; a: Pick<CourseTestAnswer, 'answer' | 'got' | 'of' | 'feedback'> | null }) {
+  if (q.type === 'mcq') {
+    const right = a ? !isMiss(a) : false
+    return (
+      <div className="mt-1.5 flex flex-col gap-1 text-[0.92rem]">
+        {a && !right && <div className="text-bad">✗ You put: {a.answer || 'nothing (skipped)'}</div>}
+        <div className="text-good">✓ {q.options[q.answer]}</div>
+        {q.why && <Markdown className="text-[0.88rem] text-muted">{q.why}</Markdown>}
+      </div>
+    )
+  }
+  if (q.type !== 'explain') return null
+  return (
+    <div className="mt-1.5 flex flex-col gap-1.5 text-[0.92rem]">
+      {a && <div className="text-[0.85rem] font-semibold text-muted">{a.answer.trim() ? `${a.got}/${a.of} marks` : 'Skipped'}</div>}
+      {a?.answer.trim() && (
+        <details>
+          <summary className="cursor-pointer text-muted">What you wrote</summary>
+          <p className="mt-1 rounded-lg bg-surface-2 p-3 whitespace-pre-wrap">{a.answer}</p>
+        </details>
+      )}
+      {a?.feedback.trim() && <p className="whitespace-pre-wrap text-muted">{a.feedback}</p>}
+      <div className="text-[0.85rem] font-semibold text-muted">Mark scheme:</div>
+      <ul className="list-disc pl-5">
+        {q.points.map((p, j) => (
+          <li key={j}>{p}</li>
+        ))}
+      </ul>
+      <details>
+        <summary className="cursor-pointer text-muted">Model answer</summary>
+        <Markdown className="mt-1">{q.model}</Markdown>
+      </details>
+    </div>
+  )
+}
+
+function MistakeRow({ m, ticked, onTick, showTest }: { m: MistakeItem; ticked: boolean; onTick: () => void; showTest: boolean }) {
+  const q = m.question
+  const times = [m.wrong ? `wrong ${m.wrong}×` : '', m.guessed ? `guessed ${m.guessed}×` : ''].filter(Boolean).join(', ')
+  return (
+    <li className="flex gap-3 px-4 py-3">
+      <input type="checkbox" className="mt-1 size-4 shrink-0 accent-[var(--accent)]" checked={ticked} onChange={onTick} aria-label="Put this question in the revision guide" />
+      <div className="min-w-0 flex-1">
+        <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8rem] text-muted">
+          <StatusPill status={m.status} />
+          <span>{q.type === 'mcq' ? 'Multiple choice' : `Essay · ${courseTestMarks(q)} marks`}</span>
+          {m.goes > 1 && (
+            <span>
+              · {times} in {plural(m.goes, 'go', 'goes')}
+            </span>
+          )}
+          {showTest && <span>· {m.testName}</span>}
+        </div>
+        <Markdown className="font-medium">{q.q}</Markdown>
+        <details className="mt-1 text-[0.92rem]">
+          <summary className="cursor-pointer text-[0.86rem] text-muted">{m.status === 'guessed' ? 'The answer, and why' : 'What you put, and the answer'}</summary>
+          <AnswerCompare q={q} a={m.lastMiss} />
+        </details>
+      </div>
+    </li>
+  )
+}
+
+function RevisionLog({ c, tests, log, initialTestId }: { c: CourseFull; tests: SavedCourseTest[]; log: MistakeItem[]; initialTestId: string | null }) {
+  const jobs = useStore((s) => s.jobs)
+  const version = useStore((s) => s.version)
+  const running = runningJob(jobs, 'course_revision_guide', 'courseId', c.id)
+  const [testId, setTestId] = useState(initialTestId && tests.some((t) => t.id === initialTestId) ? initialTestId : '')
+  const [showFixed, setShowFixed] = useState(false)
+  const [picked, setPicked] = useState<Set<string> | null>(null)
+  const [focus, setFocus] = useState('')
+  const [guides, setGuides] = useState<RevisionGuide[]>(c.revision_guides)
+  const [reading, setReading] = useState<RevisionGuide | null>(null)
+  const [jobId, setJobId] = useState<string | null>(null)
+
+  useEffect(() => {
+    api.courses
+      .revisionGuides({ courseId: c.id })
+      .then(setGuides)
+      .catch(() => {})
+  }, [c.id, version])
+  // The guide you asked for is written: open it.
+  useEffect(() => {
+    const j = jobId ? jobs.find((x) => x.id === jobId) : null
+    if (!j || j.status === 'running' || j.status === 'queued') return
+    setJobId(null)
+    const noteId = (j.result as { noteId?: string } | null)?.noteId
+    if (j.status !== 'done' || !noteId) return
+    void api.courses.revisionGuides({ courseId: c.id }).then((g) => {
+      setGuides(g)
+      setReading(g.find((x) => x.note_id === noteId) ?? null)
+    })
+  }, [jobs, jobId, c.id])
+  // A new filter starts with every question in it ticked (except ones you've since got right).
+  useEffect(() => setPicked(null), [testId, showFixed])
+
+  const scoped = testId ? log.filter((m) => m.testId === testId) : log
+  const shown = showFixed ? scoped : scoped.filter((m) => m.status !== 'fixed')
+  const sel = picked ?? new Set(shown.filter((m) => m.status !== 'fixed').map((m) => m.key))
+  const chosen = shown.filter((m) => sel.has(m.key))
+  const allTicked = shown.length > 0 && chosen.length === shown.length
+  const fixedN = scoped.filter((m) => m.status === 'fixed').length
+  const tick = (keys: string[], on: boolean) => {
+    const next = new Set(sel)
+    for (const k of keys) {
+      if (on) next.add(k)
+      else next.delete(k)
+    }
+    setPicked(next)
+  }
+
+  const write = async () => {
+    try {
+      const j = await api.courses.writeRevisionGuide({ courseId: c.id, keys: chosen.map((m) => m.key), testId: testId || null, instructions: focus })
+      setJobId(j.id)
+      if (IS_MOBILE) toast('Your computer is writing it. It shows up here once it’s synced.', 'info')
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
+  }
+  const removeGuide = async (g: RevisionGuide) => {
+    if (!(await confirmDialog('Delete this revision guide?', 'Its note goes from Notes too.', { confirmText: 'Delete', danger: true }))) return
+    setGuides(await api.courses.deleteRevisionGuide({ courseId: c.id, guideId: g.id }))
+  }
+
+  const guideList = guides.length > 0 && (
+    <section>
+      <h2 className="mb-2 text-[1.05rem] font-semibold tracking-tight">Your revision guides</h2>
+      <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+        {guides.map((g) => (
+          <li key={g.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+            <NotebookPen className="size-4 shrink-0 text-muted" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium">{g.title}</div>
+              <div className="text-[0.82rem] text-muted">
+                From {plural(g.questions, 'question')}
+                {g.test_id ? ` in ${tests.find((t) => t.id === g.test_id)?.name ?? 'a test since deleted'}` : ' across your tests'}
+              </div>
+            </div>
+            <Button size="sm" variant="soft" onClick={() => setReading(g)}>
+              <BookOpen className="size-4" /> Read
+            </Button>
+            <Button size="icon" variant="ghost" title="Delete this guide (and its note)" aria-label="Delete guide" onClick={() => void removeGuide(g)}>
+              <Trash2 className="size-4" />
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+  const viewer = <GuideViewer guide={reading} onClose={() => setReading(null)} />
+
+  if (!log.length)
+    return (
+      <div className="flex flex-col gap-6 pb-10">
+        <Empty icon={<ListChecks className="size-7" strokeWidth={1.6} />} title="Nothing to revise yet">
+          Questions you get wrong in a test, or mark as a guess while you take it, show up here by week and topic. Then Claude can write you a revision guide on exactly those.
+        </Empty>
+        {guideList}
+        {viewer}
+      </div>
+    )
+
+  return (
+    <div className="flex flex-col gap-6 pb-10">
+      <section className="rounded-xl border border-accent/30 bg-accent-soft/40 p-5">
+        <div className="flex items-center gap-2 font-semibold">
+          <NotebookPen className="size-4 text-accent" /> A revision guide on exactly these
+        </div>
+        <p className="mt-1 text-[0.9rem] text-muted">
+          Claude goes through each question you ticked, works out what went wrong, and writes notes from your course: the idea explained properly, mix-ups side by side, a line to remember for each, and fresh questions to test yourself. It’s kept here and in Notes.
+        </p>
+        {running ? (
+          <div className="mt-4">
+            <JobLive job={running} />
+            <Button className="mt-3" size="sm" variant="ghost" onClick={() => void api.jobs.cancel({ id: running.id })}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-col gap-3">
+            <Input value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="Anything to focus on? (optional) e.g. more worked examples, keep it short" aria-label="Anything to focus on" />
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="primary" disabled={!chosen.length} onClick={() => void write()}>
+                <Sparkles className="size-4" /> Write a revision guide
+              </Button>
+              <span className="text-[0.86rem] text-muted">
+                {chosen.length
+                  ? `From the ${plural(chosen.length, 'question')} ticked below${chosen.length > REVISION_GUIDE_MAX ? ` (the first ${REVISION_GUIDE_MAX})` : ''}. One AI call with the notes on their topics.`
+                  : 'Tick some questions below.'}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {guideList}
+
+      <div className="flex flex-wrap items-center gap-3">
+        {tests.length > 1 && (
+          <Select value={testId} onChange={(e) => setTestId(e.target.value)} className="h-9 w-auto" aria-label="Which test">
+            <option value="">Every test</option>
+            {tests.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+        )}
+        <div className="flex flex-wrap gap-2 text-[0.88rem]">
+          <Pill tone="bad">{shown.filter((m) => m.status === 'wrong').length} wrong</Pill>
+          <Pill tone="warn">{shown.filter((m) => m.status === 'guessed').length} guessed</Pill>
+          <Pill>{plural(new Set(shown.map((m) => m.topic)).size, 'topic')}</Pill>
+        </div>
+        <span className="flex-1" />
+        {fixedN > 0 && <Toggle checked={showFixed} onChange={setShowFixed} label={`Ones you’ve since got right (${fixedN})`} />}
+        {shown.length > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => setPicked(allTicked ? new Set() : new Set(shown.map((m) => m.key)))}>
+            {allTicked ? 'Untick all' : 'Tick all'}
+          </Button>
+        )}
+      </div>
+
+      {groupMistakes(shown).map((w) => (
+        <section key={`${w.weekId ?? ''}:${w.week}`}>
+          <h2 className="mb-2 text-[1.05rem] font-semibold tracking-tight">{w.week || 'Other topics'}</h2>
+          <div className="flex flex-col gap-4">
+            {w.topics.map((t) => {
+              const keys = t.items.map((m) => m.key)
+              const all = keys.every((k) => sel.has(k))
+              return (
+                <div key={t.topic} className="overflow-hidden rounded-xl border border-line bg-surface">
+                  <label className="flex cursor-pointer items-center gap-3 border-b border-line bg-surface-2/50 px-4 py-2.5">
+                    <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={all} onChange={() => tick(keys, !all)} aria-label={`Tick every question on ${t.topic}`} />
+                    <span className="min-w-0 flex-1 truncate font-semibold">{t.topic}</span>
+                    <span className="text-[0.82rem] text-muted">{plural(t.items.length, 'question')}</span>
+                  </label>
+                  <ul className="divide-y divide-line">
+                    {t.items.map((m) => (
+                      <MistakeRow key={m.key} m={m} ticked={sel.has(m.key)} onTick={() => tick([m.key], !sel.has(m.key))} showTest={tests.length > 1 && !testId} />
+                    ))}
+                  </ul>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+      {!shown.length && <p className="text-[0.9rem] text-muted">{fixedN ? 'You’ve got every one of these right since. Turn on “Ones you’ve since got right” to see them.' : 'Nothing here.'}</p>}
+      {viewer}
+    </div>
+  )
+}
+
+/** A revision guide, read in place (it's a note, so it can be opened in Notes too). */
+function GuideViewer({ guide, onClose }: { guide: RevisionGuide | null; onClose: () => void }) {
+  const go = useStore((s) => s.go)
+  const [text, setText] = useState<string | null>(null)
+  useEffect(() => {
+    if (!guide) return
+    setText(null)
+    api.notes
+      .get({ id: guide.note_id })
+      .then((n) => setText(n.content))
+      .catch((e) => setText(`_${errorText(e)}_`))
+  }, [guide])
+  return (
+    <Modal
+      open={!!guide}
+      onClose={onClose}
+      title={guide?.title}
+      wide
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => guide && go({ name: 'notes', id: guide.note_id })}>
+            <ExternalLink className="size-4" /> Open in Notes
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      {text === null ? <Dots /> : <Markdown>{text}</Markdown>}
+    </Modal>
   )
 }
 
@@ -263,7 +942,7 @@ function SetupForm({
     <div className="flex flex-col gap-7 pb-10">
       {(hasPlan || hasTest) && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-4 py-3 text-[0.9rem]">
-          <span className="min-w-0 flex-1 text-muted">{hasTest ? 'You have a test already. Planning a new one doesn’t change it until you write the new one.' : 'You have a plan from before.'}</span>
+          <span className="min-w-0 flex-1 text-muted">{hasTest ? 'Your tests stay: a new one is added to them.' : 'You have a plan from before.'}</span>
           {hasPlan && (
             <Button size="sm" variant="ghost" onClick={onOpenPlan}>
               Open the plan
@@ -271,7 +950,7 @@ function SetupForm({
           )}
           {hasTest && (
             <Button size="sm" variant="soft" onClick={onOpenTest}>
-              Back to the test
+              Your tests
             </Button>
           )}
         </div>
@@ -537,87 +1216,143 @@ function PlanEditor({
 // ---------------------------------------------------------------------------
 // 3. Taking it
 
-interface Slot {
-  answer: CourseAnswer | null
-  mark: Mark | null
-  hint: boolean
-  marking?: boolean
-}
+const emptySlot: CourseTestSlot = { answer: null, mark: null, hint: false, guessed: false }
 
-/** Multiple choice first in a new order, options shuffled, then the essays in order, every time you take it. */
-function deal(questions: CourseTestQuestion[]): CourseTestQuestion[] {
-  const mcqs = questions.flatMap((q) => (q.type === 'mcq' ? [{ ...q, ...shuffleOptions(q.options, q.answer) }] : []))
-  for (let i = mcqs.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[mcqs[i], mcqs[j]] = [mcqs[j], mcqs[i]]
-  }
-  return [...mcqs, ...questions.filter((q) => q.type === 'explain')]
-}
+/** A new go: multiple choice first in a new order with options shuffled, then the essays. */
+const freshProgress = (test: SavedCourseTest): CourseTestProgress => ({ started_at: new Date().toISOString(), saved_at: '', order: dealOrder(test.questions), at: -1, slots: {} })
 
-/** Marks a question got: 1 for a right multiple choice, the marks awarded for an essay. */
-function marksGot(q: CourseTestQuestion, m: Mark | null | undefined): number {
-  if (!m) return 0
-  if (q.type === 'explain') return m.detail?.marks?.got ?? Math.round((m.score / 10) * courseTestMarks(q))
-  return m.verdict === 'correct' ? 1 : 0
-}
-
-const pctText = (score: number, total: number) => `${Math.round((score / Math.max(1, total)) * 100)}%`
-
-function TestRunner({ c, test, onLeave, onNew, onDelete }: { c: CourseFull; test: CourseTest; onLeave: () => void; onNew: () => void; onDelete: () => void }) {
+/**
+ * Taking a test. Your place, answers (essays as you write them) and guesses
+ * are saved a moment after each change, so you can leave and carry on later.
+ * Finishing keeps the go with the test.
+ */
+function TestRunner({
+  c,
+  test,
+  onLeave,
+  onSaved,
+  onDone
+}: {
+  c: CourseFull
+  test: SavedCourseTest
+  onLeave: () => void
+  /** The test with your place saved, when you leave. */
+  onSaved: (t: SavedCourseTest) => void
+  onDone: (saved: SavedCourseTest) => void
+}) {
   useEffect(() => {
     useStore.setState({ testing: true })
     return () => useStore.setState({ testing: false })
   }, [])
-  const [run, setRun] = useState(0)
-  const [at, setAt] = useState(-1) // -1: the intro; questions.length: the summary
-  const [slots, setSlots] = useState<Record<number, Slot>>({})
-  const questions = useMemo(() => deal(test.questions), [test, run])
+  const [p, setP] = useState<CourseTestProgress>(() => (test.progress?.order.length ? test.progress : freshProgress(test)))
+  const [intro, setIntro] = useState(true)
+  const [markingAt, setMarkingAt] = useState<number | null>(null)
+  const [finishing, setFinishing] = useState(false)
+  const questions = useMemo(() => p.order.map((o) => dealtQuestion(test.questions[o.i], o.options)), [test, p.order])
   const total = questions.length
-  const outOf = questions.reduce((n, q) => n + courseTestMarks(q), 0)
+  const at = intro ? -1 : p.at
   const q = at >= 0 && at < total ? questions[at] : null
-  const slot: Slot = slots[at] ?? { answer: null, mark: null, hint: false }
-  const score = questions.reduce((n, x, i) => n + marksGot(x, slots[i]?.mark), 0)
+  const slot: CourseTestSlot = p.slots[at] ?? emptySlot
+  const answered = Object.values(p.slots).filter((s) => s.mark).length
+  const resumable = !!test.progress?.order.length && (p.at > 0 || Object.values(p.slots).some((x) => x.mark || x.answer))
   const essays = test.questions.filter((x) => x.type === 'explain').length
+  const info = testInfo(test)
 
-  const patch = (i: number, p: Partial<Slot>) => setSlots((cur) => ({ ...cur, [i]: { ...(cur[i] ?? { answer: null, mark: null, hint: false }), ...p } }))
+  // Saved a moment after each change, and straight away when you leave.
+  const latest = useRef(p)
+  latest.current = p
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dirty = useRef(false)
+  const finished = useRef(false)
+  const saveNow = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    if (!dirty.current || finished.current) return
+    dirty.current = false
+    void api.courses.saveTestProgress({ testId: test.id, progress: latest.current }).catch(() => {})
+  }, [test.id])
+  const firstRender = useRef(true)
+  useEffect(() => {
+    if (firstRender.current) return void (firstRender.current = false)
+    dirty.current = true
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(saveNow, 600)
+  }, [p, saveNow])
+  useEffect(() => () => saveNow(), [saveNow])
+  /** Leave: your place is saved first, so your tests show where you got to. */
+  const leave = async () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    if (dirty.current && !finished.current) {
+      dirty.current = false
+      try {
+        onSaved(await api.courses.saveTestProgress({ testId: test.id, progress: latest.current }))
+      } catch {
+        /* kept on the next change */
+      }
+    }
+    onLeave()
+  }
+
+  const patch = (i: number, s: Partial<CourseTestSlot>) => setP((cur) => ({ ...cur, slots: { ...cur.slots, [i]: { ...(cur.slots[i] ?? emptySlot), ...s } } }))
+  const moveTo = (i: number) => setP((cur) => ({ ...cur, at: Math.max(0, Math.min(total, i)) }))
+
+  const start = () => {
+    setIntro(false)
+    if (p.at < 0) moveTo(0)
+  }
+  const carryOn = () => {
+    setIntro(false)
+    if (p.at < 0 || p.at >= total) moveTo(Math.max(0, questions.findIndex((_, i) => !p.slots[i]?.mark)))
+  }
+  const startAgain = () => {
+    setP({ ...freshProgress(test), at: 0 })
+    setIntro(false)
+  }
+
   const submit = async (a: CourseAnswer) => {
-    if (!q || slot.mark || slot.marking) return
+    if (!q || slot.mark || markingAt !== null) return
     const i = at
     if (q.type !== 'explain') return patch(i, { answer: a, mark: markCourseAnswer(q, a) })
-    patch(i, { answer: a, marking: true })
+    patch(i, { answer: a })
+    setMarkingAt(i)
     try {
       const r = await api.courses.mark({ courseId: c.id, question: q, answer: a.type === 'free_answer' ? a.text : '' })
-      patch(i, { mark: r.mark, marking: false })
+      patch(i, { mark: r.mark })
     } catch (e) {
-      patch(i, { marking: false, answer: null })
+      toast(errorText(e), 'bad')
+    } finally {
+      setMarkingAt(null)
+    }
+  }
+  const finish = async () => {
+    if (finishing) return
+    setFinishing(true)
+    finished.current = true
+    if (timer.current) clearTimeout(timer.current)
+    try {
+      const saved = await api.courses.finishCourseTest({ testId: test.id, progress: { ...latest.current, at: total } })
+      useStore.getState().bump()
+      onDone(saved)
+    } catch (e) {
+      finished.current = false
+      setFinishing(false)
       toast(errorText(e), 'bad')
     }
   }
-  const next = () => {
-    if (at + 1 === total) {
-      // The last question: save the score before the summary shows it.
-      void api.courses
-        .courseTestScore({ courseId: c.id, score, total: Math.max(1, outOf) })
-        .then(() => useStore.getState().bump())
-        .catch(() => {})
-    }
-    setAt((i) => Math.min(total, i + 1))
-  }
-  const again = () => {
-    setSlots({})
-    setAt(0)
-    setRun((r) => r + 1)
-  }
+  const next = () => (at + 1 >= total ? void finish() : moveTo(at + 1))
+  const toggleGuess = () => q && patch(at, { guessed: !slot.guessed })
 
-  useCommands({ 'study.end': onLeave }, [c.id])
+  useCommands({ 'study.end': () => void leave() }, [c.id])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       if (e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || document.querySelector('[data-modal]')) return
-      if (e.key === 'Escape') return onLeave()
+      if (e.key === 'Escape') return void leave()
+      if ((e.key === 'g' || e.key === 'G') && q) return toggleGuess()
       if (e.key !== 'Enter') return
       e.preventDefault()
-      if (at === -1) setAt(0)
+      if (at === -1) (resumable ? carryOn : start)()
       else if (q && slot.mark) next()
       else if (q && q.type === 'mcq') window.dispatchEvent(new Event(SUBMIT_EVENT))
     }
@@ -626,29 +1361,35 @@ function TestRunner({ c, test, onLeave, onNew, onDelete }: { c: CourseFull; test
   })
 
   const verdict = slot.mark?.verdict
+  const marking = markingAt === at
   return (
     <div className={cx('flex min-h-full flex-col px-[clamp(16px,3vw,40px)] pb-10', IS_MOBILE ? 'pt-2' : 'pt-5')}>
       <div className={cx('mx-auto flex w-full max-w-[860px] items-center', IS_MOBILE ? 'gap-1' : 'gap-3')}>
-        <Button variant="ghost" size="sm" onClick={onLeave} title="Leave the test (esc)" aria-label="Exit test" className={cx('shrink-0', IS_MOBILE && 'size-10 px-0')}>
+        <Button variant="ghost" size="sm" onClick={() => void leave()} title="Leave the test: your place is saved (esc)" aria-label="Exit test" className={cx('shrink-0', IS_MOBILE && 'size-10 px-0')}>
           <X className={IS_MOBILE ? 'size-5' : 'size-4'} /> {!IS_MOBILE && 'Exit test'}
         </Button>
-        <Button variant="ghost" size="icon" onClick={() => setAt((i) => Math.max(-1, i - 1))} disabled={at <= 0 || at >= total || !!slot.marking} title="Back a question">
+        <Button variant="ghost" size="icon" onClick={() => moveTo(at - 1)} disabled={at <= 0 || at >= total || marking} title="Back a question">
           <ArrowLeft className="size-5" />
         </Button>
         <div className="min-w-0 flex-1">
           <div className="mb-1.5 flex items-center justify-between gap-2 text-[0.85rem] text-muted">
-            <span className="truncate font-semibold">{c.name} · end-of-course test</span>
+            <span className="truncate font-semibold">
+              {c.name} · {test.name}
+            </span>
             <span className="shrink-0 tabular">{at >= total ? 'Done' : at < 0 ? `${total} questions` : `${at + 1}${IS_MOBILE ? '/' : ' of '}${total}`}</span>
           </div>
           <div className="flex gap-1">
             {questions.map((_, i) => {
-              const m = slots[i]?.mark
+              const s = p.slots[i]
+              const m = s?.mark
               return (
                 <div
                   key={i}
+                  title={s?.guessed ? 'You marked this as a guess' : undefined}
                   className={cx(
                     'h-2 flex-1 rounded-full transition-colors duration-500',
-                    m ? (m.verdict === 'correct' ? 'bg-good' : m.verdict === 'partial' ? 'bg-warn' : 'bg-bad') : i === at ? 'bg-accent' : 'bg-surface-2'
+                    m ? (m.verdict === 'correct' ? 'bg-good' : m.verdict === 'partial' ? 'bg-warn' : 'bg-bad') : i === at ? 'bg-accent' : 'bg-surface-2',
+                    s?.guessed && 'opacity-50'
                   )}
                 />
               )
@@ -661,34 +1402,44 @@ function TestRunner({ c, test, onLeave, onNew, onDelete }: { c: CourseFull; test
         {at === -1 && (
           <div className="pop-in flex flex-col items-start gap-4 rounded-xl border border-line bg-surface p-[clamp(18px,3.4vw,36px)]">
             <Brain className="size-8 text-accent" strokeWidth={1.6} />
-            <h2 className="text-[clamp(1.4rem,2.6vw,1.9rem)] leading-tight font-semibold tracking-tight">End-of-course test</h2>
+            <h2 className="text-[clamp(1.4rem,2.6vw,1.9rem)] leading-tight font-semibold tracking-tight">{test.name}</h2>
             <p className="text-muted">
               {courseTestSummary(test)}, across {c.name}. No notes: it’s from memory.{' '}
               {essays ? 'Multiple choice is marked as you go; Claude marks each essay against its mark scheme when you hand it in.' : 'Each one is marked as you go.'}
             </p>
-            {test.best && (
+            <p className="flex items-start gap-2 text-[0.92rem] text-muted">
+              <Dices className="mt-0.5 size-4 shrink-0 text-warn" />
+              <span>
+                Not sure of an answer? Press <b className="text-ink">I’m guessing</b> (or G). Guesses go on your list to revise even when they’re right.
+              </span>
+            </p>
+            {info.best && (
               <p className="text-[0.9rem] text-muted">
-                Best so far {test.best.score}/{test.best.total} marks ({pctText(test.best.score, test.best.total)}){test.last && test.last.at !== test.best.at ? ` · last time ${test.last.score}/${test.last.total}` : ''}.
+                Best so far {info.best.score}/{info.best.total} marks ({pctText(info.best.score, info.best.total)}){info.last && info.last.at !== info.best.at ? ` · last time ${info.last.score}/${info.last.total}` : ''}.
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" size="lg" onClick={() => setAt(0)}>
-                Start the test <Kbd className="ml-1 border-current/30">↩</Kbd>
-              </Button>
-              {!IS_MOBILE && (
-                <Button variant="ghost" onClick={onNew}>
-                  <RefreshCw className="size-4" /> Make a new test
+              {resumable ? (
+                <>
+                  <Button variant="primary" size="lg" onClick={carryOn}>
+                    <Play className="size-4" /> Carry on · {answered} of {total} answered <Kbd className="ml-1 border-current/30">↩</Kbd>
+                  </Button>
+                  <Button variant="ghost" onClick={startAgain}>
+                    <RotateCcw className="size-4" /> Start again
+                  </Button>
+                </>
+              ) : (
+                <Button variant="primary" size="lg" onClick={start}>
+                  Start the test <Kbd className="ml-1 border-current/30">↩</Kbd>
                 </Button>
               )}
-              <Button variant="ghost" onClick={onDelete}>
-                <Trash2 className="size-4" /> Delete
-              </Button>
             </div>
+            <p className="text-[0.82rem] text-muted">Your place is saved as you go: leave whenever you like and carry on later, here or on another device.</p>
           </div>
         )}
 
         {q && (
-          <div key={`${run}:${at}`} className="pop-in">
+          <div key={`${p.started_at}:${at}`} className="pop-in">
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <Pill tone="accent">{q.type === 'mcq' ? 'Multiple choice' : 'Essay'}</Pill>
               {q.topic && <span className="truncate text-[0.85rem] text-muted">{q.topic}</span>}
@@ -698,6 +1449,16 @@ function TestRunner({ c, test, onLeave, onNew, onDelete }: { c: CourseFull; test
                   <Lightbulb className="size-4" /> Hint
                 </Button>
               )}
+              <Button
+                size="sm"
+                variant={slot.guessed ? 'soft' : 'ghost'}
+                className={slot.guessed ? 'text-warn' : ''}
+                onClick={toggleGuess}
+                aria-pressed={slot.guessed}
+                title="Not sure? Mark it as a guess (G): it goes on your list to revise even if it’s right"
+              >
+                <Dices className="size-4" /> {slot.guessed ? 'Marked as a guess' : 'I’m guessing'}
+              </Button>
             </div>
             {slot.hint && !slot.mark && (
               <div className="pop-in mb-4 flex items-start gap-2 rounded-lg bg-warn-soft px-4 py-2.5 text-[0.95rem]">
@@ -711,9 +1472,16 @@ function TestRunner({ c, test, onLeave, onNew, onDelete }: { c: CourseFull; test
               )}
             >
               {q.type === 'explain' && !slot.mark ? (
-                <EssayAnswer key={`${run}:${at}`} q={q} marking={!!slot.marking} onAnswer={(text) => void submit({ type: 'free_answer', text })} />
+                <EssayAnswer
+                  key={`${p.started_at}:${at}`}
+                  q={q}
+                  initial={slot.answer?.type === 'free_answer' ? slot.answer.text : ''}
+                  marking={marking}
+                  onDraft={(text) => patch(at, { answer: { type: 'free_answer', text } })}
+                  onAnswer={(text) => void submit({ type: 'free_answer', text })}
+                />
               ) : (
-                <CourseQuestionView q={q} qid={`${c.id}:${run}:${at}`} mark={slot.mark} answer={slot.answer} onAnswer={(a) => void submit(a)} disabled={!!slot.mark} />
+                <CourseQuestionView q={q} qid={`${test.id}:${p.started_at}:${at}`} mark={slot.mark} answer={slot.answer} onAnswer={(a) => void submit(a)} disabled={!!slot.mark} />
               )}
             </div>
             {slot.mark && (
@@ -723,8 +1491,9 @@ function TestRunner({ c, test, onLeave, onNew, onDelete }: { c: CourseFull; test
                   <span className="text-lg font-semibold">
                     {q.type === 'explain' ? `${marksGot(q, slot.mark)} / ${courseTestMarks(q)} marks` : verdict === 'correct' ? 'Correct!' : 'Not quite'}
                   </span>
+                  {slot.guessed && verdict === 'correct' && <span className="text-[0.88rem] font-medium opacity-80">A guess, so it’s on your list to revise</span>}
                   <span className="flex-1" />
-                  <Button size="sm" variant="ink" onClick={next}>
+                  <Button size="sm" variant="ink" onClick={next} loading={finishing}>
                     {at + 1 === total ? 'See your score' : 'Continue'} <Kbd className="ml-1 border-current/30">↩</Kbd>
                   </Button>
                 </div>
@@ -736,25 +1505,35 @@ function TestRunner({ c, test, onLeave, onNew, onDelete }: { c: CourseFull; test
                 )}
               </div>
             )}
-            {!slot.mark && !slot.marking && (
+            {!slot.mark && !marking && (
               <div className="mt-4 flex justify-end">
-                <Button size="sm" variant="ghost" onClick={next}>
-                  Skip
+                <Button size="sm" variant="ghost" onClick={next} loading={finishing}>
+                  {at + 1 === total ? 'Skip and finish' : 'Skip'}
                 </Button>
               </div>
             )}
           </div>
         )}
-
-        {at >= total && total > 0 && <Summary questions={questions} slots={slots} score={score} outOf={outOf} name={c.name} onAgain={again} onLeave={onLeave} onNew={onNew} />}
       </div>
     </div>
   )
 }
 
-/** A roomy box for an essay answer: ↩ is a new line, ⌘/Ctrl+↩ hands it in. */
-function EssayAnswer({ q, marking, onAnswer }: { q: Extract<CourseTestQuestion, { type: 'explain' }>; marking: boolean; onAnswer: (text: string) => void }) {
-  const [text, setText] = useState('')
+/** A roomy box for an essay answer: ↩ is a new line, ⌘/Ctrl+↩ hands it in. What you write is kept as you go. */
+function EssayAnswer({
+  q,
+  initial,
+  marking,
+  onDraft,
+  onAnswer
+}: {
+  q: Extract<CourseTestQuestion, { type: 'explain' }>
+  initial: string
+  marking: boolean
+  onDraft: (text: string) => void
+  onAnswer: (text: string) => void
+}) {
+  const [text, setText] = useState(initial)
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => void setTimeout(() => ref.current?.focus(), 80), [])
   const marks = courseTestMarks(q)
@@ -773,7 +1552,10 @@ function EssayAnswer({ q, marking, onAnswer }: { q: Extract<CourseTestQuestion, 
         rows={12}
         value={text}
         disabled={marking}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value)
+          onDraft(e.target.value)
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault()
@@ -796,113 +1578,175 @@ function EssayAnswer({ q, marking, onAnswer }: { q: Extract<CourseTestQuestion, 
   )
 }
 
-function Summary({
-  questions,
-  slots,
-  score,
-  outOf,
-  name,
+// ---------------------------------------------------------------------------
+// 4. Going over a go: the score, marks by topic, and each question with what
+// you put, the answer, and whether you guessed (which you can still change).
+
+function AttemptReview({
+  c,
+  test,
+  attempt,
+  fresh,
   onAgain,
-  onLeave,
-  onNew
+  onBack,
+  onRevise,
+  onChanged
 }: {
-  questions: CourseTestQuestion[]
-  slots: Record<number, Slot>
-  score: number
-  outOf: number
-  name: string
+  c: CourseFull
+  test: SavedCourseTest
+  attempt: CourseTestAttempt
+  fresh: boolean
   onAgain: () => void
-  onLeave: () => void
-  onNew: (() => void) | null
+  onBack: () => void
+  onRevise: () => void
+  onChanged: (t: SavedCourseTest) => void
 }) {
-  const pct = score / Math.max(1, outOf)
+  const weeks = useMemo(() => logWeeks(c.weeks), [c])
+  const rows = attempt.answers.flatMap((a) => (test.questions[a.i] ? [{ a, q: test.questions[a.i] }] : []))
+  const toGo = rows.filter(({ a }) => isMiss(a) || a.guessed)
+  const [filter, setFilter] = useState<'revise' | 'all'>(toGo.length ? 'revise' : 'all')
+  const list = filter === 'revise' ? toGo : rows
+  const pct = attempt.score / Math.max(1, attempt.total)
+  const right = rows.filter(({ a }) => !isMiss(a)).length
+  const guessed = rows.filter(({ a }) => a.guessed).length
   // Marks on each topic, weakest first, so you know what to go back over.
   const topics = useMemo(() => {
     const m = new Map<string, { got: number; of: number }>()
-    questions.forEach((q, i) => {
+    for (const { a, q } of rows) {
       const k = q.topic || 'Other'
       const t = m.get(k) ?? { got: 0, of: 0 }
-      t.of += courseTestMarks(q)
-      t.got += marksGot(q, slots[i]?.mark)
+      t.of += a.of
+      t.got += a.got
       m.set(k, t)
-    })
-    return [...m.entries()].sort((a, b) => a[1].got / a[1].of - b[1].got / b[1].of)
-  }, [questions, slots])
-  const missed = questions.map((q, i) => ({ q, s: slots[i] })).filter((x) => marksGot(x.q, x.s?.mark) < courseTestMarks(x.q))
+    }
+    return [...m.entries()].sort((x, y) => x[1].got / x[1].of - y[1].got / y[1].of)
+  }, [rows])
+
+  const setGuess = async (i: number, on: boolean) => {
+    try {
+      onChanged(await api.courses.setGuessed({ testId: test.id, attemptId: attempt.id, i, guessed: on }))
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
+  }
+  const guide = async () => {
+    try {
+      await api.courses.writeRevisionGuide({ courseId: c.id, keys: toGo.map(({ a }) => `${test.id}:${a.i}`), testId: test.id, instructions: '' })
+      onRevise()
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
+  }
+
   return (
-    <div className="pop-in mx-auto flex w-full max-w-2xl flex-col items-center gap-5 pt-6 text-center">
-      <Trophy className="size-8 text-accent" strokeWidth={1.6} />
-      <div>
-        <h2 className="text-[2rem] leading-tight font-semibold tracking-tight">{pct >= 0.7 ? 'Test done. Nice.' : pct >= 0.4 ? 'Test done.' : 'Test done. Worth another go.'}</h2>
-        <p className="text-muted">{name} · end-of-course test</p>
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 pb-10">
+      <div className="flex flex-col items-center gap-2 pt-2 text-center">
+        <Trophy className="size-8 text-accent" strokeWidth={1.6} />
+        <h2 className="text-[2rem] leading-tight font-semibold tracking-tight">{fresh ? (pct >= 0.7 ? 'Test done. Nice.' : pct >= 0.4 ? 'Test done.' : 'Test done. Worth another go.') : 'Going over it'}</h2>
+        <p className="text-muted">
+          {c.name} · {test.name} · {dateText(attempt.at)}
+        </p>
       </div>
-      <div className="w-full rounded-xl bg-surface-2 p-4">
-        <div className="text-3xl font-semibold">{pctText(score, outOf)}</div>
+      <div className="w-full rounded-xl bg-surface-2 p-4 text-center">
+        <div className="text-3xl font-semibold">{pctText(attempt.score, attempt.total)}</div>
         <div className="text-[0.82rem] font-semibold text-muted">
-          {score}/{outOf} marks
+          {attempt.score}/{attempt.total} marks · {right} right · {rows.length - right} wrong · {guessed} guessed
         </div>
       </div>
+
+      {toGo.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-accent/30 bg-accent-soft/40 p-4">
+          <NotebookPen className="size-5 shrink-0 text-accent" />
+          <div className="min-w-0 flex-1 text-[0.9rem]">
+            <div className="font-semibold">{plural(toGo.length, 'question')} to revise</div>
+            <div className="text-muted">They’re on your list to revise, by week and topic. Claude can write a revision guide on exactly these.</div>
+          </div>
+          <Button size="sm" variant="primary" onClick={() => void guide()}>
+            <Sparkles className="size-4" /> Write a revision guide
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onRevise}>
+            <ListChecks className="size-4" /> See the list
+          </Button>
+        </div>
+      )}
+
       {topics.length > 1 && (
-        <div className="w-full rounded-xl border border-line bg-surface p-4 text-left">
+        <div className="w-full rounded-xl border border-line bg-surface p-4">
           <h3 className="mb-2 text-[0.78rem] font-semibold text-muted">By topic (marks)</h3>
           <ul className="flex flex-col gap-1.5">
-            {topics.map(([t, r]) => (
-              <li key={t} className="flex items-center gap-3 text-[0.92rem]">
-                <span className="min-w-0 flex-1 truncate">{t}</span>
-                <span className={cx('tabular font-semibold', r.got === r.of ? 'text-good' : r.got / r.of < 0.5 ? 'text-bad' : 'text-warn')}>
-                  {r.got}/{r.of}
-                </span>
-              </li>
-            ))}
+            {topics.map(([t, r]) => {
+              const week = weekForTopic(t, weeks)?.label
+              return (
+                <li key={t} className="flex items-center gap-3 text-[0.92rem]">
+                  <span className="min-w-0 flex-1 truncate">
+                    {t}
+                    {week && <span className="text-muted"> · {week}</span>}
+                  </span>
+                  <span className={cx('tabular font-semibold', r.got === r.of ? 'text-good' : r.got / r.of < 0.5 ? 'text-bad' : 'text-warn')}>
+                    {r.got}/{r.of}
+                  </span>
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
-      {missed.length > 0 && (
-        <details className="w-full rounded-xl border border-line bg-surface p-4 text-left">
-          <summary className="cursor-pointer text-[0.92rem] font-semibold">
-            {missed.length} question{missed.length === 1 ? '' : 's'} to go over
-          </summary>
-          <ol className="mt-3 flex flex-col gap-4">
-            {missed.map(({ q, s }, i) => (
-              <li key={i} className="flex flex-col gap-1">
-                <Markdown className="font-semibold">{q.q}</Markdown>
-                {q.type === 'mcq' ? (
-                  <>
-                    <div className="text-[0.92rem] text-good">✓ {q.options[q.answer]}</div>
-                    {q.why && <Markdown className="text-[0.88rem] text-muted">{q.why}</Markdown>}
-                  </>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="flex-1 text-[1.05rem] font-semibold tracking-tight">The questions</h3>
+        <Segmented
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'revise' as const, label: `To go over · ${toGo.length}` },
+            { value: 'all' as const, label: `All · ${rows.length}` }
+          ]}
+        />
+      </div>
+      <ol className="flex flex-col gap-3">
+        {list.map(({ a, q }) => {
+          const week = q.topic ? weekForTopic(q.topic, weeks)?.label : undefined
+          const missed = isMiss(a)
+          return (
+            <li key={a.i} className="rounded-xl border border-line bg-surface p-4">
+              <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[0.8rem]">
+                {missed ? (
+                  <Pill tone="bad">
+                    <XCircle className="mr-1 inline size-3.5" />
+                    {!a.answer.trim() ? 'Skipped' : q.type === 'explain' ? `${a.got}/${a.of} marks` : 'Wrong'}
+                  </Pill>
                 ) : (
-                  <>
-                    <div className="text-[0.88rem] font-semibold text-muted">
-                      {s?.mark ? `${marksGot(q, s.mark)}/${courseTestMarks(q)} marks` : 'Skipped'} · mark scheme:
-                    </div>
-                    <ul className="list-disc pl-5 text-[0.9rem]">
-                      {q.points.map((p, j) => (
-                        <li key={j}>{p}</li>
-                      ))}
-                    </ul>
-                    <details className="text-[0.9rem]">
-                      <summary className="cursor-pointer text-muted">Model answer</summary>
-                      <Markdown className="mt-1">{q.model}</Markdown>
-                    </details>
-                  </>
+                  <Pill tone="good">
+                    <CheckCircle2 className="mr-1 inline size-3.5" />
+                    {q.type === 'explain' ? `${a.got}/${a.of} marks` : 'Right'}
+                  </Pill>
                 )}
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
+                {q.topic && (
+                  <span className="min-w-0 truncate text-muted">
+                    {q.topic}
+                    {week ? ` · ${week}` : ''}
+                  </span>
+                )}
+                <span className="flex-1" />
+                <label className="flex cursor-pointer items-center gap-1.5 text-[0.84rem] text-muted" title="A guess goes on your list to revise even if it was right">
+                  <input type="checkbox" className="size-3.5 accent-[var(--accent)]" checked={a.guessed} onChange={(e) => void setGuess(a.i, e.target.checked)} />
+                  <Dices className={cx('size-3.5', a.guessed && 'text-warn')} /> I guessed
+                </label>
+              </div>
+              <Markdown className="font-semibold">{q.q}</Markdown>
+              <AnswerCompare q={q} a={a} />
+            </li>
+          )
+        })}
+        {!list.length && <li className="py-4 text-center text-muted">Nothing to go over: every question right, and none guessed.</li>}
+      </ol>
+
       <div className="flex flex-wrap justify-center gap-2">
         <Button variant="primary" onClick={onAgain}>
           <RotateCcw className="size-4" /> Take it again
         </Button>
-        {onNew && (
-          <Button variant="outline" onClick={onNew}>
-            <RefreshCw className="size-4" /> Make a new test
-          </Button>
-        )}
-        <Button variant="ghost" onClick={onLeave}>
-          <GraduationCap className="size-4" /> Back to the course
+        <Button variant="ghost" onClick={onBack}>
+          <History className="size-4" /> Your tests
         </Button>
       </div>
     </div>

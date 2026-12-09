@@ -28,6 +28,7 @@ export const TASKS = [
   'course_week_test',
   'course_test_plan',
   'course_test_write',
+  'course_revision_guide',
   'course_walkthrough',
   'course_code_review',
   'course_walk_help',
@@ -308,6 +309,15 @@ export const TASK_INFO: Record<TaskId, TaskInfo> = {
     modes: ['json'],
     variables: ['module', 'level', 'plan', 'style', 'difficulty', 'examples', 'source_text', 'instructions'],
     streams: false,
+    long: true
+  },
+  course_revision_guide: {
+    id: 'course_revision_guide',
+    label: 'Course: write a revision guide from the questions you got wrong or guessed in end-of-course tests',
+    defaultModel: 'opus',
+    modes: ['markdown'],
+    variables: ['module', 'level', 'count', 'summary', 'mistakes', 'source_text', 'instructions'],
+    streams: true,
     long: true
   },
   course_walkthrough: {

@@ -1,3 +1,4 @@
+import type { CourseTestInfo, RevisionGuide } from './courseTests'
 import { z } from 'zod'
 import { normalizeAnswer, blankMatches, markInCode, verdictFor } from './marking'
 import type { BlankSegment } from './blanks'
@@ -429,7 +430,7 @@ export interface CourseTestDraft {
 export type CourseTestEssay = Extract<CourseQuestion, { type: 'explain' }> & { topic?: string }
 export type CourseTestQuestion = WeekTestQuestion | CourseTestEssay
 
-/** Scores are in marks: one per multiple-choice question, and what each essay is out of. */
+/** A course's one test, as kept before every test was (courses.test): now the first of its kept tests (see courseTests.ts). */
 export interface CourseTest {
   setup: CourseTestSetup
   questions: CourseTestQuestion[]
@@ -714,8 +715,8 @@ export interface Course {
   focus: CourseFocus[]
   /** None of its weeks are published to the marketplace, whatever each week is set to. */
   private: boolean
-  /** Its end-of-course test, once one has been written. */
-  test: CourseTest | null
+  /** Revision guides Claude wrote from the questions you got wrong or guessed in its tests (each is a note), newest first. */
+  revision_guides: RevisionGuide[]
   /** An end-of-course test being set up or planned (kept after writing, to start the next one from). */
   test_draft: CourseTestDraft | null
   /** Cram mode: its setup, the plan until the exam, and the papers you've done. */
@@ -810,6 +811,8 @@ export function lastLookBefore(examDate: string | null | undefined, now = new Da
 
 export interface CourseFull extends Course {
   weeks: WeekFull[]
+  /** Its end-of-course tests (every one written is kept), newest first. */
+  tests: CourseTestInfo[]
 }
 
 export interface CourseSummary extends Course {
