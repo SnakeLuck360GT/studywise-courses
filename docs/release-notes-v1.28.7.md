@@ -12,6 +12,6 @@ Windows: if you have 1.8.3 or later, Studywise offers this update by itself: it 
 
 Arch Linux: build it with the PKGBUILD in `packaging/arch`.
 
-There's no Android download in this release; it follows in a later one.
+Android: if you have 1.20.0 or later, Studywise offers this update by itself. It uses the same signing key, so you don't need to reinstall. Otherwise, download `Studywise-android.apk` and open it. This is the first Android build since 1.27.2, so it brings everything from 1.27.3 to 1.28.7.
 
 Your courses, decks and progress stay. The app isn't signed.
