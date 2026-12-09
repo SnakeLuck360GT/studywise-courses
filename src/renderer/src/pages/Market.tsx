@@ -683,7 +683,7 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
         <ListChecks className="size-5 text-accent" /> End-of-course tests{papers ? ' and cram papers' : ''}
       </h2>
       <p className="mt-1 mb-3 text-[0.9rem] text-muted">
-        Tests on the whole course go into a course of yours, ready to take.{papers ? ' Cram papers go into its cram papers, to sit against the clock.' : ''} Tests written for particular weeks come with those weeks. Downloading the course brings them all.
+        Add a test to a course of yours, ready to take; one written for particular weeks covers your weeks of the same names.{papers ? ' Cram papers go into its cram papers, to sit against the clock.' : ''} Tests that come with a week are added with it. Downloading the course brings them all.
       </p>
       <div className="overflow-hidden rounded-xl border border-line bg-surface">
         {whole.map((t, i) =>
@@ -691,7 +691,7 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
             `c:${t.id}`,
             i,
             t,
-            t.kind === 'cram' ? 'cram paper' : 'the whole course',
+            t.kind === 'cram' ? 'cram paper' : t.weeks?.length ? `for ${t.weeks.join(', ')}` : 'the whole course',
             <Button size="sm" variant="primary" loading={busy === t.id} onClick={() => void addTest(t)}>
               <Download className="size-4" /> Add to my course
             </Button>

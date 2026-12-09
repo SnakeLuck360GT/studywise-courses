@@ -206,11 +206,11 @@ describe('end-of-course tests on the marketplace', () => {
     }
   })
 
-  it('on a marketplace that keeps tests with a course: whole-course tests go to the course, week tests still go in their weeks, and anyone can add them', async () => {
+  it('on a marketplace that keeps tests with a course: whole-course tests go to the course, week tests go in their weeks (with the course until one of them is yours), and anyone can add them', async () => {
     const course = svc.createCourse({ name: 'Kept 101', level: '' })
     const w1 = writtenWeek(course.id, 'Week 1')
     const w2 = writtenWeek(course.id, 'Week 2')
-    store.insertTest(course.id, { ...defaultCourseTestSetup(), weekIds: [w1.id] }, [mcq('Waves', 10)])
+    const forWeek1 = store.insertTest(course.id, { ...defaultCourseTestSetup(), weekIds: [w1.id] }, [mcq('Waves', 10)])
     const whole = store.insertTest(course.id, { ...defaultCourseTestSetup(), examples: 'secret examples' }, [mcq('Light', 11), mcq('Light', 12)])
     repo.setSetting('market.url', URL)
     setSecret('secret.marketKey', 'swm_test')
@@ -220,12 +220,23 @@ describe('end-of-course tests on the marketplace', () => {
     try {
       await market.publish(w2.id)
       expect(site.uploads[0].json.courseTests).toBeUndefined()
-      expect(site.puts.at(-1)!.map((t) => [t.id, t.name, t.weeks])).toEqual([[whole.id, 'Test 2', undefined]])
+      // Week 1 isn't yours on the marketplace (yet): its test goes with the course, saying which week it's for.
+      expect(site.puts.at(-1)!.map((t) => [t.id, t.name, t.weeks])).toEqual([
+        [forWeek1.id, 'Test 1', ['Week 1']],
+        [whole.id, 'Test 2', undefined]
+      ])
+      // Anyone adding it gets it for their week of that name.
+      const other = svc.createCourse({ name: 'Other copy', level: '' })
+      const theirWeek1 = svc.addWeek(other.id, 'Week 1')
+      expect(await market.addCourseTest('mc1', forWeek1.id, other.id)).toBe(1)
+      expect(store.listTests(other.id).map((t) => [t.name, t.setup.weekIds])).toEqual([['Test 1', [theirWeek1.id]]])
       expect(JSON.stringify(site.puts)).not.toContain('secret examples')
       expect(repo.getSetting<Record<string, string>>('market.publishedCourses', {})[course.id]).toBe('mc1')
 
+      // Week 1 goes up: its test goes inside it, and comes off the course.
       await market.publish(w1.id)
       expect((site.uploads[1].json.courseTests as Shared[]).map((t) => [t.name, t.weeks])).toEqual([['Test 1', ['Week 1']]])
+      expect(site.puts.at(-1)!.map((t) => t.name)).toEqual(['Test 2'])
 
       // Anyone adds the whole-course test to a course of theirs, once.
       const theirs = svc.createCourse({ name: 'My copy', level: '' })

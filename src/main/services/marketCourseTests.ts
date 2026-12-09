@@ -122,12 +122,24 @@ export function sharedCramPapers(courseId: string): SharedCourseTest[] {
     })
 }
 
-/** The course's whole-course tests and its cram papers, for the marketplace course (empty when turned off, which takes them down). */
-export function wholeCourseTests(courseId: string): SharedCourseTest[] {
+/**
+ * A test written for particular weeks goes inside those of them you've
+ * published. When you haven't published any of them (they came from someone
+ * else, or aren't up yet) it goes with the course instead, still saying which
+ * weeks it's for.
+ */
+const inYourWeeks = (t: { weekIds: string[] }, publishing?: string) => t.weekIds.some((id) => weekUp(id, publishing))
+
+/**
+ * What's kept with the marketplace course (empty when turned off, which takes
+ * them down): whole-course tests, tests for weeks none of which you've
+ * published, and cram papers.
+ */
+export function wholeCourseTests(courseId: string, publishing?: string): SharedCourseTest[] {
   if (!courseTestsOn()) return []
   return [
     ...sharedTests(courseId)
-      .filter((t) => !t.weekIds.length)
+      .filter((t) => !t.weekIds.length || !inYourWeeks(t, publishing))
       .map(strip),
     ...sharedCramPapers(courseId)
   ].slice(0, MAX_UP)
@@ -143,13 +155,13 @@ export function testsForWeek(weekId: string, publishing?: string): SharedCourseT
   const w = getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(weekId) as { course_id: string } | undefined
   if (!w) return null
   const carries = !testsKeptOnCourse() && testWeek(w.course_id, publishing) === weekId
-  const tests = [
-    ...sharedTests(w.course_id)
-      .filter((t) => (t.weekIds.length ? t.weekIds.includes(weekId) : carries))
-      .map(strip),
-    // Cram papers are for the whole course: they ride along only where whole-course tests do.
-    ...(carries ? sharedCramPapers(w.course_id) : [])
-  ]
+  const own = sharedTests(w.course_id)
+    .filter((t) => t.weekIds.includes(weekId))
+    .map(strip)
+  // Whole-course tests and cram papers ride along in the one week that carries them. (Tests for weeks
+  // you haven't published wait for a marketplace that keeps tests with the course: carried here, they'd
+  // be left behind in this week once one of their own weeks went up.)
+  const tests = [...own, ...(carries ? wholeCourseTests(w.course_id, publishing).filter((t) => !t.weeks?.length) : [])]
   return tests.length ? tests : null
 }
 
