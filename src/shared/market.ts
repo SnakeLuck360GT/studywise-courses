@@ -6,7 +6,7 @@
 // returns.
 
 import type { ModelChoice } from './types'
-import { READING_WEEK, weekNumber } from './course'
+import { READING_WEEK, weekNumber, type CourseTestQuestion, type CourseTestSetup } from './course'
 
 /** A model and effort, and how many topics (or levels of a topic) were written with it. */
 /**
@@ -145,6 +145,21 @@ export interface MarketStatus {
 
 /** Settings: publish your weeks as their topics are written. */
 export const AUTO_PUBLISH_SETTING = 'market.autoPublish'
+/** Settings: your end-of-course tests go up with your published weeks (on unless turned off). */
+export const COURSE_TESTS_SETTING = 'market.courseTests'
+/** Which published week of each course carries its end-of-course tests ({courseId: weekId}), so it stays the same one. */
+export const TEST_WEEKS_SETTING = 'market.testWeeks'
+/**
+ * An end-of-course test as it goes on the marketplace, inside one published
+ * week of its course (week.json's courseTests): its questions, without your
+ * goes at it, your progress, or the examples and instructions you wrote it from.
+ */
+export interface SharedCourseTest {
+  name: string
+  written_at: string
+  setup: Pick<CourseTestSetup, 'kinds' | 'mcqCount' | 'essayCount' | 'difficulty'>
+  questions: CourseTestQuestion[]
+}
 /** Weeks that hold someone else's work (a shared or marketplace week went into them): never published automatically. */
 export const IMPORTED_WEEKS_SETTING = 'market.importedWeeks'
 

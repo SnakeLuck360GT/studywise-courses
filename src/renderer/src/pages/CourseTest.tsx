@@ -493,6 +493,7 @@ function TestRow({
           <div className="font-semibold">{t.name}</div>
           <div className="text-[0.86rem] text-muted">
             {courseTestSummary(t)} · {COURSE_TEST_LEVEL_INFO[t.setup.difficulty]?.label ?? ''} · {weeks ? weeks.join(', ') : 'every week'} · written {dateText(t.written_at)}
+            {t.setup.shared ? ' · from the marketplace' : ''}
           </div>
           <div className="mt-0.5 text-[0.88rem]">
             {info.progress && (

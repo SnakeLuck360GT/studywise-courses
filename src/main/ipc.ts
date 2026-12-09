@@ -25,6 +25,7 @@ import * as courseTests from './services/courseTests'
 import * as examples from './services/examples'
 import { CRAM_DAYS_MAX, CRAM_MINUTES, MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT } from '@shared/cram'
 import { EGG_KINDS } from '@shared/profile'
+import { COURSE_TESTS_SETTING } from '@shared/market'
 import * as noteOrder from './services/noteOrder'
 import * as weekShare from './services/weekShare'
 import * as market from './services/market'
@@ -330,6 +331,8 @@ export const handlers = {
     set: h(z.object({ key: z.string().regex(/^[\w.]+$/).refine((k) => !k.startsWith('secret.'), 'reserved key'), value: z.unknown() }), ({ key, value }) => {
       repo.setSetting(key, value)
       if (key === 'ai.concurrency') aiQueue.setLimit(Number(value) || 3)
+      // End-of-course tests on the marketplace turned on or off: put them up, or take them off, with your weeks.
+      if (key === COURSE_TESTS_SETTING) market.queueAllCourseTests()
       return true
     })
   },
@@ -597,12 +600,25 @@ export const handlers = {
     /** Write the end-of-course test to the plan. */
     writeCourseTest: h(z.object({ courseId: id, draft: courseTestDraft }), (i) => {
       const c = course.getCourse(i.courseId)
-      return startJob('course_test', `Course test: ${c.name}`, (ctx) => course.writeCourseTest(i.courseId, i.draft, ctx))
+      return startJob('course_test', `Course test: ${c.name}`, async (ctx) => {
+        const r = await course.writeCourseTest(i.courseId, i.draft, ctx)
+        // Up on the marketplace with the course's weeks (Settings → Marketplace).
+        market.queueCourseTests(i.courseId)
+        return r
+      })
     }),
     /** The course's end-of-course tests (every one written is kept), newest first, with your goes at each. */
     tests: h(z.object({ courseId: id }), (i) => courseTests.listCourseTests(i.courseId)),
-    renameCourseTest: h(z.object({ testId: id, name: z.string().max(200) }), (i) => courseTests.renameCourseTest(i.testId, i.name)),
-    deleteCourseTest: h(z.object({ testId: id }), (i) => courseTests.deleteCourseTest(i.testId)),
+    renameCourseTest: h(z.object({ testId: id, name: z.string().max(200) }), (i) => {
+      const t = courseTests.renameCourseTest(i.testId, i.name)
+      market.queueCourseTests(t.course_id)
+      return t
+    }),
+    deleteCourseTest: h(z.object({ testId: id }), (i) => {
+      const courseId = courseTests.getCourseTest(i.testId).course_id
+      courseTests.deleteCourseTest(i.testId)
+      market.queueCourseTests(courseId)
+    }),
     /** Save a go in progress as you answer, so you can leave and carry on (null: drop it). */
     saveTestProgress: h(z.object({ testId: id, progress: testProgress.nullable() }), (i) => courseTests.saveTestProgress(i.testId, i.progress)),
     /** Finish a go: kept with what you put and what you guessed. */

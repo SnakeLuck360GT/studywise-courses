@@ -20,7 +20,8 @@ import { paths } from '../paths'
 import { safeFileName } from '../library'
 import { addWeek, createCourse, ensureWeekDeck, fixTopicCardCounts, getCourse, refreshDormancy, syncTopicNote, weekFingerprint } from './course'
 import type { WeekFingerprint } from '@shared/fingerprint'
-import { IMPORTED_WEEKS_SETTING } from '@shared/market'
+import { IMPORTED_WEEKS_SETTING, type SharedCourseTest } from '@shared/market'
+import { addSharedTests } from './marketCourseTests'
 import { NOTE_LEVELS } from '@shared/course'
 import { getSetting, setSetting } from '../db/repo'
 
@@ -41,6 +42,8 @@ export interface WeekJson {
   cards: Row[]
   /** The week's material as a signature (no text), for the marketplace's "already made" check. */
   fingerprint?: WeekFingerprint
+  /** The course's end-of-course tests, in the one published week of it that carries them (see marketCourseTests.ts). */
+  courseTests?: SharedCourseTest[]
 }
 
 export interface WeekPreview {
@@ -144,8 +147,8 @@ function weekRows(weekId: string) {
   return { week, course, courseDir, files, topics, cards }
 }
 
-/** onProgress: how far packing has got, 0–1. */
-export async function weekZip(weekId: string, onProgress?: (fraction: number) => void): Promise<{ bytes: Buffer; json: WeekJson }> {
+/** onProgress: how far packing has got, 0–1. courseTests: the course's end-of-course tests, when this week carries them to the marketplace. */
+export async function weekZip(weekId: string, onProgress?: (fraction: number) => void, courseTests?: SharedCourseTest[] | null): Promise<{ bytes: Buffer; json: WeekJson }> {
   const { week, course, courseDir, files, topics, cards } = weekRows(weekId)
   const json: WeekJson = {
     app: 'studywise-courses',
@@ -159,7 +162,8 @@ export async function weekZip(weekId: string, onProgress?: (fraction: number) =>
     files,
     topics,
     cards,
-    fingerprint: await weekFingerprint(weekId)
+    fingerprint: await weekFingerprint(weekId),
+    ...(courseTests?.length ? { courseTests } : {})
   }
   const zip = new JSZip()
   zip.file('week.json', JSON.stringify(json), { compression: 'DEFLATE' })
@@ -176,7 +180,7 @@ export async function weekZip(weekId: string, onProgress?: (fraction: number) =>
  * shared (which cards are still waiting, timestamps, recall on or off,
  * private), and hashes each file's bytes.
  */
-export function weekContentHash(weekId: string): string {
+export function weekContentHash(weekId: string, courseTests?: SharedCourseTest[] | null): string {
   const { week, course, courseDir, files, topics, cards } = weekRows(weekId)
   const drop = (r: Row, keys: string[]) => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k)))
   const content = {
@@ -187,7 +191,9 @@ export function weekContentHash(weekId: string): string {
     files: files.map((f) => {
       const full = join(courseDir, String(f.path))
       return { name: f.name, path: f.path, pages: f.pages, position: f.position, sha256: existsSync(full) ? createHash('sha256').update(readFileSync(full)).digest('hex') : null }
-    })
+    }),
+    // Only when it carries some, so weeks without tests hash as they did before.
+    ...(courseTests?.length ? { courseTests } : {})
   }
   return createHash('sha256').update(JSON.stringify(content)).digest('hex')
 }
@@ -454,6 +460,8 @@ export async function importWeek(
   fixTopicCardCounts()
   // Nothing in a shared week has been studied here yet, so its cards wait until you do.
   for (const tp of topics) refreshDormancy(String(tp.id))
+  // The course's end-of-course tests, when this week carried them: they join yours (each once).
+  addSharedTests(courseId, json.courseTests)
   // Each written topic gets its notes in your notes, like one you wrote yourself.
   for (const tp of topics) if (tp.status === 'ready') await syncTopicNote(String(tp.id)).catch(() => null)
   d.prepare('UPDATE courses SET updated_at = ? WHERE id = ?').run(t, courseId)

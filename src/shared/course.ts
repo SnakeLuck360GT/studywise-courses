@@ -396,6 +396,8 @@ export interface CourseTestSetup {
   /** Example questions from .md (or .txt) files. */
   exampleFiles: { name: string; text: string }[]
   instructions: string
+  /** It came in someone else's week from the marketplace: it's theirs, so it never goes up as yours. */
+  shared?: boolean
 }
 
 export const defaultCourseTestSetup = (): CourseTestSetup => ({

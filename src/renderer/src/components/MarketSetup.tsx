@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink, Store } from 'lucide-react'
-import { AUTO_PUBLISH_SETTING, AUTO_UPDATE_SETTING, type MarketStatus } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, AUTO_UPDATE_SETTING, COURSE_TESTS_SETTING, type MarketStatus } from '@shared/market'
 import { api, errorText } from '../lib/api'
 import { toast } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
@@ -21,11 +21,13 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [auto, setAuto] = useState(false)
   const [autoUpdate, setAutoUpdate] = useState(true)
+  const [courseTests, setCourseTests] = useState(true)
 
   useEffect(() => {
     void api.settings.all().then((s) => {
       setAuto(s[AUTO_PUBLISH_SETTING] === true)
       setAutoUpdate(s[AUTO_UPDATE_SETTING] !== false)
+      setCourseTests(s[COURSE_TESTS_SETTING] !== false)
     })
     api.market
       .status()
@@ -116,6 +118,19 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
         <div className="flex flex-col gap-1 rounded-lg bg-surface-2/60 px-3 py-2.5">
           <Toggle checked={auto} onChange={(v) => void setAutoPublish(v)} label="Publish my weeks automatically" />
           <div className="text-[0.84rem] text-muted">When a week’s topics finish writing, it’s published (or updated) on the marketplace. Weeks you added from someone else never are. A week you’ve published goes up again when you write its end-of-week test, either way.</div>
+        </div>
+      )}
+      {status.hasKey && (
+        <div className="flex flex-col gap-1 rounded-lg bg-surface-2/60 px-3 py-2.5">
+          <Toggle
+            checked={courseTests}
+            onChange={(v) => {
+              setCourseTests(v)
+              void api.settings.set({ key: COURSE_TESTS_SETTING, value: v })
+            }}
+            label="Upload my end-of-course tests automatically"
+          />
+          <div className="text-[0.84rem] text-muted">Every end-of-course test you write goes up with your course on the marketplace, and goes up again when you write, rename or delete one, so anyone who adds your weeks gets them too. Just the questions: your goes, scores and what you wrote the test from stay with you. They travel with a week of the course you’ve published, so a course with nothing published has nowhere to put them yet. Turning this off takes them back off.</div>
         </div>
       )}
       {status.hasKey && (

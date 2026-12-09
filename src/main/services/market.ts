@@ -15,6 +15,7 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
+import { testWeek, testsForWeek } from './marketCourseTests'
 import { AUTO_PUBLISH_SETTING, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
@@ -237,8 +238,10 @@ export async function publish(weekId: string, ctx?: JobContext): Promise<{ week:
   if (isWeekPrivate(weekId)) throw new Error(privateWhy(weekId))
   ctx?.meta({ weekId, publishing: true })
   ctx?.live?.({ stage: 'Packing the week…', percent: 0 })
-  const hash = weekContentHash(weekId)
-  const { bytes } = await weekZip(weekId, ctx && ((f) => ctx.live?.({ percent: 0.15 * f })))
+  // The course's end-of-course tests go with it when it's the week that carries them.
+  const tests = testsForWeek(weekId, weekId)
+  const hash = weekContentHash(weekId, tests)
+  const { bytes } = await weekZip(weekId, ctx && ((f) => ctx.live?.({ percent: 0.15 * f })), tests)
   const total = mbText(bytes.length)
   let lastPct = -1
   const onUpload = ctx
@@ -381,7 +384,7 @@ async function ownState(weeks: { weekId: string; course: string; label: string }
   return weeks.map((w): PublishableWeek => {
     const r = on[w.weekId] ? remote.get(on[w.weekId]) : undefined
     if (!r) return { ...w, state: 'new' }
-    const hash = weekContentHash(w.weekId)
+    const hash = weekContentHash(w.weekId, testsForWeek(w.weekId))
     if (hashes[w.weekId]) return { ...w, state: hashes[w.weekId] === hash ? 'same' : 'changed' }
     // Published before hashes were kept: compare with what the site has, and remember it from now on.
     if (!sameAsPublished(w.weekId, r)) return { ...w, state: 'changed' }
@@ -980,8 +983,24 @@ export function queueAutoPublish(weekId: string, opts: { ifPublished?: boolean }
       const w = d.prepare('SELECT w.label, c.name FROM weeks w JOIN courses c ON c.id = w.course_id WHERE w.id = ?').get(weekId) as { label: string; name: string } | undefined
       if (!w || !go() || !isReady() || isWeekPrivate(weekId)) return
       // Already published as it is now (say a topic failed to write): nothing to upload.
-      if (published()[weekId] && publishedHashes()[weekId] === weekContentHash(weekId)) return
+      if (published()[weekId] && publishedHashes()[weekId] === weekContentHash(weekId, testsForWeek(weekId))) return
       startJob('other', `Publish ${w.name} · ${w.label}`, (ctx) => publish(weekId, ctx))
     }, AUTO_PUBLISH_DELAY_MS)
   )
+}
+
+/**
+ * A course's end-of-course tests changed (one written, renamed or deleted, or
+ * uploading them turned on or off): the week that carries them goes up again,
+ * if one of the course's weeks is on the marketplace.
+ */
+export function queueCourseTests(courseId: string): void {
+  const w = testWeek(courseId)
+  if (w) queueAutoPublish(w, { ifPublished: true })
+}
+
+/** Uploading tests was turned on or off: every course with a week up has its tests put up, or taken off. */
+export function queueAllCourseTests(): void {
+  const courses = new Set(Object.keys(published()).map((w) => (getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(w) as { course_id: string } | undefined)?.course_id))
+  for (const c of courses) if (c) queueCourseTests(c)
 }
