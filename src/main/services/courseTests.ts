@@ -11,7 +11,7 @@ import type { JobContext } from '../jobs'
 import { testDone } from './profile'
 import { simpleTracker } from './liveProgress'
 import { courseTestSource, ensureWeekDeck, getCourse, noteFolder, priorityInstructions } from './course'
-import { deleteTest, getTest, listTests, updateTest } from './courseTestStore'
+import { deleteTest, getTest, listTests, listWeekTests, updateTest } from './courseTestStore'
 import {
   REVISION_GUIDES_KEPT,
   REVISION_GUIDE_MAX,
@@ -28,6 +28,8 @@ import {
 
 export const listCourseTests = (courseId: string): SavedCourseTest[] => listTests(courseId)
 export const getCourseTest = (testId: string): SavedCourseTest => getTest(testId)
+/** The course's end-of-week tests, as tests to take, go over and revise from like the end-of-course ones. */
+export const listCourseWeekTests = (courseId: string): SavedCourseTest[] => listWeekTests(courseId)
 
 export function renameCourseTest(testId: string, name: string): SavedCourseTest {
   const n = name.trim().slice(0, 120)
@@ -55,7 +57,8 @@ export function finishCourseTest(testId: string, progress: CourseTestProgress): 
   const attempt = attemptFrom(t, progress, uid(), now())
   if (!attempt.answers.length) throw new Error('That go has no questions.')
   const saved = updateTest(testId, { attempts: [...t.attempts, attempt].slice(-TEST_ATTEMPTS_KEPT), progress: null })
-  testDone('course', t.course_id, attempt.score, Math.max(1, attempt.total))
+  if (t.weekId) testDone('week', t.weekId, attempt.score, Math.max(1, attempt.total))
+  else testDone('course', t.course_id, attempt.score, Math.max(1, attempt.total))
   return saved
 }
 
@@ -66,9 +69,9 @@ export function setGuessed(testId: string, attemptId: string, i: number, guessed
   return updateTest(testId, { attempts })
 }
 
-/** Every question you've got wrong or guessed in the course's tests (or one test), by week and topic. */
+/** Every question you've got wrong or guessed in the course's tests, end-of-course and end-of-week (or one test), by week and topic. */
 export function revisionLog(courseId: string, testId: string | null = null): MistakeItem[] {
-  const tests = listTests(courseId).filter((t) => !testId || t.id === testId)
+  const tests = [...listTests(courseId), ...listWeekTests(courseId)].filter((t) => !testId || t.id === testId)
   return mistakeLog(tests, logWeeks(getCourse(courseId).weeks))
 }
 
@@ -134,7 +137,7 @@ export async function writeRevisionGuide(courseId: string, input: { keys: string
     .replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/, '$1')
     .trim()
   if (!content) throw new Error('Claude didn’t write anything. Try again.')
-  const testName = input.testId ? listTests(courseId).find((t) => t.id === input.testId)?.name : null
+  const testName = input.testId ? [...listTests(courseId), ...listWeekTests(courseId)].find((t) => t.id === input.testId)?.name : null
   const title = `Revision guide · ${testName ? `${testName} · ` : ''}${dayText()}`
   const note = repo.createNote({ title, module: c.module || c.name, type: 'Revision', week: '', content: `${content}\n`, folder_id: guidesFolder(courseId) })
   const guide: RevisionGuide = { id: uid(), note_id: note.id, title, made_at: now(), questions: picked.length, test_id: input.testId }

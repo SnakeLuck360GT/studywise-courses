@@ -5,6 +5,7 @@ import { duplicateWeekGroups } from '@shared/weekMerge'
 import { declinedMarketWeek, marketMatches, offerMarketWeek, publishAllToMarket, setCourseVisibility } from '../lib/market'
 import { TrimCardsModal } from '../components/TrimCards'
 import { READING_WEEK, asReadingWeek, showError, examPhase, isReadingWeek, missingReadingWeek, nextWeekLabel, revisionMaxGapDays, sortWeeks, weekNumber, type CourseFocus, type CourseFull, type WeekFull, type WeekOrder } from '@shared/course'
+import { weekTestToRevise } from '@shared/courseTests'
 import { CourseFocusPicker, focusText } from '../components/CourseFocus'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
@@ -324,7 +325,8 @@ function CourseTestCard({ c }: { c: CourseFull }) {
   const guiding = runningJob(jobs, 'course_revision_guide', 'courseId', c.id)
   // The one you're part way through, or the newest.
   const t = c.tests.find((x) => x.progress) ?? c.tests[0]
-  const toRevise = c.tests.reduce((n, x) => n + x.to_revise, 0)
+  // End-of-week tests' questions are on the same list.
+  const toRevise = c.tests.reduce((n, x) => n + x.to_revise, 0) + c.weeks.reduce((n, w) => n + weekTestToRevise(w.id, w.test), 0)
   const pct = (s: { score: number; total: number }) => `${Math.round((s.score / Math.max(1, s.total)) * 100)}%`
   return (
     <section className="mt-8">
@@ -392,6 +394,11 @@ function CourseTestCard({ c }: { c: CourseFull }) {
           <div className="min-w-0 flex-1 text-[0.9rem] text-muted">
             Test yourself on the whole course: multiple choice and/or essay questions, written like example questions you give. Every test you make is kept, your place is saved, and what you get wrong becomes a revision guide.
           </div>
+          {toRevise > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => open('revise')} title="Questions from your end-of-week tests">
+              <ListChecks className="size-4 text-bad" /> {toRevise} to revise
+            </Button>
+          )}
           <Button size="sm" variant="soft" onClick={() => open('new')}>
             Set up a test…
           </Button>

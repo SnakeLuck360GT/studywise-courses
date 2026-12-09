@@ -111,18 +111,22 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
   const jobs = useStore((s) => s.jobs)
   const [c, setC] = useState<CourseFull | null>(null)
   const [tests, setTests] = useState<SavedCourseTest[] | null>(null)
+  // The course's end-of-week tests: their wrong and guessed questions go on the same list.
+  const [weekTests, setWeekTests] = useState<SavedCourseTest[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<View | null>(testId ? { kind: 'take', testId } : tab ? { kind: 'tab', tab } : null)
+  // A test on the revise tab is the list for that test; otherwise it's the test to take.
+  const [view, setView] = useState<View | null>(tab === 'revise' ? { kind: 'tab', tab, testId: testId ?? null } : testId ? { kind: 'take', testId } : tab ? { kind: 'tab', tab } : null)
   const [draft, setDraft] = useState<CourseTestDraft | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const planning = runningJob(jobs, 'course_test_plan', 'courseId', courseId)
   const writing = runningJob(jobs, 'course_test', 'courseId', courseId)
 
   useEffect(() => {
-    Promise.all([api.courses.get({ id: courseId }), api.courses.tests({ courseId })])
-      .then(([course, list]) => {
+    Promise.all([api.courses.get({ id: courseId }), api.courses.tests({ courseId }), api.courses.weekTests({ courseId }).catch((): SavedCourseTest[] => [])])
+      .then(([course, list, weekly]) => {
         setC(course)
         setTests(list)
+        setWeekTests(weekly)
         setDraft((cur) => {
           const saved = course.test_draft
           // First load: what you had set up, or the last test's setup, or the defaults.
@@ -145,7 +149,8 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
     }
   }, [writing])
 
-  const log = useMemo(() => (c && tests ? mistakeLog(tests, logWeeks(c.weeks)) : []), [c, tests])
+  const allTests = useMemo(() => [...(tests ?? []), ...weekTests], [tests, weekTests])
+  const log = useMemo(() => (c && tests ? mistakeLog(allTests, logWeeks(c.weeks)) : []), [c, tests, allTests])
   const leave = () => go({ name: 'course', id: courseId })
   useEffect(() => () => void (saveTimer.current && clearTimeout(saveTimer.current)), [])
 
@@ -191,14 +196,17 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
       toast(errorText(e), 'bad')
     }
   }
-  const replaceTest = (t: SavedCourseTest) => setTests((cur) => (cur ?? []).map((x) => (x.id === t.id ? t : x)))
+  const replaceTest = (t: SavedCourseTest) => {
+    if (t.weekId) setWeekTests((cur) => cur.map((x) => (x.id === t.id ? t : x)))
+    else setTests((cur) => (cur ?? []).map((x) => (x.id === t.id ? t : x)))
+  }
   const toTests = () => setView({ kind: 'tab', tab: 'tests' })
   const revise = (id: string | null = null) => setView({ kind: 'tab', tab: 'revise', testId: id })
 
   const current: View = view ?? (tests.length ? { kind: 'tab', tab: 'tests' } : { kind: 'tab', tab: 'new' })
 
   if (current.kind === 'take') {
-    const t = tests.find((x) => x.id === current.testId)
+    const t = allTests.find((x) => x.id === current.testId)
     if (t)
       return (
         <TestRunner
@@ -230,7 +238,7 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
   )
 
   if (current.kind === 'review') {
-    const t = tests.find((x) => x.id === current.testId)
+    const t = allTests.find((x) => x.id === current.testId)
     const a = t?.attempts.find((x) => x.id === current.attemptId)
     if (t && a)
       return (
@@ -310,9 +318,9 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
   if (tabNow === 'revise')
     return (
       <Shell>
-        {header('End-of-course tests', 'Every question you got wrong, or said you guessed, by week and topic. Tick the ones you want and Claude writes you a revision guide on exactly those.')}
+        {header('End-of-course tests', 'Every question you got wrong, or said you guessed, in your end-of-course and end-of-week tests, by week and topic. Tick the ones you want and Claude writes you a revision guide on exactly those.')}
         {tabs}
-        <RevisionLog key={current.kind === 'tab' ? (current.testId ?? '') : ''} c={c} tests={tests} log={log} initialTestId={current.kind === 'tab' ? (current.testId ?? null) : null} />
+        <RevisionLog key={current.kind === 'tab' ? (current.testId ?? '') : ''} c={c} tests={allTests} log={log} initialTestId={current.kind === 'tab' ? (current.testId ?? null) : null} />
       </Shell>
     )
 
@@ -680,6 +688,8 @@ function RevisionLog({ c, tests, log, initialTestId }: { c: CourseFull; tests: S
   const version = useStore((s) => s.version)
   const running = runningJob(jobs, 'course_revision_guide', 'courseId', c.id)
   const [testId, setTestId] = useState(initialTestId && tests.some((t) => t.id === initialTestId) ? initialTestId : '')
+  // Only tests with something on the list (and the one you came from), end-of-course first, then each week's.
+  const withMisses = tests.filter((t) => t.id === testId || log.some((m) => m.testId === t.id))
   const [showFixed, setShowFixed] = useState(false)
   const [picked, setPicked] = useState<Set<string> | null>(null)
   const [focus, setFocus] = useState('')
@@ -811,10 +821,10 @@ function RevisionLog({ c, tests, log, initialTestId }: { c: CourseFull; tests: S
       {guideList}
 
       <div className="flex flex-wrap items-center gap-3">
-        {tests.length > 1 && (
+        {withMisses.length > 1 && (
           <Select value={testId} onChange={(e) => setTestId(e.target.value)} className="h-9 w-auto" aria-label="Which test">
             <option value="">Every test</option>
-            {tests.map((t) => (
+            {withMisses.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
@@ -1227,7 +1237,7 @@ const freshProgress = (test: SavedCourseTest): CourseTestProgress => ({ started_
  * are saved a moment after each change, so you can leave and carry on later.
  * Finishing keeps the go with the test.
  */
-function TestRunner({
+export function TestRunner({
   c,
   test,
   onLeave,
@@ -1583,13 +1593,14 @@ function EssayAnswer({
 // 4. Going over a go: the score, marks by topic, and each question with what
 // you put, the answer, and whether you guessed (which you can still change).
 
-function AttemptReview({
+export function AttemptReview({
   c,
   test,
   attempt,
   fresh,
   onAgain,
   onBack,
+  backLabel = 'Your tests',
   onRevise,
   onChanged
 }: {
@@ -1599,6 +1610,8 @@ function AttemptReview({
   fresh: boolean
   onAgain: () => void
   onBack: () => void
+  /** Where onBack goes: your tests, or back to the week. */
+  backLabel?: string
   onRevise: () => void
   onChanged: (t: SavedCourseTest) => void
 }) {
@@ -1747,7 +1760,7 @@ function AttemptReview({
           <RotateCcw className="size-4" /> Take it again
         </Button>
         <Button variant="ghost" onClick={onBack}>
-          <History className="size-4" /> Your tests
+          <History className="size-4" /> {backLabel}
         </Button>
       </div>
     </div>

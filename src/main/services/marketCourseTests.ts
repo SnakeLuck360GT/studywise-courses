@@ -72,7 +72,7 @@ export function sharedTests(courseId: string): (SharedCourseTest & { weekIds: st
   const labels = new Map((getDb().prepare('SELECT id, label FROM weeks WHERE course_id = ? ORDER BY position').all(courseId) as { id: string; label: string }[]).map((w) => [w.id, w.label]))
   return (
     listTests(courseId)
-      .filter((t) => t.questions.length && !t.setup.shared)
+      .filter((t) => t.questions.length && !t.setup.shared && !t.setup.oldWeekTest)
       // listTests is newest first (then last added first): oldest first, the same order every time.
       .reverse()
       .map((t) => {

@@ -1,4 +1,4 @@
-import type { CourseTestInfo, RevisionGuide } from './courseTests'
+import type { CourseTestAttempt, CourseTestInfo, CourseTestProgress, RevisionGuide } from './courseTests'
 import { z } from 'zod'
 import { normalizeAnswer, blankMatches, markInCode, verdictFor } from './marking'
 import type { BlankSegment } from './blanks'
@@ -356,6 +356,10 @@ export interface WeekTest {
   written_at: string
   last: WeekTestScore | null
   best: WeekTestScore | null
+  /** Every finished go, with what you put and what you guessed (like an end-of-course test's). Missing before goes were kept. */
+  attempts?: CourseTestAttempt[]
+  /** A go in progress, saved as you answer. */
+  progress?: CourseTestProgress | null
 }
 
 // ---------------------------------------------------------------------------
@@ -398,6 +402,8 @@ export interface CourseTestSetup {
   instructions: string
   /** It came in someone else's week from the marketplace: it's theirs, so it never goes up as yours. */
   shared?: boolean
+  /** A week's end-of-week test that was written again: kept for your goes at it (and what they put on your revise list), never shared. */
+  oldWeekTest?: boolean
 }
 
 export const defaultCourseTestSetup = (): CourseTestSetup => ({

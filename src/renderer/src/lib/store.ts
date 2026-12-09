@@ -32,7 +32,7 @@ export type Route =
    */
   | { name: 'topic'; id: string; section?: number; test?: boolean }
   /** A week's end-of-week test (multiple choice). */
-  | { name: 'weektest'; courseId: string; weekId: string }
+  | { name: 'weektest'; courseId: string; weekId: string; attemptId?: string }
   /**
    * A course's end-of-course tests: the tests you've kept (tab 'tests'), the questions you got wrong
    * or guessed and revision guides from them ('revise'), and setting up a new one ('new').

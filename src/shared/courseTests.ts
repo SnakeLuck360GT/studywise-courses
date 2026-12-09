@@ -68,7 +68,14 @@ export interface SavedCourseTest {
   attempts: CourseTestAttempt[]
   progress: CourseTestProgress | null
   updated_at: string
+  /** Set for a week's end-of-week test, taken and kept the same way (its id is weekTestId(weekId)). */
+  weekId?: string
 }
+
+/** A week's end-of-week test goes by this id wherever a test id is taken: taking it, going over it, the log. */
+export const weekTestId = (weekId: string) => `week:${weekId}`
+/** The week of an end-of-week test's id, or null for an end-of-course test. */
+export const weekOfTestId = (testId: string): string | null => (testId.startsWith('week:') ? testId.slice(5) : null)
 
 /** What the course page shows about each test, without its questions. */
 export interface CourseTestInfo {
@@ -199,7 +206,9 @@ export function mistakeLog(tests: SavedCourseTest[], weeks: LogWeek[]): MistakeI
       const q = t.questions[i]
       const last = goes[goes.length - 1]
       const topic = q.topic?.trim() || 'Other'
-      const w = weekForTopic(topic, weeks)
+      // A week's own test (or an old one kept when it was written again) is on that week, whatever its topics are called.
+      const own = t.weekId ?? (t.setup?.oldWeekTest ? t.setup.weekIds?.[0] : undefined)
+      const w = (own ? weeks.find((x) => x.id === own) : undefined) ?? weekForTopic(topic, weeks)
       out.push({
         key: `${t.id}:${i}`,
         testId: t.id,
@@ -351,4 +360,11 @@ export function attemptFrom(test: Pick<SavedCourseTest, 'questions'>, p: CourseT
     return [{ i: o.i, got: marksGot(q, s?.mark), of: courseTestMarks(q), answer: answerText(q, s?.answer ?? null), feedback, guessed: !!s?.guessed }]
   })
   return { id, started_at: p.started_at, at, score: answers.reduce((n, a) => n + a.got, 0), total: answers.reduce((n, a) => n + a.of, 0), answers }
+}
+
+/** How many of a week's end-of-week test questions are still to revise: wrong, or guessed, the last time you were asked them. */
+export function weekTestToRevise(weekId: string, t: { questions: CourseTestQuestion[]; attempts?: CourseTestAttempt[] } | null | undefined): number {
+  if (!t?.attempts?.length) return 0
+  const asTest = { id: weekTestId(weekId), name: '', questions: t.questions, attempts: t.attempts, weekId } as unknown as SavedCourseTest
+  return mistakeLog([asTest], []).filter((m) => m.status !== 'fixed').length
 }

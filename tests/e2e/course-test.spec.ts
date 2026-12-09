@@ -25,7 +25,18 @@ async function studyweek(): Promise<Buffer> {
     check: []
   }
   const plan = { id: 'w1t1', title: content.title, goal: content.goal, sections: headings, needs: [], sources: [] }
-  const week = { id: weekId, course_id: courseId, position: 0, label: 'Week 1', status: 'ready', error: null, outline: null }
+  // Its end-of-week test, taken (and revised from) like an end-of-course one.
+  const weekTest = {
+    difficulty: 'medium',
+    questions: [
+      { type: 'mcq', q: 'What does one photon free?', options: ['One electron', 'Two protons', 'A whole atom', 'Nothing at all'], answer: 0, hint: '', why: 'One photon gives its energy to one electron.', topic: 'Light as particles' },
+      { type: 'mcq', q: 'What sets a photon’s energy?', options: ['Its frequency', 'Its brightness', 'Its direction', 'Its age'], answer: 0, hint: '', why: 'E = hf.', topic: 'Light as particles' }
+    ],
+    written_at: new Date().toISOString(),
+    last: null,
+    best: null
+  }
+  const week = { id: weekId, course_id: courseId, position: 0, label: 'Week 1', status: 'ready', error: null, outline: null, test: JSON.stringify(weekTest) }
   const topic = { id: randomUUID(), course_id: courseId, week_id: weekId, key: 'w1t1', position: 0, plan: JSON.stringify(plan), status: 'ready', error: null, content: JSON.stringify(content), level: 'standard', versions: '{}', progress: '{}', written_with: '{}' }
   const zip = new JSZip()
   zip.file('week.json', JSON.stringify({ app: 'studywise-courses', kind: 'week', format: 1, exportedAt: new Date().toISOString(), course: { name: 'Optics 101', module: '', level: '' }, week, files: [], topics: [topic], cards: [] }))
@@ -153,4 +164,46 @@ test('set up, plan, change the plan, write and take an end-of-course test', asyn
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Optics 101')
   await expect(win.getByText(/Best \d+\/7 marks/)).toBeVisible()
   await expect(win.getByRole('button', { name: /\d+ to revise/ })).toBeVisible()
+})
+
+test('an end-of-week test: your place saved, a guess, going over it, and its questions on the course’s list to revise', async () => {
+  const nav = win.getByRole('navigation')
+  await nav.getByRole('link', { name: 'Courses', exact: true }).or(nav.getByRole('button', { name: 'Courses', exact: true })).first().click()
+  await win.getByText('Optics 101').first().click()
+  await win.getByText('Week 1', { exact: true }).first().click()
+  await expect(win.getByRole('heading', { name: 'End-of-week test' })).toBeVisible()
+
+  // The first question wrong, then leave: your place is kept.
+  await win.getByRole('button', { name: 'Take the test' }).click()
+  await win.getByRole('button', { name: /Start the test/ }).click()
+  const first = win.getByText('What does one photon free?')
+  const wrongFirst = (await first.count()) > 0
+  await win.getByText(wrongFirst ? 'Two protons' : 'Its brightness').click()
+  await expect(win.getByText('Not quite')).toBeVisible()
+  await win.getByRole('button', { name: /Continue/ }).click()
+  await win.getByRole('button', { name: 'Exit test' }).click()
+  await expect(win.getByText(/Part way through: 1 of 2 answered/)).toBeVisible()
+  await shot('w1-part-way')
+
+  // Carry on: the second right, but a guess.
+  await win.getByRole('button', { name: 'Carry on' }).click()
+  await win.getByRole('button', { name: /Carry on · 1 of 2 answered/ }).click()
+  await win.getByRole('button', { name: /I’m guessing/ }).click()
+  await win.getByText(wrongFirst ? 'Its frequency' : 'One electron').click()
+  await win.getByRole('button', { name: /See your score/ }).click()
+  await expect(win.getByRole('heading', { name: /Test done/ })).toBeVisible({ timeout: 20000 })
+  await shot('w1-summary')
+
+  // Back on the week: the last go to go over, and two to revise.
+  await win.getByRole('button', { name: 'Back to the week' }).click()
+  await expect(win.getByRole('button', { name: 'Go over your last go' })).toBeVisible()
+  await win.getByRole('button', { name: '2 to revise' }).click()
+
+  // On the course's list, under Week 1, with the end-of-course test's.
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('End-of-course tests')
+  await expect(win.getByRole('heading', { name: 'Week 1' })).toBeVisible()
+  await expect(win.getByText('What does one photon free?')).toBeVisible()
+  await expect(win.getByText('What sets a photon’s energy?')).toBeVisible()
+  await expect(win.getByLabel('Which test')).toHaveValue(/^week:/)
+  await shot('w1-revise')
 })

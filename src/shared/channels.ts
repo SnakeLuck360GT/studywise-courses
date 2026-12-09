@@ -84,6 +84,8 @@ export const CHANNELS = [
   'courses.planCourseTest',
   'courses.writeCourseTest',
   'courses.tests',
+  'courses.weekTests',
+  'courses.courseTest',
   'courses.renameCourseTest',
   'courses.deleteCourseTest',
   'courses.saveTestProgress',

@@ -45,6 +45,7 @@ import { planUsageText, type JobInfo } from '@shared/types'
 import { shareWeek, addSharedToWeek } from '../lib/weekShare'
 import { chooseMarketWeek, declinedMarketWeek, findMarketWeek, marketMatches, modelsText, publishToMarket, setWeekVisibility } from '../lib/market'
 import type { MarketMatch } from '@shared/market'
+import { weekTestId, weekTestToRevise } from '@shared/courseTests'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
 import { askText, confirmDialog } from '../lib/dialogs'
@@ -133,6 +134,15 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   const wrong = useWrongCount({ deckId: w.deck_id })
   // The end-of-week test being written (on its own, or straight after planning).
   const testJob = runningJob(jobs, 'course_week_test', 'weekId', w.id)
+  // The week's test, taken like an end-of-course one: a go part way through, your last go to go over, and what's left to revise.
+  const testState = (() => {
+    const t = w.test
+    if (!t) return { part: null, lastGo: null, toRevise: 0 }
+    const p = t.progress
+    const part = p && p.order.length && (p.at > 0 || Object.values(p.slots).some((s) => s.mark || s.answer)) ? { answered: Object.values(p.slots).filter((s) => s.mark).length, of: p.order.length } : null
+    const lastGo = [...(t.attempts ?? [])].reverse().find((a) => a.answers.length) ?? null
+    return { part, lastGo, toRevise: weekTestToRevise(w.id, t) }
+  })()
   // Going up to the marketplace (published automatically once it's written, or by hand).
   const publishJob = jobs.find((j) => j.status === 'running' && j.meta?.publishing && j.meta?.weekId === w.id)
   const canWriteTest = !planning && !testJob && (w.files.length > 0 || written.length > 0)
@@ -552,20 +562,41 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 </div>
               </div>
             ) : w.test ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
-                <ClipboardCheck className="size-5 text-muted" />
+              <div className={cx('flex flex-wrap items-center gap-3 rounded-xl border bg-surface px-5 py-4', testState.part ? 'border-accent/50' : 'border-line')}>
+                <ClipboardCheck className={cx('size-5', testState.part ? 'text-accent' : 'text-muted')} />
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold">
                     {w.test.questions.length} multiple-choice questions · {WEEK_TEST_INFO[w.test.difficulty].label}
                   </div>
                   <div className="text-[0.88rem] text-muted">
+                    {testState.part && (
+                      <span className="font-semibold text-accent">
+                        Part way through: {testState.part.answered} of {testState.part.of} answered{w.test.best ? ' · ' : ''}
+                      </span>
+                    )}
                     {w.test.best
                       ? `Best ${w.test.best.score}/${w.test.best.total} (${Math.round((w.test.best.score / Math.max(1, w.test.best.total)) * 100)}%)${w.test.last && w.test.last.at !== w.test.best.at ? ` · last time ${w.test.last.score}/${w.test.last.total}` : ''}`
-                      : 'Across every topic of the week. Take it from memory once you’ve studied them.'}
+                      : testState.part
+                        ? ''
+                        : 'Across every topic of the week. Take it from memory once you’ve studied them.'}
                   </div>
+                  {(testState.toRevise > 0 || testState.lastGo) && (
+                    <div className="mt-1 flex flex-wrap gap-x-3 text-[0.86rem]">
+                      {testState.lastGo && (
+                        <button className="font-medium text-accent hover:underline" onClick={() => go({ name: 'weektest', courseId: c.id, weekId: w.id, attemptId: testState.lastGo!.id })}>
+                          Go over your last go
+                        </button>
+                      )}
+                      {testState.toRevise > 0 && (
+                        <button className="font-medium text-warn hover:underline" onClick={() => go({ name: 'coursetest', courseId: c.id, tab: 'revise', testId: weekTestId(w.id) })}>
+                          {testState.toRevise} to revise
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <Button size="sm" variant={w.test.best ? 'soft' : 'primary'} onClick={() => go({ name: 'weektest', courseId: c.id, weekId: w.id })}>
-                  {w.test.best ? 'Take it again' : 'Take the test'}
+                <Button size="sm" variant={testState.part || !w.test.best ? 'primary' : 'soft'} onClick={() => go({ name: 'weektest', courseId: c.id, weekId: w.id })}>
+                  {testState.part ? 'Carry on' : w.test.best ? 'Take it again' : 'Take the test'}
                 </Button>
                 {canWriteTest && (
                   <Button size="sm" variant="ghost" onClick={() => void writeWeekTest(w).then((ok) => ok && reload())} title="New questions, at the same or another difficulty">

@@ -102,11 +102,11 @@ export async function exportWeek(weekId: string, file: string): Promise<WeekPrev
   return previewOf(json)
 }
 
-/** An end-of-week test without your scores on it (JSON text in, JSON text or null out). */
+/** An end-of-week test without your scores, goes or go in progress on it (JSON text in, JSON text or null out). */
 function testWithoutScores(test: unknown): string | null {
   if (typeof test !== 'string' || !test) return null
   try {
-    const t = JSON.parse(test) as { questions?: unknown[] }
+    const { attempts: _a, progress: _p, ...t } = JSON.parse(test) as { questions?: unknown[]; attempts?: unknown; progress?: unknown }
     return Array.isArray(t.questions) && t.questions.length ? JSON.stringify({ ...t, last: null, best: null }) : null
   } catch {
     return null

@@ -107,7 +107,7 @@ import { assertCanMerge, planMerge } from './contentCombine'
 import type { Walkthrough } from '@shared/walkthrough'
 import type { Cram } from '@shared/cram'
 import { adoptSetupExamples, examplesForAI, hasExamples } from './examples'
-import { insertTest, listTests } from './courseTestStore'
+import { insertTest, keepOldWeekTest, listTests } from './courseTestStore'
 import { testInfo, type RevisionGuide } from '@shared/courseTests'
 
 // A course is a run of weeks. Each week has its own files; its topics are
@@ -1220,11 +1220,14 @@ export async function updateWeekFrom(
 
   // The week: the new plan, and the new test if its questions changed.
   const questions = (test: string | null | undefined) => JSON.stringify(json<{ questions?: unknown } | null>(test ?? null, null)?.questions ?? null)
+  const newTest = !!fresh.test && questions(fresh.test) !== questions(old.test)
+  // Your goes at the old test (and what they put on your revise list) stay, with the course's tests.
+  if (newTest) keepOldWeekTest(weekId)
   setWeek(weekId, {
     ...(fresh.status === 'ready' ? { status: 'ready', error: null } : {}),
     outline: fresh.outline ? rekey(fresh.outline) : (old.outline ?? null),
     planned_with: fresh.planned_with ?? old.planned_with ?? null,
-    ...(fresh.test && questions(fresh.test) !== questions(old.test) ? { test: fresh.test } : {})
+    ...(newTest ? { test: fresh.test } : {})
   })
   deleteWeek(newWeekId)
 
@@ -1714,6 +1717,8 @@ export async function writeWeekTest(weekId: string, ctx: JobContext, difficulty:
   }
   if (!questions.length) throw new Error('Claude didn’t write any usable questions. Try again.')
   const test: WeekTest = { difficulty, questions, written_at: now(), last: null, best: null }
+  // The old test's goes (and the questions they put on your revise list) stay, with the course's tests.
+  keepOldWeekTest(weekId)
   setWeek(weekId, { test: JSON.stringify(test) })
   touchCourse(course.id)
   return { questions: questions.length }

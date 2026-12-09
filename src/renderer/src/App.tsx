@@ -581,7 +581,7 @@ function Page({ route }: { route: Route }) {
     case 'week':
       return <WeekPage courseId={route.courseId} weekId={route.weekId} />
     case 'weektest':
-      return <WeekTestPage key={route.weekId} courseId={route.courseId} weekId={route.weekId} />
+      return <WeekTestPage key={`${route.weekId}:${route.attemptId ?? ''}`} courseId={route.courseId} weekId={route.weekId} attemptId={route.attemptId} />
     case 'coursetest':
       return <CourseTestPage key={`${route.courseId}:${route.tab ?? ''}:${route.testId ?? ''}`} courseId={route.courseId} tab={route.tab} testId={route.testId} />
     case 'cram':

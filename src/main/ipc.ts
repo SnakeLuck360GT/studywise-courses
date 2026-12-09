@@ -609,6 +609,10 @@ export const handlers = {
     }),
     /** The course's end-of-course tests (every one written is kept), newest first, with your goes at each. */
     tests: h(z.object({ courseId: id }), (i) => courseTests.listCourseTests(i.courseId)),
+    /** The course's end-of-week tests, taken, kept and revised from like the end-of-course ones (ids from weekTestId). */
+    weekTests: h(z.object({ courseId: id }), (i) => courseTests.listCourseWeekTests(i.courseId)),
+    /** One test: end-of-course, or a week's (weekTestId). */
+    courseTest: h(z.object({ testId: id }), (i) => courseTests.getCourseTest(i.testId)),
     renameCourseTest: h(z.object({ testId: id, name: z.string().max(200) }), (i) => {
       const t = courseTests.renameCourseTest(i.testId, i.name)
       market.queueCourseTests(t.course_id)
