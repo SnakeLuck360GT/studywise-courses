@@ -988,6 +988,8 @@ export const handlers = {
     }),
     /** Got through a whole flashcard review. */
     deckDone: h(z.object({ key: z.string().min(1).max(300), name: z.string().max(300), reviewed: z.number().int().min(0).max(100_000) }), (i) => profile.deckDone(i.key, i.name, i.reviewed)),
+    /** Finished a coding test. */
+    codeTestDone: h(z.object({ courseId: id, score: z.number().int().min(0).max(1000), total: z.number().int().min(1).max(1000) }), (i) => profile.codeTestDone(i.courseId, i.score, i.total)),
     setPrefs: h(
       z.object({
         enabled: z.boolean().optional(),

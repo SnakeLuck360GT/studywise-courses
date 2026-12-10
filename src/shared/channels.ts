@@ -205,6 +205,7 @@ export const CHANNELS = [
   'profile.stats',
   'profile.checkIn',
   'profile.deckDone',
+  'profile.codeTestDone',
   'profile.setPrefs',
   'profile.buyEgg',
   'profile.renamePet',

@@ -23,15 +23,15 @@ export const CARD_COINS_DAILY_MAX = 500
 export const CARD_XP = 1
 export const CARD_XP_DAILY_MAX = 500
 /**
- * Finishing a mock exam (a week's test, a course's test, or a cram paper):
+ * Finishing a mock exam (a week's test, a course's test, a cram paper, or a coding test, once a day per course):
  * coins and experience, a base plus more for the score, once a day per test
  * (per paper for cram). A course's test covers more, so pays more. Cram papers
  * can be written on demand, so each pays less, and only the first
  * CRAM_COIN_PAPERS_PER_DAY of a day pay coins (the rest still give experience).
  */
-export type MockKind = 'week' | 'course' | 'cram'
-export const TEST_COINS = { week: { base: 10, score: 30 }, course: { base: 25, score: 75 }, cram: { base: 5, score: 20 } } as const
-export const TEST_XP = { week: { base: 5, score: 25 }, course: { base: 15, score: 60 }, cram: { base: 10, score: 40 } } as const
+export type MockKind = 'week' | 'course' | 'cram' | 'code'
+export const TEST_COINS = { week: { base: 10, score: 30 }, course: { base: 25, score: 75 }, cram: { base: 5, score: 20 }, code: { base: 10, score: 30 } } as const
+export const TEST_XP = { week: { base: 5, score: 25 }, course: { base: 15, score: 60 }, cram: { base: 10, score: 40 }, code: { base: 10, score: 40 } } as const
 export const CRAM_COIN_PAPERS_PER_DAY = 3
 const byScore = (r: { base: number; score: number }, score: number, total: number) => r.base + Math.round(r.score * Math.min(1, Math.max(0, score / Math.max(1, total))))
 export const testCoins = (kind: MockKind, score: number, total: number) => byScore(TEST_COINS[kind], score, total)

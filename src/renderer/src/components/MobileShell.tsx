@@ -15,7 +15,7 @@ import { api } from '../lib/api'
 
 const TABS: { label: string; route: Route; match: Route['name'][]; icon: typeof House }[] = [
   { label: 'Home', route: { name: 'home' }, match: ['home'], icon: House },
-  { label: 'Courses', route: { name: 'courses' }, match: ['courses', 'course', 'week', 'topic', 'weektest', 'coursetest', 'cram', 'walkthrough', 'market'], icon: GraduationCap },
+  { label: 'Courses', route: { name: 'courses' }, match: ['courses', 'course', 'week', 'topic', 'weektest', 'coursetest', 'cram', 'walkthrough', 'market', 'tests', 'codetest'], icon: GraduationCap },
   { label: 'Tracker', route: { name: 'tracker' }, match: ['tracker'], icon: ListChecks },
   { label: 'Decks', route: { name: 'decks' }, match: ['decks', 'deck', 'flashcards', 'learn'], icon: Layers },
   { label: 'Notes', route: { name: 'notes' }, match: ['notes'], icon: NotebookPen },
@@ -23,7 +23,7 @@ const TABS: { label: string; route: Route; match: Route['name'][]; icon: typeof 
 ]
 
 /** Pages that take the whole screen while you study; they have their own way out. */
-export const STUDY_ROUTES: Route['name'][] = ['topic', 'weektest', 'walkthrough', 'flashcards', 'learn']
+export const STUDY_ROUTES: Route['name'][] = ['topic', 'weektest', 'walkthrough', 'flashcards', 'learn', 'codetest']
 
 const TITLES: Partial<Record<Route['name'], string>> = {
   home: 'Studywise',
@@ -33,6 +33,8 @@ const TITLES: Partial<Record<Route['name'], string>> = {
   week: 'Week',
   market: 'Marketplace',
   coursetest: 'End-of-course test',
+  tests: 'Tests',
+  codetest: 'Coding test',
   decks: 'Decks',
   deck: 'Deck',
   notes: 'Notes',

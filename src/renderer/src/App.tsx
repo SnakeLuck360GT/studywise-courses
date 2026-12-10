@@ -36,6 +36,8 @@ import { Notes } from './pages/Notes'
 import { Jobs } from './pages/Jobs'
 import { Courses, NewCourseModal } from './pages/Courses'
 import { Tracker } from './pages/Tracker'
+import { TestsPage } from './pages/Tests'
+import { CodeTestPage } from './pages/CodeTest'
 import { Market } from './pages/Market'
 import { MarketMatchesHost } from './components/MarketMatches'
 import { JobDock } from './components/JobLive'
@@ -316,6 +318,7 @@ export function App() {
       'go.home': () => go({ name: 'home' }),
       'go.decks': () => go({ name: 'decks' }),
       'go.courses': () => go({ name: 'courses' }),
+      'go.tests': () => go({ name: 'tests' }),
       'go.tracker': () => go({ name: 'tracker' }),
       'go.market': () => go({ name: 'market' }),
       'go.profile': () => go({ name: 'profile' }),
@@ -575,6 +578,10 @@ function Page({ route }: { route: Route }) {
       return <Courses />
     case 'tracker':
       return <Tracker />
+    case 'tests':
+      return <TestsPage key={route.courseId ?? ''} courseId={route.courseId} />
+    case 'codetest':
+      return <CodeTestPage key={route.courseId} courseId={route.courseId} />
     case 'market':
       return <Market key={route.courseId ?? ''} courseId={route.courseId} />
     case 'course':

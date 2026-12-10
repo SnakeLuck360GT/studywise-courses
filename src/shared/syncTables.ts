@@ -84,7 +84,9 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list' | 'value'> = {
   'review.pick': 'value',
   // Home's Continue: the review or topic you were last in, on whichever device.
   'ui.lastSession': 'value',
-  'ui.lastCourseSession': 'value'
+  'ui.lastCourseSession': 'value',
+  // Your goes at each course's coding tests (Tests), by course.
+  'tests.code': 'map'
 }
 
 export const KEY_SEP = '\x1f'

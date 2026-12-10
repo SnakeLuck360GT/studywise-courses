@@ -399,13 +399,19 @@ export function testDone(kind: MockKind, id: string, score: number, total: numbe
   const pct = Math.round((score / Math.max(1, total)) * 100)
   const name = kind === 'week' ? weekName(id) : ((getDb().prepare('SELECT name FROM courses WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? 'Course')
   const key = kind === 'cram' ? `cramtest:${paperId ?? id}` : `${kind}test:${id}`
+  const what = kind === 'cram' ? 'cram paper' : kind === 'code' ? 'coding test' : 'test'
   const today = localDay(new Date())
   // Past the day's paying cram papers, a paper still gives experience but no coins.
   const paid = kind !== 'cram' || sum("SELECT COUNT(*) n FROM profile_events WHERE id LIKE ? AND coins > 0", `cramtest:%:${today}`) < CRAM_COIN_PAPERS_PER_DAY
-  const g = award(`${key}:${today}`, 'test', `${name} ${kind === 'cram' ? 'cram paper' : 'test'} · ${pct}%`, testXp(kind, score, total), paid ? testCoins(kind, score, total) : 0, true)
+  const g = award(`${key}:${today}`, 'test', `${name} ${what} · ${pct}%`, testXp(kind, score, total), paid ? testCoins(kind, score, total) : 0, true)
   return g ? tell([g, ...settle()]) : []
 }
 onReview(reviewed)
+
+/** Finished a coding test for a course (marked on your device; see @shared/codeTest). */
+export function codeTestDone(courseId: string, score: number, total: number): ProfileGain[] {
+  return testDone('code', courseId, Math.max(0, Math.min(score, total)), total)
+}
 
 /** Found the secret on Home. */
 export function found(): ProfileGain[] {

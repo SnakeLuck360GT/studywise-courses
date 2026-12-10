@@ -200,6 +200,7 @@ const local: Record<string, Fn> = {
   'profile.stats': () => profile.getStats(),
   'profile.checkIn': () => (walk.catchUpWalkthroughs(), profile.checkIn()),
   'profile.deckDone': (i: { key: string; name: string; reviewed: number }) => profile.deckDone(i.key, i.name, i.reviewed),
+  'profile.codeTestDone': (i: { courseId: string; score: number; total: number }) => profile.codeTestDone(i.courseId, i.score, i.total),
   'profile.setPrefs': (i: Parameters<typeof profile.setPrefs>[0]) => profile.setPrefs(i),
   'profile.buyEgg': (i: { kind: Parameters<typeof profile.buyEgg>[0] }) => profile.buyEgg(i.kind),
   'profile.renamePet': (i: { id: string; name: string }) => profile.renamePet(i.id, i.name),

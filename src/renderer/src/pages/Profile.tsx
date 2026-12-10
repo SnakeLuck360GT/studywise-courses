@@ -288,6 +288,7 @@ function Overview({ st, onPick }: { st: ProfileState; onPick: () => void }) {
             <Earn what={`Every ${CARD_BATCH} flashcards you rate (up to ${CARD_COINS_DAILY_MAX} a day)`} coins={CARD_COINS} />
             <Earn what="Finish a week’s mock test (more for a higher score)" coins={`${TEST_COINS.week.base}–${TEST_COINS.week.base + TEST_COINS.week.score}`} />
             <Earn what="Finish a course’s mock test (more for a higher score)" coins={`${TEST_COINS.course.base}–${TEST_COINS.course.base + TEST_COINS.course.score}`} />
+            <Earn what="Finish a coding test (once a day per course)" coins={`${TEST_COINS.code.base}–${TEST_COINS.code.base + TEST_COINS.code.score}`} />
             <Earn what={`Finish a cram paper (coins for the first ${CRAM_COIN_PAPERS_PER_DAY} a day)`} coins={`${TEST_COINS.cram.base}–${TEST_COINS.cram.base + TEST_COINS.cram.score}`} />
             <Earn what="Share a week on the marketplace" xp={XP.share} coins={COINS.share} />
             <Earn what="Someone adds a week you shared (each time)" coins={COINS.download} />
