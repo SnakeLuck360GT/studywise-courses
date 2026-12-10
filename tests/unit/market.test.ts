@@ -690,6 +690,53 @@ describe('downloading a course from a marketplace (fake server)', () => {
   })
 })
 
+describe('an update from the marketplace that can’t go in', () => {
+  it('leaves nothing of the downloaded copy behind: no week, notes or notes folder', async () => {
+    const http = await import('node:http')
+    const market = await import('../../src/main/services/market')
+    const repo = await import('../../src/main/db/repo')
+    const { setSecret } = await import('../../src/main/secrets')
+
+    const author = svc.createCourse({ name: 'Update Failing 101', level: '' })
+    const w = svc.addWeek(author.id, 'Week 1')
+    await svc.addFiles(w.id, [PDF])
+    await svc.planWeek(w.id, ctx())
+    for (const t of svc.listTopics(author.id)) await svc.writeTopic(t.id, ctx())
+    const f = join(dir, 'failing.studyweek')
+    await share.exportWeek(w.id, f)
+    const bytes = readFileSync(f)
+
+    const server = http.createServer((req, res) => {
+      if (req.url === '/api/weeks/rfail/file') return res.end(bytes)
+      res.statusCode = 404
+      res.end(JSON.stringify({ error: 'not found' }))
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    repo.setSetting('market.url', `http://127.0.0.1:${(server.address() as { port: number }).port}`)
+    setSecret('secret.marketKey', 'swm_fake')
+    try {
+      const mine = svc.createCourse({ name: 'Update Failing 101', level: '' })
+      const copy = await share.importWeek(f, { courseId: mine.id })
+      market.recordAdded('rfail', copy.weekId, false)
+      // A topic of yours is being written, so the update can't go in now.
+      const t = getDb().prepare('SELECT id FROM topics WHERE week_id = ? LIMIT 1').get(copy.weekId) as { id: string }
+      getDb().prepare("UPDATE topics SET status = 'writing' WHERE id = ?").run(t.id)
+      const notes = () => (getDb().prepare('SELECT COUNT(*) n FROM notes').get() as { n: number }).n
+      const folders = () => repo.listFolders('note').map((x) => x.name).sort()
+      const before = { notes: notes(), folders: folders() }
+
+      await expect(market.updateFromMarket('rfail', { mine: false })).rejects.toThrow(/still being written/)
+      expect(svc.getCourse(mine.id).weeks.map((x) => x.id)).toEqual([copy.weekId])
+      expect(notes()).toBe(before.notes)
+      expect(folders()).toEqual(before.folders)
+    } finally {
+      server.close()
+      setSecret('secret.marketKey', null)
+      repo.setSetting('market.url', '')
+    }
+  }, 60_000)
+})
+
 describe('weeks nobody has published', () => {
   it('leaves out reading week and weeks with no content, and copies of the same week count once', async () => {
     const { weeksNotPublished, weekRanges } = await import('../../src/shared/market')

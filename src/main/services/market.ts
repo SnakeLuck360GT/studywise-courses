@@ -6,7 +6,7 @@
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { getSetting, setSetting } from '../db/repo'
+import { deleteNote, getSetting, setSetting } from '../db/repo'
 import { getSecret, setSecret } from '../secrets'
 import { getDb } from '../db'
 import { deleteWeek, getCourse as localCourse, setCoursePrivate, setWeekPrivate, updateWeekFrom, weekFingerprint } from './course'
@@ -658,8 +658,11 @@ export async function updateFromMarket(
     try {
       r = await updateWeekFrom(copy.weekId, fresh.weekId)
     } catch (e) {
-      // Nothing was changed (it checks first): the downloaded copy goes again.
-      if (getDb().prepare('SELECT 1 FROM weeks WHERE id = ?').get(fresh.weekId)) deleteWeek(fresh.weekId)
+      // Nothing was changed (it checks first): the downloaded copy goes again, with the notes importing it made.
+      if (getDb().prepare('SELECT 1 FROM weeks WHERE id = ?').get(fresh.weekId)) {
+        for (const n of getDb().prepare('SELECT note_id FROM topics WHERE week_id = ? AND note_id IS NOT NULL').all(fresh.weekId) as { note_id: string }[]) deleteNote(n.note_id)
+        deleteWeek(fresh.weekId)
+      }
       throw e
     } finally {
       setSetting(IMPORTED_WEEKS_SETTING, getSetting<string[]>(IMPORTED_WEEKS_SETTING, []).filter((id) => id !== fresh.weekId))
