@@ -40,6 +40,16 @@ function swapDesktopModules(): Plugin {
   }
 }
 
+/** The study timer (src/timer) as one file: its style, script and the Inter font put inside the page. */
+function timerPage(): string {
+  const font = readFileSync(r('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')).toString('base64')
+  const css = readFileSync(r('src/timer/timer.css'), 'utf8').replace('__INTER__', `data:font/woff2;base64,${font}`)
+  const js = readFileSync(r('src/timer/timer.js'), 'utf8')
+  return readFileSync(r('src/timer/index.html'), 'utf8')
+    .replace('/*__CSS__*/', () => css)
+    .replace('/*__JS__*/', () => js)
+}
+
 /**
  * The website as an app you can put on your home screen: the manifest and icons
  * (src/mobile/pwa, copied as they are), the tags for them, and the service worker
@@ -67,6 +77,8 @@ function siteApp(): Plugin {
       // The code add-ons' frame, as a file with its own policy (see src/mobile/coderunFrame.ts).
       const coderun = coderunFrameHtml(readFileSync(r('resources/coderun/host.js'), 'utf8'))
       this.emitFile({ type: 'asset', fileName: 'coderun.html', source: coderun })
+      // The study timer at /timer: a page of its own, as one file (see src/timer).
+      this.emitFile({ type: 'asset', fileName: 'timer.html', source: timerPage() })
       const files = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort().map((f) => `/${f}`)
       const build = createHash('sha256').update(files.join('\n')).update(coderun).digest('hex').slice(0, 12)
       const source = readFileSync(r('src/mobile/sw.js'), 'utf8').replace('__BUILD__', build).replace('__FILES__', JSON.stringify(files))

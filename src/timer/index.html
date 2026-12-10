@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<!--
+  The study timer at studywise.davidxie.dev/timer: a page of its own, not part of
+  the app and not linked from it. vite.mobile.config.ts puts timer.css, timer.js
+  and the Inter font into this file and writes it out as timer.html, so it works
+  as one file (offline too, once the service worker has it). Everything is kept in
+  this browser's localStorage.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Study timer · Studywise</title>
+    <meta name="description" content="A simple study timer from Studywise: focus, take a break, repeat." />
+    <meta name="theme-color" content="#f8f9fb" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <style>
+      /*__CSS__*/
+    </style>
+    <script>
+      // The theme before the first paint, so a dark page doesn't flash white.
+      try {
+        var t = (JSON.parse(localStorage.getItem('studywise-timer:settings')) || {}).theme
+        if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark')
+      } catch (e) {}
+    </script>
+  </head>
+  <body data-mode="focus">
+    <header class="top">
+      <a class="brand" href="/"><img src="/favicon-32.png" alt="" width="20" height="20" />Studywise</a>
+      <div class="top-actions">
+        <button class="icon-btn" id="fullscreen" type="button" title="Full screen (F)" aria-label="Full screen">
+          <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /></svg>
+        </button>
+        <button class="icon-btn" id="open-settings" type="button" title="Settings (,)" aria-label="Settings">
+          <svg viewBox="0 0 24 24"><path d="M21 4h-7" /><path d="M10 4H3" /><path d="M21 12h-9" /><path d="M8 12H3" /><path d="M21 20h-5" /><path d="M12 20H3" /><path d="M14 2v4" /><path d="M8 10v4" /><path d="M16 18v4" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="seg" role="tablist" aria-label="Timer">
+        <button type="button" role="tab" data-mode="focus">Focus</button>
+        <button type="button" role="tab" data-mode="short">Short break</button>
+        <button type="button" role="tab" data-mode="long">Long break</button>
+      </div>
+
+      <div class="dial">
+        <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="track" cx="50" cy="50" r="46" />
+          <circle class="progress" id="progress" cx="50" cy="50" r="46" />
+        </svg>
+        <div class="readout">
+          <div class="time" id="time" role="timer" aria-live="off">25:00</div>
+          <div class="dots" id="dots" aria-label="Sessions"></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="round" id="reset" type="button" title="Start again (R)" aria-label="Start again">
+          <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
+        </button>
+        <button class="go" id="go" type="button" title="Start or pause (Space)">
+          <svg class="i-play" viewBox="0 0 24 24"><path d="M6 3l14 9-14 9z" /></svg>
+          <svg class="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
+          <span id="go-label">Start</span>
+        </button>
+        <button class="round" id="skip" type="button" title="Skip to the next one (S)" aria-label="Skip">
+          <svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8z" /><path d="M19 5v14" /></svg>
+        </button>
+      </div>
+
+      <input class="task" id="task" type="text" maxlength="80" placeholder="What are you studying?" autocomplete="off" spellcheck="false" aria-label="What are you studying?" />
+    </main>
+
+    <footer class="foot">
+      <div class="today" id="today"></div>
+      <div class="goal" id="goal" aria-hidden="true"><i id="goal-bar"></i></div>
+    </footer>
+
+    <dialog id="settings" aria-labelledby="settings-title">
+      <form method="dialog" class="sheet">
+        <div class="sheet-head">
+          <h2 id="settings-title">Settings</h2>
+          <button class="icon-btn" value="close" aria-label="Close">
+            <svg viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+          </button>
+        </div>
+        <div class="sheet-body">
+          <h3>Timer</h3>
+          <label class="row"><span>Focus</span><span class="num"><input type="number" data-key="focus" min="1" max="180" inputmode="numeric" /><em>min</em></span></label>
+          <label class="row"><span>Short break</span><span class="num"><input type="number" data-key="short" min="1" max="60" inputmode="numeric" /><em>min</em></span></label>
+          <label class="row"><span>Long break</span><span class="num"><input type="number" data-key="long" min="1" max="90" inputmode="numeric" /><em>min</em></span></label>
+          <label class="row"><span>Long break after</span><span class="num"><input type="number" data-key="every" min="1" max="12" inputmode="numeric" /><em>focuses</em></span></label>
+          <label class="row"><span>Start breaks by themselves</span><input class="switch" type="checkbox" data-key="autoBreak" /></label>
+          <label class="row"><span>Start focus by itself after a break</span><input class="switch" type="checkbox" data-key="autoFocus" /></label>
+          <label class="row"><span>Daily goal</span><span class="num"><input type="number" data-key="goal" min="0" max="720" step="5" inputmode="numeric" /><em>min</em></span></label>
+
+          <h3>When time’s up</h3>
+          <div class="row">
+            <span>Sound</span>
+            <div class="seg small" data-set="sound">
+              <button type="button" data-value="chime">Chime</button>
+              <button type="button" data-value="bell">Bell</button>
+              <button type="button" data-value="beep">Beep</button>
+              <button type="button" data-value="off">Off</button>
+            </div>
+          </div>
+          <div class="row">
+            <span>Volume</span>
+            <span class="vol"><input type="range" data-key="volume" min="0" max="1" step="0.05" aria-label="Volume" /><button type="button" class="link" id="test-sound">Play</button></span>
+          </div>
+          <label class="row"><span>Notify me when the tab’s hidden</span><input class="switch" type="checkbox" data-key="notify" /></label>
+
+          <h3>Display</h3>
+          <div class="row">
+            <span>Theme</span>
+            <div class="seg small" data-set="theme">
+              <button type="button" data-value="system">Auto</button>
+              <button type="button" data-value="light">Light</button>
+              <button type="button" data-value="dark">Dark</button>
+            </div>
+          </div>
+          <label class="row"><span>Time left in the tab’s title</span><input class="switch" type="checkbox" data-key="title" /></label>
+          <label class="row" id="awake-row"><span>Keep the screen on while it runs</span><input class="switch" type="checkbox" data-key="awake" /></label>
+
+          <h3 class="keys-head">Keys</h3>
+          <dl class="keys">
+            <dt><kbd>Space</kbd></dt><dd>Start or pause</dd>
+            <dt><kbd>R</kbd></dt><dd>Start again</dd>
+            <dt><kbd>S</kbd></dt><dd>Skip</dd>
+            <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Focus, short break, long break</dd>
+            <dt><kbd>F</kbd></dt><dd>Full screen</dd>
+            <dt><kbd>,</kbd></dt><dd>Settings</dd>
+          </dl>
+
+          <div class="danger">
+            <button type="button" class="link" id="clear-today">Clear today’s time</button>
+            <button type="button" class="link" id="defaults">Back to the usual settings</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <script>
+      /*__JS__*/
+    </script>
+  </body>
+</html>
