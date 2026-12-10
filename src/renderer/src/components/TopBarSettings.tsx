@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Copy, GripVertical, Palette, Pencil, Plus, RotateCcw, Shuffle, X } from 'lucide-react'
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Copy, GripVertical, Lock, Palette, Pencil, Plus, RotateCcw, Shuffle, X } from 'lucide-react'
 import { COMMANDS } from '@shared/keymap'
 import {
   BUILT_IN_BUTTONS,
@@ -26,6 +26,7 @@ import {
   designFor,
   hiddenBuiltIns,
   hiddenPages,
+  keepsLink,
   moveItem,
   moveTo,
   pageLabel,
@@ -136,9 +137,10 @@ export function TopBarCard() {
 
       <ZoneList
         title="Links in the middle"
-        empty="No links: the pages are still in the menu and the command palette (⌘K)."
+        empty=""
         items={bar.links}
         onChange={setLinks}
+        locked={keepsLink}
         render={(it) =>
           it.kind === 'page' ? (
             renaming === it.id ? (
@@ -270,7 +272,8 @@ function ZoneList<T extends NavItem | TopBarItem>({
   onChange,
   render,
   actions,
-  footer
+  footer,
+  locked
 }: {
   title: string
   empty: string
@@ -279,6 +282,8 @@ function ZoneList<T extends NavItem | TopBarItem>({
   render: (it: T) => ReactNode
   actions: (it: T) => ReactNode
   footer: ReactNode
+  /** Items that can be moved but not taken away. */
+  locked?: (it: T) => boolean
 }) {
   const dragFrom = useRef<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
@@ -324,9 +329,15 @@ function ZoneList<T extends NavItem | TopBarItem>({
             <IconBtn label="Move later" onClick={() => onChange(moveItem(items, i, 1))} disabled={i === items.length - 1}>
               <ChevronRight className="size-4" />
             </IconBtn>
-            <IconBtn label="Take away" danger onClick={() => onChange(items.filter((_, n) => n !== i))}>
-              <X className="size-4" />
-            </IconBtn>
+            {locked?.(it) ? (
+              <span className="grid size-8 shrink-0 place-items-center text-muted/50" title="Settings always keeps its link, so you can always get back here to change the bar.">
+                <Lock className="size-3.5" />
+              </span>
+            ) : (
+              <IconBtn label="Take away" danger onClick={() => onChange(items.filter((_, n) => n !== i))}>
+                <X className="size-4" />
+              </IconBtn>
+            )}
           </div>
         ))}
       </div>

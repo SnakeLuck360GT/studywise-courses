@@ -128,6 +128,9 @@ test('the Tests tab, a coding test, and designing the top bar', async () => {
   await card.locator('input').first().fill('Exams')
   await card.locator('input').first().press('Enter')
   await expect(link('Exams')).toBeVisible()
+  // Settings keeps its link: it can be moved and renamed, never taken away.
+  await expect(card.getByRole('button', { name: 'Take away' })).toHaveCount(7)
+  await expect(card.getByTitle(/Settings always keeps its link/)).toBeVisible()
   await win.getByRole('button', { name: 'Underline', exact: true }).click()
   await expect(nav.locator('.goo-links')).toHaveAttribute('data-look', 'underline')
   await expect(nav.locator('.goo-layer')).toHaveCount(0)

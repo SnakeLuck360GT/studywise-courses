@@ -304,6 +304,9 @@ export function cleanTopBar(v: unknown): TopBar {
     }
   }
 
+  // Settings always has a link: it's where the bar is changed back.
+  if (!links.some((x) => x.kind === 'page' && x.id === 'settings')) links = [...links, { kind: 'page', id: 'settings', label: '' }]
+
   const l = (r.look && typeof r.look === 'object' ? r.look : {}) as Record<string, unknown>
   const look: BarLook = { linkStyle: oneOf(LINK_STYLES, l.linkStyle, 'goo'), align: l.align === 'left' ? 'left' : 'center', showName: l.showName !== false }
   return { links, items, look }
@@ -312,6 +315,9 @@ export function cleanTopBar(v: unknown): TopBar {
 /** The usual buttons not in the bar, to add back. */
 export const hiddenBuiltIns = (bar: Pick<TopBar, 'items'>): BuiltInButton[] =>
   BUILT_IN_BUTTONS.map((b) => b.id).filter((id) => !bar.items.some((i) => i.kind === 'builtin' && i.id === id))
+
+/** Links that can't be taken away: Settings, so there's always a way back to change the bar. */
+export const keepsLink = (l: NavItem): boolean => l.kind === 'page' && l.id === 'settings'
 
 /** Pages with no link, to add back. */
 export const hiddenPages = (bar: Pick<TopBar, 'links'>): PageId[] => PAGES.map((p) => p.id).filter((id) => !bar.links.some((l) => l.kind === 'page' && l.id === id))

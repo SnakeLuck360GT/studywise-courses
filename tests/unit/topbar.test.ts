@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cleanColor, cleanDesign, cleanTopBar, cleanUrl, customCount, defaultTopBar, designFor, designStyle, hiddenBuiltIns, hiddenPages, inkOn, moveItem, moveTo, pageForRoute, MAX_CUSTOM_BUTTONS, RADIUS_PILL } from '../../src/shared/topBar'
+import { cleanColor, cleanDesign, cleanTopBar, cleanUrl, customCount, defaultTopBar, designFor, designStyle, hiddenBuiltIns, hiddenPages, inkOn, keepsLink, moveItem, moveTo, pageForRoute, MAX_CUSTOM_BUTTONS, RADIUS_PILL } from '../../src/shared/topBar'
 
 describe('top bar', () => {
   it('starts with the usual links and buttons, Tests included', () => {
@@ -34,7 +34,8 @@ describe('top bar', () => {
       ],
       look: { linkStyle: 'neon', align: 'left', showName: false }
     })
-    expect(bar.links.map((l) => (l.kind === 'page' ? `${l.id}:${l.label}` : `custom:${l.id}`))).toEqual(['tests:Exams', 'custom:p'])
+    // Settings always keeps a link (it's added back at the end), so the bar can always be changed back.
+    expect(bar.links.map((l) => (l.kind === 'page' ? `${l.id}:${l.label}` : `custom:${l.id}`))).toEqual(['tests:Exams', 'custom:p', 'settings:'])
     const p = bar.links[1]
     expect(p.kind === 'custom' && p.design).toMatchObject({ fill: 'gradient', color: '#ff00aa', color2: '#ec4899', radius: RADIUS_PILL, emoji: '🔥🔥🔥🔥🔥🔥🔥🔥' })
     expect(bar.items.map((i) => `${i.kind}:${i.id}`)).toEqual(['builtin:generate', 'custom:c'])
@@ -42,6 +43,13 @@ describe('top bar', () => {
     expect(c.kind === 'custom' && c.action).toEqual({ kind: 'link', url: 'https://example.com/x' })
     expect(c.kind === 'custom' && c.icon).toBe('star')
     expect(bar.look).toEqual({ linkStyle: 'goo', align: 'left', showName: false })
+  })
+  it('never loses the Settings link, wherever you move it or whatever you call it', () => {
+    expect(cleanTopBar({ links: [] }).links).toEqual([{ kind: 'page', id: 'settings', label: '' }])
+    const moved = cleanTopBar({ links: [{ kind: 'page', id: 'settings', label: 'Gear' }, { kind: 'page', id: 'home', label: '' }] })
+    expect(moved.links.map((l) => (l.kind === 'page' ? `${l.id}:${l.label}` : ''))).toEqual(['settings:Gear', 'home:'])
+    expect(keepsLink({ kind: 'page', id: 'settings', label: '' })).toBe(true)
+    expect(keepsLink({ kind: 'page', id: 'home', label: '' })).toBe(false)
   })
   it('caps your own buttons across both sides and only opens web links', () => {
     const many = Array.from({ length: 20 }, (_, i) => ({ kind: 'custom', id: `x${i}`, label: 'x', icon: 'star', style: 'plain', action: { kind: 'command', command: 'go.home' } }))
