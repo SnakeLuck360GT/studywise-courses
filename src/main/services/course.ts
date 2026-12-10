@@ -641,11 +641,34 @@ export function getCourseIdForWeek(weekId: string): string {
   return weekRow(weekId).course_id
 }
 
+/** The week's folder in the course's notes, if it has one (weekNoteFolder makes it). */
+function existingWeekNoteFolder(w: Pick<WeekRow, 'course_id' | 'label'>): string | null {
+  const noteParent = (getDb().prepare('SELECT note_folder_id FROM courses WHERE id = ?').get(w.course_id) as { note_folder_id: string | null } | undefined)?.note_folder_id
+  return (noteParent ? repo.listFolders('note').find((f) => f.parent_id === noteParent && f.name === w.label)?.id : undefined) ?? null
+}
+
+/**
+ * Topics moved out of `from` into another week (merging, updating from the
+ * marketplace): notes still in `from`'s notes folder follow them into theirs.
+ * Call before `from` is deleted (deleteWeek then removes its folder if empty).
+ */
+function moveTopicNotes(from: Pick<WeekRow, 'course_id' | 'label'>, toWeekId: string): void {
+  const folder = existingWeekNoteFolder(from)
+  if (!folder) return
+  const notes = getDb().prepare('SELECT n.id FROM notes n JOIN topics t ON t.note_id = n.id WHERE t.week_id = ? AND n.folder_id = ?').all(toWeekId, folder) as { id: string }[]
+  if (!notes.length) return
+  const to = weekNoteFolder(toWeekId)
+  if (to === folder) return
+  for (const n of notes) {
+    repo.updateNote(n.id, { folder_id: to })
+    placeNote(n.id)
+  }
+}
+
 export function renameWeek(weekId: string, label: string): void {
   const before = weekRow(weekId)
-  const noteParent = (getDb().prepare('SELECT note_folder_id FROM courses WHERE id = ?').get(before.course_id) as { note_folder_id: string | null }).note_folder_id
-  const notesFolder = noteParent ? repo.listFolders('note').find((f) => f.parent_id === noteParent && f.name === before.label) : undefined
-  if (notesFolder) repo.renameFolder(notesFolder.id, label)
+  const notesFolder = existingWeekNoteFolder(before)
+  if (notesFolder) repo.renameFolder(notesFolder, label)
   setWeek(weekId, { label })
   const w = weekRow(weekId)
   if (deckExists(w.deck_id)) repo.updateDeck(w.deck_id, { name: weekDeckName(courseRow(w.course_id).name, label) })
@@ -660,6 +683,9 @@ export function deleteWeek(weekId: string): void {
   if (deckExists(w.deck_id)) repo.deleteDeck(w.deck_id)
   for (const f of listFiles(w.course_id).filter((f) => f.week_id === weekId)) rmSync(f.path, { force: true })
   getDb().prepare('DELETE FROM weeks WHERE id = ?').run(weekId)
+  // Its notes folder goes too when nothing's left in it (notes you kept stay, and so does their folder).
+  const other = getDb().prepare('SELECT 1 FROM weeks WHERE course_id = ? AND label = ?').get(w.course_id, w.label)
+  if (!other) removeIfEmpty(existingWeekNoteFolder(w))
   touchCourse(w.course_id)
 }
 
@@ -930,6 +956,7 @@ export async function mergeWeeks(
       getDb().prepare('UPDATE weeks SET walkthrough = ? WHERE id = ?').run(w.walkthrough, targetId)
       target.walkthrough = w.walkthrough
     }
+    moveTopicNotes(w, targetId)
     deleteWeek(w.id)
   }
   }))
@@ -1229,6 +1256,7 @@ export async function updateWeekFrom(
     planned_with: fresh.planned_with ?? old.planned_with ?? null,
     ...(newTest ? { test: fresh.test } : {})
   })
+  moveTopicNotes(fresh, weekId)
   deleteWeek(newWeekId)
 
   for (const t of load(weekId)) {
