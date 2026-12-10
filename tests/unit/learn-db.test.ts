@@ -113,6 +113,24 @@ describe('learn sessions (AI_MOCK)', () => {
     expect(s.activity).toHaveLength(7)
     expect(s.total).toBe(6)
   })
+  it('deck stats count a review on the day it was made where you are, today last', () => {
+    // A time zone where it's already another day than in UTC right now.
+    const tz = process.env.TZ
+    process.env.TZ = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Pago_Pago'
+    try {
+      const now = new Date()
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      expect(today).not.toBe(now.toISOString().slice(0, 10))
+      const before = repo.deckStats(deckId).activity
+      repo.applyReview(repo.listCards(deckId)[5].id, 3, 'flashcard', now)
+      const after = repo.deckStats(deckId).activity
+      expect(after[6].date).toBe(today)
+      expect(after[6].count).toBe(before[6].count + 1)
+    } finally {
+      if (tz === undefined) delete process.env.TZ
+      else process.env.TZ = tz
+    }
+  })
 })
 
 describe('IPC channel list', () => {

@@ -573,19 +573,19 @@ export function deckStats(deckId: string) {
   const exam = examDateOfDeck(deckId)
   const due = cards.filter((c) => !sleeping.has(c.id) && dueWithExam(states.get(c.id), exam, new Date())).length
   const mastery = cards.length ? cards.reduce((a, c) => a + masteryOf(states.get(c.id)), 0) / cards.length : 0
+  // The last 7 local days, today last (reviews are logged in UTC).
   const days: { date: string; count: number }[] = []
-  const today = new Date()
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(today)
-    d.setDate(d.getDate() - i)
-    const key = d.toISOString().slice(0, 10)
-    days.push({ date: key, count: 0 })
+  const start = new Date()
+  start.setHours(0, 0, 0, 0)
+  start.setDate(start.getDate() - 6)
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start)
+    d.setDate(start.getDate() + i)
+    days.push({ date: localDay(d), count: 0 })
   }
-  const since = days[0].date
-  const logs = getDb().prepare('SELECT at FROM review_log WHERE deck_id = ? AND at >= ?').all(deckId, since) as { at: string }[]
+  const logs = getDb().prepare('SELECT at FROM review_log WHERE deck_id = ? AND at >= ?').all(deckId, start.toISOString()) as { at: string }[]
   for (const l of logs) {
-    const local = new Date(l.at)
-    const key = new Date(local.getTime() - local.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+    const key = localDay(new Date(l.at))
     const day = days.find((d) => d.date === key)
     if (day) day.count++
   }
