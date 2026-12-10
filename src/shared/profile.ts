@@ -525,6 +525,8 @@ export interface ProfileGain {
   pet?: Pet
   achievement?: string
   /** For a daily login: the days in a row, today included. */
+  /** The first day you've ever opened it. */
+  first?: boolean
   streak?: number
 }
 

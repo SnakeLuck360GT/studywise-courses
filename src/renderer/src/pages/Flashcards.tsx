@@ -517,7 +517,7 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
                     </div>
                   </Face>
                   <Face label="Answer" back card={card} colour={colour}>
-                    <div className="mb-4 line-clamp-2 text-[0.95rem] text-muted">{card.front}</div>
+                    <Markdown className="mb-4 line-clamp-2 text-[0.95rem] text-muted [&_p]:m-0">{card.front}</Markdown>
                     {card.kind === 'multiple_choice' ? (
                       <ul className="grid gap-2 sm:grid-cols-2">
                         {card.options.map((o, j) => (

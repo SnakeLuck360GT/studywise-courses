@@ -27,7 +27,7 @@ import { DesktopPhoneTab, MobileSyncTab } from '../components/PhoneSync'
 import { PhoneAiTab } from '../components/PhoneAi'
 import { MarketSetup } from '../components/MarketSetup'
 import { ProfileSettings } from '../components/ProfileBits'
-import { IS_MOBILE, IS_SITE, mobile } from '../lib/platform'
+import { IS_MOBILE, IS_SITE, PHONE_UI, mobile } from '../lib/platform'
 import { DEFAULT_VOICE_PROMPT, VOICE_MODELS, modelHasTags, type VoiceOption, type VoiceStatus } from '@shared/voice'
 import { setVoiceStatus, speak, stopVoice, useSpeaking } from '../lib/voice'
 import { HOME_PANEL_SETTING, type HomePanel } from '@shared/deadlines'
@@ -338,7 +338,7 @@ function General() {
             </Field>
           </Card>
         </div>
-        {!IS_MOBILE && <TopBarCard />}
+        {!PHONE_UI && <TopBarCard />}
       </SettingsGroup>
       <SettingsGroup title="Studying">
         <div className="settings-cols">

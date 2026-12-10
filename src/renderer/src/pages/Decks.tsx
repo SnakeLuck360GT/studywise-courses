@@ -14,7 +14,7 @@ import { Button, Card, Empty, Input, Menu, MenuItem, Pill, ProgressBar, cx } fro
 import { RefactorDeckModal } from '../components/RefactorDeck'
 import { useRowDrag } from '../lib/rowDrag'
 
-type DeckRow = Deck & { card_count: number; due_count: number }
+type DeckRow = Deck & { card_count: number; due_count: number; reviewed_count: number }
 
 export function Decks({ folderId }: { folderId: string | null }) {
   const go = useStore((s) => s.go)
@@ -99,7 +99,7 @@ export function Decks({ folderId }: { folderId: string | null }) {
       <span className={cx('min-w-0 truncate font-medium', nested && 'pl-12')}>{d.name}</span>
       <span className="tabular text-right text-muted max-sm:hidden">{d.card_count}</span>
       <span className={cx('tabular text-right', d.due_count ? 'text-accent' : 'text-muted/60')}>{d.due_count || '—'}</span>
-      <ProgressBar value={d.card_count ? 1 - d.due_count / d.card_count : 0} className="h-1 max-sm:hidden" />
+      <ProgressBar value={d.card_count ? Math.max(0, d.reviewed_count - d.due_count) / d.card_count : 0} className="h-1 max-sm:hidden" />
       <div onClick={(e) => e.stopPropagation()} className="flex justify-end">
         <Menu
           trigger={(toggle) => (
@@ -273,14 +273,14 @@ function DragGhost({ name, x, y, to }: { name: string; x: number; y: number; to:
 
 function FolderChip({ active, onClick, label, count, onRename, onDelete, drop }: { active: boolean; onClick: () => void; label: string; count: number; onRename?: () => void; onDelete?: () => void; drop?: Record<string, string | undefined> }) {
   return (
-    <span {...drop} className={cx('group inline-flex h-8 items-center rounded-lg border text-[0.86rem] transition-colors', DROP_RING, active ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line bg-surface text-ink hover:border-[color-mix(in_oklab,var(--ink)_22%,transparent)]')}>
-      <button onClick={onClick} className="inline-flex h-full items-center gap-1.5 pr-2 pl-2.5 font-medium">
-        {onRename ? <FolderIcon className="size-3.5" /> : <Layers className="size-3.5" />}
-        {label}
+    <span {...drop} className={cx('group inline-flex h-8 max-w-full min-w-0 items-center rounded-lg border text-[0.86rem] transition-colors', DROP_RING, active ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line bg-surface text-ink hover:border-[color-mix(in_oklab,var(--ink)_22%,transparent)]')}>
+      <button onClick={onClick} className="inline-flex h-full min-w-0 items-center gap-1.5 pr-2 pl-2.5 font-medium" title={label}>
+        {onRename ? <FolderIcon className="size-3.5 shrink-0" /> : <Layers className="size-3.5 shrink-0" />}
+        <span className="max-w-[16rem] truncate">{label}</span>
         <span className="tabular text-muted">{count}</span>
       </button>
       {onRename && (
-        <span className="hidden items-center pr-1 group-hover:inline-flex">
+        <span className="hidden items-center pr-1 group-focus-within:inline-flex group-hover:inline-flex">
           <button onClick={onRename} className="rounded p-1 text-muted hover:text-ink" aria-label="Rename folder">
             <Pencil className="size-3" />
           </button>

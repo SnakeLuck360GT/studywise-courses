@@ -331,7 +331,7 @@ export function Learn({ deckId, cardIds }: { deckId: string; cardIds?: string[] 
         <div className="min-w-0 flex-1">
           <div className="mb-1.5 flex items-center justify-between gap-2 text-[0.85rem] text-muted">
             <span className="truncate font-semibold">{deckName}</span>
-            <span>
+            <span className="tabular shrink-0 whitespace-nowrap">
               {Math.min(idx + 1, total)} / {total}
             </span>
           </div>

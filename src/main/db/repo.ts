@@ -113,12 +113,15 @@ function toDeck(r: DeckRow): Deck {
     thresholds: json<Thresholds | null>(r.thresholds, null)
   }
 }
-export function listDecks(): (Deck & { card_count: number; due_count: number })[] {
+/** Every deck with how many cards it has, how many are due, and how many have been reviewed at least once. */
+export function listDecks(): (Deck & { card_count: number; due_count: number; reviewed_count: number })[] {
   const decks = (getDb().prepare('SELECT * FROM decks ORDER BY name COLLATE NOCASE').all() as DeckRow[]).map(toDeck)
-  const counts = getDb().prepare('SELECT deck_id, COUNT(*) n FROM cards GROUP BY deck_id').all() as { deck_id: string; n: number }[]
-  const cm = new Map(counts.map((c) => [c.deck_id, c.n]))
+  const counts = getDb()
+    .prepare('SELECT c.deck_id, COUNT(*) n, COUNT(r.last_reviewed) seen FROM cards c LEFT JOIN review_state r ON r.card_id = c.id GROUP BY c.deck_id')
+    .all() as { deck_id: string; n: number; seen: number }[]
+  const cm = new Map(counts.map((c) => [c.deck_id, c]))
   const due = dueCountsByDeck()
-  return decks.map((d) => ({ ...d, card_count: cm.get(d.id) ?? 0, due_count: due.get(d.id) ?? 0 }))
+  return decks.map((d) => ({ ...d, card_count: cm.get(d.id)?.n ?? 0, due_count: due.get(d.id) ?? 0, reviewed_count: cm.get(d.id)?.seen ?? 0 }))
 }
 export function getDeck(id: string): Deck {
   const r = getDb().prepare('SELECT * FROM decks WHERE id = ?').get(id) as DeckRow | undefined

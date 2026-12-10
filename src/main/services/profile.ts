@@ -539,7 +539,8 @@ export function checkIn(): { gains: ProfileGain[]; caughtUp: { xp: number; coins
   const run = loginDays().includes(dayBefore(today)) ? streak + 1 : 1
   const gains: ProfileGain[] = []
   const g = award(`login:${today}`, 'login', run > 1 ? `Day ${run} in a row` : 'Daily login', 0, loginCoins(run), true)
-  if (g) gains.push({ ...g, streak: run })
+  // The very first day you open it (no login before today): a welcome, not a welcome back.
+  if (g) gains.push({ ...g, streak: run, ...(loginDays().length <= 1 ? { first: true } : {}) })
   // Topics finished on another device and synced here, weeks shared before profiles existed, and walkthroughs done before they paid.
   gains.push(...topicRewards(), ...shareRewards(), ...walkRewards(), ...settle())
   return { gains: tell(gains), caughtUp }

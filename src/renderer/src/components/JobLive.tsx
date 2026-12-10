@@ -93,7 +93,7 @@ export function JobDock() {
   if (!running.length || hidden || (route.name === 'settings' && route.tab === 'jobs') || route.name === 'course' || route.name === 'week') return null
   const quiet = route.name === 'topic' || route.name === 'weektest' || route.name === 'coursetest' || route.name === 'cram' || route.name === 'walkthrough' || route.name === 'learn' || route.name === 'flashcards'
   return (
-    <div className="pop-in fixed bottom-4 left-4 z-[60] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 rounded-xl border border-line bg-surface/95 p-3 shadow-xl backdrop-blur" data-job-dock>
+    <div className="pop-in fixed bottom-4 left-4 z-40 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 rounded-xl border border-line bg-surface/95 p-3 shadow-xl backdrop-blur" data-job-dock>
       <div className="flex items-center gap-2 text-[0.78rem] font-semibold text-muted">
         <Sparkles className="size-3.5 text-accent" /> Generating
         <span className="flex-1" />

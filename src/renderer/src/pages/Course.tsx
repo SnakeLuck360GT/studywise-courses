@@ -817,7 +817,7 @@ function MissingReadingWeek({ c, onAdded }: { c: CourseFull; onAdded: () => void
   return (
     <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-[0.92rem]">
       <BookOpen className="size-4 shrink-0 text-good" />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 basis-56">
         <span className="font-semibold">There’s no Week {READING_WEEK}.</span>
         <span className="text-muted"> Was it reading week? Add it as one so the weeks line up.</span>
       </span>

@@ -39,6 +39,12 @@ function Row({ title, sub, last, best, action }: { title: string; sub?: string; 
   )
 }
 
+/** The buttons under a section, with a line above them; nothing at all when there are none. */
+function Footer({ children }: { children: React.ReactNode[] }) {
+  const shown = children.filter(Boolean)
+  return shown.length ? <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">{shown}</div> : null
+}
+
 function Section({ icon, title, count, children, footer }: { icon: React.ReactNode; title: string; count?: string; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
     <Card className="flex min-w-0 flex-col">
@@ -48,7 +54,7 @@ function Section({ icon, title, count, children, footer }: { icon: React.ReactNo
         {count && <span className="text-[0.82rem] text-muted">{count}</span>}
       </div>
       <div className="flex-1">{children}</div>
-      {footer && <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">{footer}</div>}
+      {footer}
     </Card>
   )
 }
@@ -116,7 +122,7 @@ export function TestsPage({ courseId }: { courseId?: string }) {
         title="Tests"
         actions={
           courses.length > 1 && (
-            <Select value={pick} onChange={(e) => setPick(e.target.value)} className="min-w-[12rem]" aria-label="Course">
+            <Select value={pick} onChange={(e) => setPick(e.target.value)} className="w-auto max-w-[18rem] min-w-[12rem]" aria-label="Course">
               <option value="">Every course</option>
               {courses.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -173,18 +179,20 @@ export function TestsPage({ courseId }: { courseId?: string }) {
                       title="End-of-course tests"
                       count={c.tests.length ? String(c.tests.length) : undefined}
                       footer={
-                        <>
-                          {!IS_SITE && (
-                            <Button size="sm" variant="outline" onClick={() => go({ name: 'coursetest', courseId: c.id, tab: 'new' })}>
-                              <Plus className="size-4" /> New test
-                            </Button>
-                          )}
-                          {c.tests.some((t) => t.to_revise) && (
-                            <Button size="sm" variant="ghost" onClick={() => go({ name: 'coursetest', courseId: c.id, tab: 'revise' })}>
-                              <RotateCcw className="size-4" /> Revise mistakes
-                            </Button>
-                          )}
-                        </>
+                        <Footer>
+                          {[
+                            !IS_SITE && (
+                              <Button key="new" size="sm" variant="outline" onClick={() => go({ name: 'coursetest', courseId: c.id, tab: 'new' })}>
+                                <Plus className="size-4" /> New test
+                              </Button>
+                            ),
+                            c.tests.some((t) => t.to_revise) && (
+                              <Button key="revise" size="sm" variant="ghost" onClick={() => go({ name: 'coursetest', courseId: c.id, tab: 'revise' })}>
+                                <RotateCcw className="size-4" /> Revise mistakes
+                              </Button>
+                            )
+                          ]}
+                        </Footer>
                       }
                     >
                       {c.tests.length ? (
@@ -227,16 +235,18 @@ export function TestsPage({ courseId }: { courseId?: string }) {
                       title="Cram papers"
                       count={papers.length ? `${done.length} of ${papers.length} done` : undefined}
                       footer={
-                        <>
-                          {nextPaper && (
-                            <Button size="sm" variant="primary" onClick={() => go({ name: 'cram', courseId: c.id, paperId: nextPaper.id, view: 'take' })}>
-                              <Play className="size-4" /> Next paper
+                        <Footer>
+                          {[
+                            nextPaper && (
+                              <Button key="next" size="sm" variant="primary" onClick={() => go({ name: 'cram', courseId: c.id, paperId: nextPaper.id, view: 'take' })}>
+                                <Play className="size-4" /> Next paper
+                              </Button>
+                            ),
+                            <Button key="cram" size="sm" variant="outline" onClick={() => go({ name: 'cram', courseId: c.id })}>
+                              Cram mode <ArrowRight className="size-4" />
                             </Button>
-                          )}
-                          <Button size="sm" variant="outline" onClick={() => go({ name: 'cram', courseId: c.id })}>
-                            Cram mode <ArrowRight className="size-4" />
-                          </Button>
-                        </>
+                          ]}
+                        </Footer>
                       }
                     >
                       {papers.length ? (
@@ -263,11 +273,15 @@ export function TestsPage({ courseId }: { courseId?: string }) {
                       title="Coding tests"
                       count={code.length ? `${code.length} questions to draw from` : undefined}
                       footer={
-                        code.length > 0 && (
-                          <Button size="sm" variant="primary" onClick={() => go({ name: 'codetest', courseId: c.id })}>
-                            <Play className="size-4" /> Start a coding test
-                          </Button>
-                        )
+                        <Footer>
+                          {[
+                            code.length > 0 && (
+                              <Button key="start" size="sm" variant="primary" onClick={() => go({ name: 'codetest', courseId: c.id })}>
+                                <Play className="size-4" /> Start a coding test
+                              </Button>
+                            )
+                          ]}
+                        </Footer>
                       }
                     >
                       {code.length ? (
@@ -290,7 +304,7 @@ export function TestsPage({ courseId }: { courseId?: string }) {
                           <p className="py-2 text-[0.88rem] text-muted">Questions from your walkthroughs against the clock, marked by running your code with the code add-ons.</p>
                         )
                       ) : (
-                        <p className="py-2 text-[0.88rem] text-muted">{c.code_lang !== null ? 'Write a coding walkthrough from a week’s page, then test yourself on it here.' : 'For coding courses: they come from coding walkthroughs.'}</p>
+                        <p className="py-2 text-[0.88rem] text-muted">{c.code_lang === null ? 'For coding courses: they come from coding walkthroughs.' : IS_SITE ? 'Coding walkthroughs are written in the Studywise app. Once one syncs here, test yourself on it.' : 'Write a coding walkthrough from a week’s page, then test yourself on it here.'}</p>
                       )}
                     </Section>
                   </div>

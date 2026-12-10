@@ -342,7 +342,7 @@ function LoginStreak({ gain, onClose }: { gain: ProfileGain; onClose: () => void
             <span className="mt-1.5 text-[1.6rem] font-bold tabular">{streak}</span>
           </div>
         </div>
-        <h2 className="text-2xl font-semibold tracking-tight">{streak === 1 ? 'Welcome back!' : milestone ? `${streak / 7} week${streak === 7 ? '' : 's'} in a row!` : `${streak} days in a row!`}</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">{streak === 1 ? (gain.first ? 'Welcome to Studywise!' : 'Welcome back!') : milestone ? `${streak / 7} week${streak === 7 ? '' : 's'} in a row!` : `${streak} days in a row!`}</h2>
         <p className="flex items-center gap-1.5 text-muted">
           {streak === 1 ? 'Today’s login' : 'Your streak'} earned <Coin /> <span className="font-semibold text-ink">{gain.coins} coins</span>
         </p>

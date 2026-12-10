@@ -56,7 +56,11 @@ function shuffled<T>(arr: T[], seed: string): T[] {
 export function ReadUnderstand({ q, onAnswer, disabled }: QProps<'read_understand'>) {
   return (
     <div className="flex flex-col gap-5">
-      {q.payload.title && <h2 className="text-[clamp(1.3rem,2.6vw,1.8rem)] leading-tight font-semibold tracking-tight">{q.payload.title}</h2>}
+      {q.payload.title && (
+        <h2 className="text-[clamp(1.3rem,2.6vw,1.8rem)] leading-tight font-semibold tracking-tight">
+          <Markdown className="[&_p]:m-0">{q.payload.title}</Markdown>
+        </h2>
+      )}
       <Markdown className="text-[1.08rem] leading-relaxed">{q.payload.explanation}</Markdown>
       {!disabled && (
         <Button variant="primary" size="lg" className="self-start" onClick={() => onAnswer({ type: 'read_understand' })}>

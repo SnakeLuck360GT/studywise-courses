@@ -311,7 +311,7 @@ export function GooNav() {
               <span>{l.label || actionText(l)}</span>
             </button>
           ) : (
-            <button key={l.id} onClick={() => navTo(ROUTES[l.id])}>
+            <button key={l.id} onClick={() => navTo(ROUTES[l.id])} aria-current={l.id === activePage ? 'page' : undefined}>
               <span>{pageLabel(l)}</span>
               {pageKey(l.id) && <Kbd className="text-muted">{keyLabel(pageKey(l.id))}</Kbd>}
             </button>

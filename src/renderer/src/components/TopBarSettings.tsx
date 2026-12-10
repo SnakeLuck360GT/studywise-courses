@@ -427,7 +427,7 @@ function Designer({ draft, onClose, onSave }: { draft: { b: CustomButton; zone: 
             <CustomTopBarButton b={cur} onClick={() => {}} />
           </div>
           <div className="flex items-center gap-2 text-[0.82rem] text-muted">
-            Hover it to see the effect · on
+            <span>Hover over it to try its effect. Background:</span>
             <Segmented
               value={stage}
               onChange={setStage}
@@ -444,17 +444,19 @@ function Designer({ draft, onClose, onSave }: { draft: { b: CustomButton; zone: 
           <div className="mb-2 text-[0.84rem] font-medium text-ink/80">Start from a look</div>
           <div className="flex flex-wrap gap-2">
             {DESIGN_PRESETS.map((p) => (
-              <CustomTopBarButton key={p.name} b={{ ...cur, label: p.name, icon: 'none', design: cleanDesign({ ...designFor('plain'), size: 'sm', ...p.design, emoji: '' }) }} onClick={() => setD({ ...designFor('plain'), ...p.design, size: d.size, emoji: d.emoji, iconSide: d.iconSide })} />
+              <CustomTopBarButton key={p.name} className="ring-1 ring-[color-mix(in_oklab,var(--ink)_18%,transparent)]" b={{ ...cur, label: p.name, icon: 'none', design: cleanDesign({ ...designFor('plain'), size: 'sm', ...p.design, emoji: '' }) }} onClick={() => setD({ ...designFor('plain'), ...p.design, size: d.size, emoji: d.emoji, iconSide: d.iconSide })} />
             ))}
           </div>
         </div>
 
-        <Segmented value={tab} onChange={setTab} options={TABS} className="self-start" />
+        <div className="-mx-1 overflow-x-auto px-1">
+          <Segmented value={tab} onChange={setTab} options={TABS} className="flex-nowrap whitespace-nowrap" />
+        </div>
 
         {tab === 'content' && (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap gap-4">
-              <Field label="Words" hint="Leave it empty for just the icon." className="min-w-[12rem] flex-1">
+              <Field label="Words" hint={`Leave it empty for just the icon. Up to ${MAX_BUTTON_LABEL} letters.`} className="min-w-[12rem] flex-1">
                 <Input value={cur.label} maxLength={MAX_BUTTON_LABEL} placeholder="e.g. My tests" onChange={(e) => setB({ ...cur, label: e.target.value })} />
               </Field>
               <Field label="Emoji instead of an icon" hint="Optional.">

@@ -37,7 +37,7 @@ export function Jobs({ embedded = false }: { embedded?: boolean }) {
     <Wrap embedded={embedded}>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-muted">Long AI jobs keep running when you close the window. Studywise Courses stays in the Dock and notifies you when they finish.</p>
-        <Button onClick={() => api.jobs.clear().then(() => api.jobs.list()).then((j) => useStore.getState().setJobs(j))}>Clear finished</Button>
+        <Button disabled={!jobs.some((j) => j.status !== 'running' && j.status !== 'queued')} onClick={() => api.jobs.clear().then(() => api.jobs.list()).then((j) => useStore.getState().setJobs(j))}>Clear finished</Button>
       </div>
       {jobs.length === 0 ? (
         <Empty title="No jobs yet">

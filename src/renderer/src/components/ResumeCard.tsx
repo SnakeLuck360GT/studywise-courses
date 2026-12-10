@@ -81,7 +81,7 @@ export function ResumeCard({ r, onContinue, onDismiss, enterKey = false }: { r: 
       <div className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-accent-ink">
         <Play className="ml-0.5 size-5" fill="currentColor" />
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-56">
         <div className="text-[0.85rem] text-muted">Pick up where you left off · {r.kind}</div>
         <div className="truncate text-[1.1rem] font-semibold tracking-[-0.01em]">{r.session.title}</div>
         <div className="text-[0.88rem] text-muted">

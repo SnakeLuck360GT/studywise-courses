@@ -36,6 +36,7 @@
   --muted: #667085;
   --line: #0e14201a;
   --accent: #2f5bea;
+  --accent-fill: #2f5bea;
   --accent-soft: #edf2ff;
   --accent-ink: #ffffff;
   --nav: #ffffffd9;
@@ -59,6 +60,8 @@
   --muted: #8b95a7;
   --line: #e8ecf31a;
   --accent: #5b84ff;
+  /* Filled in the accent (buttons, badges): a deeper blue, so white on it is readable (4.6:1); --accent stays light for text. */
+  --accent-fill: #3f6bf0;
   --accent-soft: #17213a;
   --accent-ink: #ffffff;
   --nav: #0b0e14d9;
@@ -346,15 +349,20 @@ button {
   gap: 2px;
   border-radius: 14px;
   box-shadow: 0 24px 40px -24px #0006;
+  /* Hidden (not just see-through) once it's closed, so its links are out of the Tab order. */
   transition:
     opacity 500ms var(--ease),
-    transform 600ms var(--ease);
+    transform 600ms var(--ease),
+    visibility 0s linear 600ms;
   opacity: 0;
+  visibility: hidden;
   transform: translateY(-12px) scale(0.98);
   pointer-events: none;
   z-index: 40;
 }
 .is-open .menu-panel {
+  visibility: visible;
+  transition-delay: 0s;
   opacity: 1;
   transform: none;
   pointer-events: auto;
@@ -378,6 +386,10 @@ button {
 .menu-panel > button:hover {
   background: var(--blob);
   transform: translateX(4px);
+}
+.menu-panel > button[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* ---------- motion ---------- */
@@ -848,9 +860,22 @@ h1, h2, h3 {
   padding-left: 18px;
 }
 /* Windows: no traffic lights on the left, caption buttons on the right. */
+/* Anything filled in the accent or red uses the fill shade, which white reads well on in dark too. */
+:root.dark .bg-accent {
+  background-color: var(--accent-fill);
+}
+:root.dark .hover\:bg-bad:hover {
+  background-color: #c9343b;
+}
 :root.is-win .nav-inset {
   padding-left: 10px;
   padding-right: 150px;
+}
+/* The website (and phone) have neither: the browser draws its own window. */
+:root.is-site .nav-inset,
+:root.is-mobile .nav-inset {
+  padding-left: 16px;
+  padding-right: 16px;
 }
 
 /* Progress bar with no known percent: a slow sweep. */

@@ -10,7 +10,7 @@ export function PageTitle({ eyebrow, title, children, actions }: { eyebrow?: Rea
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {eyebrow && <div className="mb-1 text-[0.85rem] text-muted">{eyebrow}</div>}
-        <h1 className="text-[clamp(1.45rem,2.4vw,1.85rem)] leading-tight font-semibold tracking-[-0.022em]">{title}</h1>
+        <h1 className="text-[clamp(1.45rem,2.4vw,1.85rem)] leading-tight font-semibold tracking-[-0.022em] [overflow-wrap:anywhere]">{title}</h1>
         {children && <div className="mt-2 max-w-2xl text-muted">{children}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

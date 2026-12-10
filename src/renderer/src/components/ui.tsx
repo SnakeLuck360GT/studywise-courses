@@ -46,7 +46,7 @@ export const Button = forwardRef<
       disabled={disabled || loading}
       title={title ?? (shortcut && typeof children === 'string' ? `${children} (${prettyKey(shortcut)})` : undefined)}
       className={cx(
-        'no-drag inline-flex shrink-0 items-center rounded-lg font-medium transition-[transform,background,filter,border-color,color] duration-200 ease-out-soft active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none select-none',
+        'no-drag inline-flex shrink-0 items-center justify-center rounded-lg font-medium transition-[transform,background,filter,border-color,color] duration-200 ease-out-soft active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none select-none',
         sizes[size],
         BTN[variant],
         className
@@ -360,7 +360,7 @@ export function Pill({ children, tone = 'neutral', className }: { children: Reac
     warn: 'bg-warn-soft text-warn',
     bad: 'bg-bad-soft text-bad'
   }
-  return <span className={cx('inline-flex items-center gap-1 rounded-md px-1.5 py-px text-[0.76rem] font-medium', tones[tone], className)}>{children}</span>
+  return <span className={cx('inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-px text-[0.76rem] font-medium whitespace-nowrap', tones[tone], className)}>{children}</span>
 }
 
 export function Spinner({ className }: { className?: string }) {

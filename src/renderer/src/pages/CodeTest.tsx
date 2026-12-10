@@ -24,6 +24,7 @@ import {
 import { EXERCISE_INFO, isCodeExercise } from '@shared/walkthrough'
 import { api, errorText } from '../lib/api'
 import { useStore, toast } from '../lib/store'
+import { IS_SITE } from '../lib/platform'
 import { installAddon, loadCodeAddons, useCodeAddons } from '../components/CodeAddons'
 import { CodeEditor } from '../components/CodeEditor'
 import { Markdown } from '../components/Markdown'
@@ -248,10 +249,15 @@ export function CodeTestPage({ courseId }: { courseId: string }) {
       <Shell>
         {back}
         <Empty icon={<CodeXml className="size-7" />} title="No coding walkthroughs yet">
-          <p>A coding test asks questions from {course.name}’s coding walkthroughs. Write a walkthrough from a week’s page first.</p>
-          <Button className="mt-4" variant="primary" onClick={() => go({ name: 'course', id: courseId })}>
-            Go to {course.name}
-          </Button>
+          <p>
+            A coding test asks questions from {course.name}’s coding walkthroughs.{' '}
+            {IS_SITE ? 'They’re written in the Studywise app; once one syncs here, you can test yourself on it.' : 'Write a walkthrough from a week’s page first.'}
+          </p>
+          {!IS_SITE && (
+            <Button className="mt-4" variant="primary" onClick={() => go({ name: 'course', id: courseId })}>
+              Go to {course.name}
+            </Button>
+          )}
         </Empty>
       </Shell>
     )
