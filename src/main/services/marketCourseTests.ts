@@ -251,3 +251,46 @@ export function addSharedTests(courseId: string, tests: unknown, author: string 
   }
   return added + addSharedCramPapers(courseId, papers)
 }
+
+// ---------------------------------------------------------------------------
+// Which marketplace tests you've added, so its course page can say so
+
+/** Each marketplace test or cram paper you've added: the course it went into and its questions' fingerprint, by `${marketCourseId}:${testId}:${author}`. */
+export const MARKET_TEST_COPIES_SETTING = 'market.testCopies'
+type TestCopy = { courseId: string; q: string }
+const questionsPrint = (questions: unknown): string => createHash('sha1').update(JSON.stringify(questions)).digest('hex')
+const copyKey = (marketCourseId: string, testId: string, author: string | null | undefined) => `${marketCourseId}:${testId}:${author ?? ''}`
+
+/** Remember that this marketplace test is in that course (it was added, or was there already). */
+export function recordTestCopy(marketCourseId: string, testId: string, author: string | null | undefined, courseId: string, questions: unknown): void {
+  const copies = getSetting<Record<string, TestCopy>>(MARKET_TEST_COPIES_SETTING, {})
+  copies[copyKey(marketCourseId, testId, author)] = { courseId, q: questionsPrint(questions) }
+  setSetting(MARKET_TEST_COPIES_SETTING, copies)
+}
+
+/**
+ * The marketplace course's tests and cram papers you have, by `${testId}:${author}`:
+ * the course each is in. One you've since deleted (or whose course is gone) isn't listed.
+ */
+export function addedCourseTests(marketCourseId: string): Record<string, string> {
+  const copies = getSetting<Record<string, TestCopy>>(MARKET_TEST_COPIES_SETTING, {})
+  const prefix = `${marketCourseId}:`
+  const prints = new Map<string, Set<string>>()
+  const printsOf = (courseId: string): Set<string> => {
+    let p = prints.get(courseId)
+    if (!p) {
+      p = new Set<string>()
+      try {
+        for (const t of listTests(courseId)) p.add(questionsPrint(t.questions))
+        for (const c of getCram(courseId).papers) p.add(questionsPrint(c.questions))
+      } catch {
+        // The course is gone.
+      }
+      prints.set(courseId, p)
+    }
+    return p
+  }
+  const out: Record<string, string> = {}
+  for (const [key, c] of Object.entries(copies)) if (key.startsWith(prefix) && printsOf(c.courseId).has(c.q)) out[key.slice(prefix.length)] = c.courseId
+  return out
+}

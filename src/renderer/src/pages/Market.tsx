@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Download, FileText, Flag, ListChecks, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronRight, Download, FileText, Flag, ListChecks, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users } from 'lucide-react'
 import { authorsText, courseTestText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketCourseTest, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
 import { NOTE_LEVELS, NOTE_LEVEL_INFO, isNoteLevel, weekNumber } from '@shared/course'
 import { api, errorText } from '../lib/api'
-import { addMarketCourseTest, addMarketWeek, testText, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
+import { addAllMarketCourseTests, addMarketCourseTest, addMarketWeek, testText, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
 import { askText, chooseDialog, confirmDialog } from '../lib/dialogs'
 import { canMergeNow } from '../lib/courseFlows'
 import { toast, useStore } from '../lib/store'
@@ -655,10 +655,33 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
       else inWeeks.set(key, { t, weeks: [w] })
     }
   }
+  // The ones you've added already (by `${id}:${author}`), and the courses they're in, so each row says so.
+  const [added, setAdded] = useState<Record<string, string>>({})
+  const [courseNames, setCourseNames] = useState<Record<string, string>>({})
+  const loadAdded = useCallback(() => {
+    void api.market
+      .addedCourseTests({ courseId: course.id })
+      .then(setAdded)
+      .catch(() => {})
+    void api.courses
+      .list()
+      .then((cs) => setCourseNames(Object.fromEntries(cs.map((c) => [c.id, c.name]))))
+      .catch(() => {})
+  }, [course.id])
+  useEffect(loadAdded, [loadAdded])
   if (!kept.length && !inWeeks.size) return null
+  const keyOf = (t: MarketCourseTest) => `${t.id}:${t.author ?? ''}`
+  const missing = kept.filter((t) => !added[keyOf(t)])
   const addTest = async (t: MarketCourseTest) => {
     setBusy(t.id)
     if (await addMarketCourseTest(course, t)) onAdded()
+    loadAdded()
+    setBusy(null)
+  }
+  const addAll = async () => {
+    setBusy('all')
+    if (await addAllMarketCourseTests(course, missing)) onAdded()
+    loadAdded()
     setBusy(null)
   }
   const addWeek = async (w: MarketWeek) => {
@@ -681,8 +704,17 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
       t,
       weeks: t.kind === 'cram' ? [] : (t.weeks ?? []),
       where: t.kind === 'cram' ? 'cram paper' : t.weeks?.length ? `for ${t.weeks.join(', ')}` : 'the whole course',
-      action: (
-        <Button size="sm" variant="primary" loading={busy === t.id} onClick={() => void addTest(t)}>
+      action: added[keyOf(t)] ? (
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5 text-[0.86rem] font-medium text-good">
+            <CheckCircle2 className="size-4" /> Added to {courseNames[added[keyOf(t)]] ?? 'your course'}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => go({ name: 'coursetest', courseId: added[keyOf(t)], tab: t.kind === 'cram' ? 'cram' : 'tests' })}>
+            Open
+          </Button>
+        </span>
+      ) : (
+        <Button size="sm" variant="primary" loading={busy === t.id} disabled={busy === 'all'} onClick={() => void addTest(t)}>
           <Download className="size-4" /> Add to my course
         </Button>
       )
@@ -727,6 +759,11 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
           <ListChecks className="size-5 text-accent" /> End-of-course tests{papers ? ' and cram papers' : ''}
         </h2>
         <span className="flex-1" />
+        {missing.length > 1 && (
+          <Button size="sm" variant="primary" loading={busy === 'all'} disabled={!!busy && busy !== 'all'} onClick={() => void addAll()} title="Add every test and cram paper kept with this course that you don't have yet">
+            <Download className="size-4" /> Add all ({missing.length})
+          </Button>
+        )}
         {items.length > 1 && (
           <Segmented
             value={sort}

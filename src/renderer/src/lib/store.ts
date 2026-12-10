@@ -39,7 +39,7 @@ export type Route =
    * or guessed and revision guides from them ('revise'), and setting up a new one ('new').
    * testId: take that test straight away (carrying on a go in progress).
    */
-  | { name: 'coursetest'; courseId: string; tab?: 'tests' | 'revise' | 'new'; testId?: string }
+  | { name: 'coursetest'; courseId: string; tab?: 'tests' | 'cram' | 'revise' | 'new'; testId?: string }
   | { name: 'cram'; courseId: string; paperId?: string; view?: 'take' | 'review'; from?: 'tests' }
   /** A week's coding walkthrough (with topicId, one topic's): explain, show, then you try. */
   | { name: 'walkthrough'; courseId: string; weekId: string; topicId?: string }

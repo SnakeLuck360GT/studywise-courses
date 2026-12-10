@@ -73,7 +73,7 @@ export function CramPage({ courseId, paperId, open, from }: { courseId: string; 
   const [error, setError] = useState<string | null>(null)
   // Opened at a paper (from the end-of-course tests list): start it or go over it, and leaving goes back there.
   const [view, setView] = useState<View>(paperId && open ? (open === 'take' ? { name: 'take', paperId } : { name: 'review', paperId }) : { name: 'home' })
-  const home = () => (from === 'tests' ? go({ name: 'coursetest', courseId, tab: 'tests' }) : setView({ name: 'home' }))
+  const home = () => (from === 'tests' ? go({ name: 'coursetest', courseId, tab: 'cram' }) : setView({ name: 'home' }))
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const writing = runningJob(jobs, 'course_cram', 'courseId', courseId)
 

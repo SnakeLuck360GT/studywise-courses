@@ -58,6 +58,7 @@ export function siteHandlers(emit: (ev: unknown) => void): Record<string, Fn> {
     'market.published': () => market.publishedWeeks(),
     'market.copies': () => market.copies(),
     'market.linkedCourses': (i: { ids: string[] }) => market.linkedCourses(i.ids),
+    'market.addedCourseTests': (i: { courseId: string }) => market.addedCourseTests(i.courseId),
     'market.news': () => market.news(),
     'market.seeNews': async (i: { id: string }) => market.seeNews(await market.getCourse(i.id)),
     'market.announcement': () => market.announcement(),

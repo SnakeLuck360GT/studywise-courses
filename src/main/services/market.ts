@@ -15,7 +15,7 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
-import { addSharedTests, courseTestsOn, setTestsKeptOnCourse, testsForWeek, testsHash, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
+import { addSharedTests, addedCourseTests, courseTestsOn, recordTestCopy, setTestsKeptOnCourse, testsForWeek, testsHash, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
 import { AUTO_PUBLISH_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
@@ -1146,8 +1146,12 @@ export function sendExistingCourseTests(): void {
 export async function addCourseTest(marketCourseId: string, testId: string, courseId: string, author?: string): Promise<number> {
   localCourse(courseId)
   const r = await request<{ test: SharedCourseTest }>(`/api/courses/${encodeURIComponent(marketCourseId)}/tests/${encodeURIComponent(testId)}`)
-  return addSharedTests(courseId, [r.test], author ?? null)
+  const n = addSharedTests(courseId, [r.test], author ?? null)
+  recordTestCopy(marketCourseId, testId, author, courseId, r.test.questions)
+  return n
 }
+
+export { addedCourseTests }
 
 /** A downloaded course's whole-course tests join the course they went into (never stops the download). */
 async function addCourseTestsOf(marketCourseId: string, courseId: string): Promise<number> {

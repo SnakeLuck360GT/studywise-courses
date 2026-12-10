@@ -87,7 +87,7 @@ import { ExampleBank } from '../components/ExampleBank'
 import { TopicStrengths } from '../components/TopicStrengths'
 import { testResults, topicScores, type Cram, type CramPaper } from '@shared/cram'
 
-type Tab = 'tests' | 'revise' | 'new'
+type Tab = 'tests' | 'cram' | 'revise' | 'new'
 type View =
   /** One of the tabs; on "new", the setup or the plan; on "revise", which test's questions (null: every test). */
   | { kind: 'tab'; tab: Tab; sub?: 'setup' | 'plan'; testId?: string | null }
@@ -270,9 +270,10 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
 
   const tabNow: Tab = current.kind === 'tab' ? current.tab : 'tests'
   const toRevise = log.filter((m) => m.status !== 'fixed').length
+  const paperCount = cram?.papers.filter((p) => p.questions.length).length ?? 0
   const tabs = (
+    <div className="no-scrollbar -mx-4 mb-7 overflow-x-auto px-4 sm:mx-0 sm:px-0">
     <Segmented
-      className="mb-7"
       value={tabNow}
       onChange={(t) => setView({ kind: 'tab', tab: t })}
       options={[
@@ -280,7 +281,15 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
           value: 'tests' as Tab,
           label: (
             <span className="flex items-center gap-1.5">
-              <History className="size-4" /> Your tests{tests.length ? ` · ${tests.length}` : ''}
+              <History className="size-4" /> Tests{tests.length ? ` · ${tests.length}` : ''}
+            </span>
+          )
+        },
+        {
+          value: 'cram' as Tab,
+          label: (
+            <span className="flex items-center gap-1.5">
+              <Timer className="size-4" /> Cram papers{paperCount ? ` · ${paperCount}` : ''}
             </span>
           )
         },
@@ -306,6 +315,7 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
             ])
       ]}
     />
+    </div>
   )
 
   if (tabNow === 'tests')
@@ -327,6 +337,23 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
         />
       </Shell>
     )
+
+  if (tabNow === 'cram') {
+    const papers = cram?.papers.filter((p) => p.questions.length) ?? []
+    return (
+      <Shell>
+        {header('End-of-course tests', 'Cram papers are timed past papers, each aimed at what you got wrong before: sit one against the clock, then go over every mistake. Cram mode writes them.')}
+        {tabs}
+        <CramSection papers={papers} onOpen={(paperId, view) => go({ name: 'cram', courseId: c.id, paperId, view, from: 'tests' })} onCram={() => go({ name: 'cram', courseId: c.id })} />
+        <div className="mt-8">
+          <TopicStrengths
+            scores={topicScores([...papers.filter((p) => p.result), ...testResults([...tests, ...weekTests])])}
+            note="From your cram papers and your latest go at each end-of-course and end-of-week test. The next paper asks most about the weak ones."
+          />
+        </div>
+      </Shell>
+    )
+  }
 
   if (tabNow === 'revise')
     return (
@@ -390,11 +417,9 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
         c={c}
         setup={draft.setup}
         hasPlan={!!draft.plan}
-        hasTest={tests.length > 0}
         onChange={(s) => edit((d) => ({ ...d, setup: s }))}
         onPlan={() => void plan()}
         onOpenPlan={() => setView({ kind: 'tab', tab: 'new', sub: 'plan' })}
-        onOpenTest={toTests}
       />
     </Shell>
   )
@@ -543,8 +568,6 @@ function TestHistory({
         )}
       </section>
 
-      <CramSection papers={papers} onOpen={(paperId, view) => go({ name: 'cram', courseId: c.id, paperId, view, from: 'tests' })} onCram={() => go({ name: 'cram', courseId: c.id })} />
-
       <TopicStrengths scores={scores} note="From your cram papers and your latest go at each end-of-course and end-of-week test. Cram papers ask most about the weak ones." />
     </div>
   )
@@ -594,15 +617,12 @@ function CramSection({ papers, onOpen, onCram }: { papers: CramPaper[]; onOpen: 
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-[1.05rem] font-semibold tracking-tight">Cram papers</h2>
-        <span className="text-[0.86rem] text-muted">Timed past papers, each aimed at what you got wrong before.</span>
-        <span className="flex-1" />
-        <Button size="sm" variant="soft" onClick={onCram}>
-          <Timer className="size-4" /> {papers.length ? 'Cram mode' : 'Try cram mode'}
+        <Button variant="primary" onClick={onCram}>
+          <Timer className="size-4" /> {papers.length ? 'Cram mode: write a paper' : 'Try cram mode'}
         </Button>
       </div>
       {!papers.length ? (
-        <p className="rounded-xl border border-dashed border-line px-5 py-4 text-[0.9rem] text-muted">No cram papers yet. Cram mode writes a paper that fits the time you have (or one a day until the exam), you sit it against the clock, then go over every mistake.</p>
+        <p className="rounded-xl border border-dashed border-line px-5 py-4 text-[0.9rem] text-muted">No cram papers yet. Ones that come with the course from the marketplace show up here too. Cram mode writes a paper that fits the time you have (or one a day until the exam), you sit it against the clock, then go over every mistake.</p>
       ) : (
         <>
           {ready.length > 0 && <h3 className="text-[0.84rem] font-semibold text-muted">Ready to sit</h3>}
@@ -1067,20 +1087,16 @@ function SetupForm({
   c,
   setup,
   hasPlan,
-  hasTest,
   onChange,
   onPlan,
-  onOpenPlan,
-  onOpenTest
+  onOpenPlan
 }: {
   c: CourseFull
   setup: CourseTestSetup
   hasPlan: boolean
-  hasTest: boolean
   onChange: (s: CourseTestSetup) => void
   onPlan: () => void
   onOpenPlan: () => void
-  onOpenTest: () => void
 }) {
   const set = (patch: Partial<CourseTestSetup>) => onChange({ ...setup, ...patch })
   const weeks = sortWeeks(c.weeks).filter((w) => w.topics.length)
@@ -1101,19 +1117,12 @@ function SetupForm({
 
   return (
     <div className="flex flex-col gap-7 pb-10">
-      {(hasPlan || hasTest) && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-4 py-3 text-[0.9rem]">
-          <span className="min-w-0 flex-1 text-muted">{hasTest ? 'Your tests stay: a new one is added to them.' : 'You have a plan from before.'}</span>
-          {hasPlan && (
-            <Button size="sm" variant="ghost" onClick={onOpenPlan}>
-              Open the plan
-            </Button>
-          )}
-          {hasTest && (
-            <Button size="sm" variant="soft" onClick={onOpenTest}>
-              Your tests
-            </Button>
-          )}
+      {hasPlan && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent-soft/40 px-4 py-3 text-[0.9rem]">
+          <span className="min-w-0 flex-1">You have a plan from before.</span>
+          <Button size="sm" variant="soft" onClick={onOpenPlan}>
+            Open the plan
+          </Button>
         </div>
       )}
 
