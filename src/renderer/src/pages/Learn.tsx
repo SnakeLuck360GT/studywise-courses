@@ -51,6 +51,8 @@ export function Learn({ deckId, cardIds }: { deckId: string; cardIds?: string[] 
   const [actions, setActions] = useState<CustomAction[]>([])
   const [deckName, setDeckName] = useState('')
   const loading = useRef(new Set<number>())
+  // The session batches are for: one still coming in for a session since restarted is dropped.
+  const live = useRef<string | null>(null)
   const [restartKey, setRestartKey] = useState(0)
   // Home offers Continue for a Learn session you quit before the end (it starts a new one on the deck).
   useAwayReminder(!!session && !error && !finished, `You're partway through ${deckName || 'a session'}. Come back and finish it.`)
@@ -62,12 +64,14 @@ export function Learn({ deckId, cardIds }: { deckId: string; cardIds?: string[] 
       loading.current.add(b)
       try {
         const qs = await api.learn.batch({ sessionId: sid, batch: b })
+        if (live.current !== sid) return
         setQuestions((cur) => {
           const next = [...cur]
           qs.forEach((q, i) => (next[b * BATCH + i] = q))
           return next
         })
       } catch (e) {
+        if (live.current !== sid) return
         loading.current.delete(b)
         setError(errorText(e))
       }
@@ -78,6 +82,7 @@ export function Learn({ deckId, cardIds }: { deckId: string; cardIds?: string[] 
   useEffect(() => {
     let alive = true
     loading.current = new Set()
+    live.current = null
     setQuestions([])
     setOrder([])
     setSlots({})
@@ -91,6 +96,7 @@ export function Learn({ deckId, cardIds }: { deckId: string; cardIds?: string[] 
       .start({ deckId, cardIds })
       .then((s) => {
         if (!alive) return
+        live.current = s.sessionId
         setSession({ id: s.sessionId, total: s.total, settings: s.settings })
         setQuestions(Array(s.total).fill(undefined))
         setOrder(Array.from({ length: s.total }, (_, i) => ({ base: i, retry: 0 })))
