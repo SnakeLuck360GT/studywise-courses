@@ -1,7 +1,9 @@
 import type { RunResult } from './codeAddons'
 import { addonFor, type CodeAddonId } from './codeAddons'
 import { expectedRuns, markBlanks, markCode, markPredict, type Runner } from './codeMark'
-import { checkBlanks, checkCode, checkOutput, isCodeExercise, starterOf, type Exercise, type QuickCheck, type Walkthrough } from './walkthrough'
+import { checkBlanks, checkCode, checkOutput, cleanExercise, isCodeExercise, starterOf, type ExampleDb, type Exercise, type QuickCheck, type Walkthrough } from './walkthrough'
+import { CODE_MARKS, courseTestMarks, type CodeQuestionAnswer, type CourseTestCode } from './course'
+import type { Mark } from './questions'
 
 // Coding tests: questions taken from a course's coding walkthroughs (the
 // exercises its steps already have), asked one after another against the clock
@@ -169,4 +171,78 @@ export function codeTestSummary(goes: CodeTestGo[] | undefined): { goes: number;
   const list = goes ?? []
   const ratio = (g: CodeTestGo) => g.score / Math.max(1, g.total)
   return { goes: list.length, last: list.at(-1) ?? null, best: list.reduce<CodeTestGo | null>((b, g) => (!b || ratio(g) >= ratio(b) ? g : b), null) }
+}
+
+// ---------------------------------------------------------------------------
+// Coding questions in end-of-course tests and cram papers (see CourseTestCode)
+
+/** What a coding question runs on, in the shape the marking reads. */
+export const questionWalk = (q: Pick<CourseTestCode, 'language' | 'databases'>): Walkthrough => ({
+  language: q.language,
+  title: '',
+  intro: '',
+  ...(q.databases?.length ? { databases: q.databases } : {}),
+  steps: [],
+  written_at: '',
+  progress: { step: 0, done: [] }
+})
+
+/** A coding question Claude wrote, tidied (null when it can't be asked). Only the database it uses is kept with it. */
+export function codeQuestionFrom(
+  ai: { language: string; exercise: Exercise; marks: number; topic: string },
+  databases: ExampleDb[] | undefined,
+  fallbackLanguage = ''
+): CourseTestCode | null {
+  const e = cleanExercise(ai.exercise)
+  const language = ai.language.trim() || fallbackLanguage
+  if (!e || !language) return null
+  const db = databases?.length ? (databases.find((d) => d.name === e.db?.trim()) ?? databases[0]) : null
+  const topic = ai.topic.trim()
+  return {
+    type: 'code',
+    q: e.task,
+    language,
+    exercise: e,
+    ...(db ? { databases: [db] } : {}),
+    marks: Math.max(CODE_MARKS.min, Math.min(CODE_MARKS.max, Math.round(ai.marks) || CODE_MARKS.usual)),
+    ...(e.hint ? { hint: e.hint } : {}),
+    ...(topic ? { topic } : {})
+  }
+}
+
+export const emptyCodeQuestionAnswer = (q: CourseTestCode): CodeQuestionAnswer => ({ type: 'code', ...blankAnswer(q.exercise) })
+
+/** What you put for a coding question, in words (your code, your blanks, or your output). */
+export function codeAnswerText(q: CourseTestCode, a: Pick<CodeQuestionAnswer, 'code' | 'blanks' | 'output'> | null | undefined): string {
+  if (!a || unanswered(q.exercise, a)) return ''
+  const e = q.exercise
+  if (e.kind === 'fill') return a.blanks.map((b, i) => `${i + 1}. ${b.trim() || '(blank)'}`).join('\n')
+  if (e.kind === 'predict') return a.output
+  return a.code
+}
+
+/** The right answer to a coding question, in words. */
+export function codeRightAnswer(q: CourseTestCode): string {
+  const e = q.exercise
+  if (e.kind === 'fill') return e.blanks.map((b, i) => `${i + 1}. ${b.answer}`).join('\n')
+  if (e.kind === 'predict') return e.output
+  return e.solution
+}
+
+/** Marks a coding question: all its marks when it's right, none when it isn't. */
+export async function markCodeQuestion(q: CourseTestCode, a: CodeQuestionAnswer, run: Runner | null): Promise<{ mark: Mark; marked: CodeMarked }> {
+  const marked = await markCodeAnswer({ walk: questionWalk(q), exercise: q.exercise }, a, run)
+  const ok = marked.check.ok
+  const of = courseTestMarks(q)
+  const detail = [marked.check.message, marked.ran ? '' : run ? '' : 'Checked without running (the code add-on isn’t installed here).'].filter(Boolean).join(' ')
+  return {
+    mark: { score: ok ? 10 : 0, verdict: ok ? 'correct' : 'incorrect', detail: { short_feedback: detail, marks: { got: ok ? of : 0, total: of } }, by: 'code' } as Mark,
+    marked
+  }
+}
+
+/** Whether a code question's language can be run on this device, given the add-ons installed. */
+export const canRunLanguage = (language: string, installed: (id: CodeAddonId) => boolean): boolean => {
+  const a = addonFor(language)
+  return !!a && installed(a)
 }

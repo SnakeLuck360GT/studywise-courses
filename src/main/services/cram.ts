@@ -11,25 +11,23 @@ import {
   CRAM_PAPERS_KEPT,
   cleanCramSetup,
   clampMinutes,
+  daysUntil,
   defaultCramSetup,
-  essayTopics,
+  diagnosticShape,
   makePlan,
   paperShape,
   shapeText,
-  shareOut,
-  topicScores,
-  topicWeights,
-  testResults,
   type Cram,
   type CramPaper,
   type CramResult,
   type CramSetup
 } from '@shared/cram'
-import { courseTestQuestions, courseTestSource, courseTestTopics, ensureWeekDeck, priorityInstructions } from './course'
-import { examplesForAI } from './examples'
+import { dueChecks, isSure, planPaper, topicMastery } from '@shared/mastery'
+import { checkCodeQuestions, courseLanguage, courseTestQuestions, courseTestSource, courseTestTopics, ensureWeekDeck, getCourse, planKindText, priorityInstructions, styleText } from './course'
+import { testExamplesForAI } from './examples'
 import { listTracker } from './liveProgress'
 import { testDone } from './profile'
-import { listTests, listWeekTests } from './courseTestStore'
+import { askedQuestions, courseEvidence, courseTopicTitles } from './mastery'
 
 function courseInfo(courseId: string): { name: string; module: string; level: string; cram: Cram } {
   const r = getDb().prepare('SELECT name, module, level, cram FROM courses WHERE id = ?').get(courseId) as { name: string; module: string; level: string; cram: string | null } | undefined
@@ -77,59 +75,58 @@ const clip = (s: string, n: number) => {
 
 /**
  * Write a paper for a sitting of so many minutes, for a day of the plan or a
- * one-off. Its questions are shared between the topics by how you've done:
- * weak topics most, then ones not tested yet.
+ * one-off, planned from the course's topic map (see src/shared/mastery.ts):
+ * about half on what you need most, a quarter re-checking earlier questions
+ * that are due (guesses, misses, and right answers whose gap is up), and a
+ * quarter on topics not tested lately. A diagnostic is quicker: one multiple
+ * choice question on each topic, to map what you know.
  */
-export async function writeCramPaper(courseId: string, input: { minutes: number; day: string | null }, ctx: JobContext): Promise<{ questions: number; paperId: string }> {
+export async function writeCramPaper(courseId: string, input: { minutes: number; day: string | null; diagnostic?: boolean }, ctx: JobContext): Promise<{ questions: number; paperId: string }> {
   const course = courseInfo(courseId)
   ctx.meta({ courseId })
   const setup = withCourseWeeks(courseId, course.cram.setup)
   const weeks = courseTestTopics(courseId, setup)
   if (!weeks.length) throw new Error('Plan some weeks first: papers are made from their topics.')
-  const minutes = clampMinutes(input.minutes)
-  const shape = paperShape(minutes, setup.kinds, setup.wholeClock)
+  const full = getCourse(courseId)
+  const titles = courseTopicTitles(full, setup.weekIds)
+  const diagnostic = !!input.diagnostic
+  const shape = diagnostic ? diagnosticShape(titles.length) : paperShape(clampMinutes(input.minutes), setup.kinds, setup.wholeClock)
+  const minutes = diagnostic ? shape.answerMinutes : clampMinutes(input.minutes)
   const live = ctx.live ?? (() => {})
-  ctx.progress(`Writing a ${minutes}-minute paper for ${course.name}…`)
+  ctx.progress(diagnostic ? `Writing a diagnostic for ${course.name}…` : `Writing a ${minutes}-minute paper for ${course.name}…`)
   live({ stage: 'Working out what to ask…', percent: 0.03, log: [shapeText(shape)] })
 
-  const titles = [...new Set(weeks.flatMap((w) => w.topics.map((t) => t.content?.title ?? t.plan.title)))]
-  const done = course.cram.papers.filter((p) => p.result)
-  // Where you're weak: your papers, and your latest go at each end-of-course and end-of-week test.
-  const marked = [...done, ...testResults([...listTests(courseId), ...listWeekTests(courseId)])]
-  const weights = topicWeights(titles, marked)
-  const scores = new Map(topicScores(marked).map((s) => [s.topic.toLowerCase(), s]))
-  const focus = (topic: string) => {
-    const s = scores.get(topic.toLowerCase())
-    if (!s || !s.of) return 'Something exam-worthy from this topic that earlier papers haven’t asked'
-    const pct = Math.round((s.got / s.of) * 100)
-    return pct < 70 ? `Weak spot (${pct}% so far): test what I've been getting wrong, asked a new way` : 'An exam-worthy point from this topic not asked before'
-  }
-  const lines = [
-    ...shareOut(shape.mcq, weights).map((t) => `Multiple choice · ${t} · ${focus(t)}`),
-    ...essayTopics(shape.essays.length, weights).map((t, i) => `Essay, ${shape.essays[i]} mark${shape.essays[i] === 1 ? '' : 's'} · ${t} · ${focus(t)}`)
-  ]
-  const plan = lines.map((l, i) => `${i + 1}. ${l}`).join('\n')
+  // The topic map: everything marked on the course (papers, tests, coding tests), and the questions due again.
+  const at = new Date()
+  const mastery = topicMastery(titles, courseEvidence(courseId, full, course.cram), at)
+  const due = dueChecks(askedQuestions(course.cram), { now: at, daysToExam: daysUntil(full.exam_date, at) })
+  const { lines, why } = planPaper({ mcq: shape.mcq, code: shape.code, essays: shape.essays, mastery, due, diagnostic, now: at })
+  if (!lines.length) throw new Error('There’s nothing to ask about yet.')
+  const language = lines.some((l) => l.kind === 'code') ? courseLanguage(courseId) : ''
+  const plan = lines.map((l, i) => `${i + 1}. ${planKindText({ kind: l.kind, marks: l.marks })} · ${l.topic} · ${l.focus}`).join('\n')
 
-  // What you got wrong before (to test again, worded differently), and everything asked before (not to repeat).
-  const missed = done
-    .slice(-6)
-    .flatMap((p) => p.questions.filter((_, i) => (p.result!.answers[i]?.got ?? 0) < (p.result!.answers[i]?.of ?? 1)))
-    .slice(-15)
+  // Earlier questions, so new ones aren't copies (re-checks ask the same idea in new words).
   const asked = course.cram.papers.slice(-6).flatMap((p) => p.questions)
   const cramNote = [
-    `This is a timed past paper for exam practice: ${shape.answerMinutes} minutes to answer, at about a mark a minute. Make it feel like the real exam.`,
-    missed.length ? `Questions I got wrong in earlier papers. Test the same ideas again, worded differently (never copy them):\n${missed.map((q) => `- ${clip(q.q, 220)}`).join('\n')}` : '',
-    asked.length ? `Questions in my earlier papers. Don't ask any of them again:\n${asked.slice(-60).map((q) => `- ${clip(q.q, 140)}`).join('\n')}` : ''
+    diagnostic
+      ? `This is a quick diagnostic, not a full paper: ${shape.mcq} multiple choice question${shape.mcq === 1 ? '' : 's'}, one per topic, ${shape.answerMinutes} minutes. Each should test the one idea a student most needs from that topic, at a fair exam level, so getting it right or wrong says whether they know the topic.`
+      : `This is a timed past paper for exam practice: ${shape.answerMinutes} minutes to answer, at about a mark a minute. Make it feel like the real exam.`,
+    asked.length
+      ? `Questions in my earlier papers. Never copy their wording. A line of the plan marked "Re-check" asks the same idea as the question it quotes, in new words and from another angle; otherwise ask about something they didn't:\n${asked
+          .slice(-60)
+          .map((q) => `- ${clip(q.q, 140)}`)
+          .join('\n')}`
+      : ''
   ]
     .filter(Boolean)
     .join('\n\n')
 
   live({ stage: 'Reading the course notes…', percent: 0.06 })
   const source = await courseTestSource(weeks, courseId)
-  const examples = examplesForAI(courseId)
-  const has = (k: string) => lines.some((l) => l.startsWith(k))
+  const withCode = lines.some((l) => l.kind === 'code')
+  const examples = testExamplesForAI(courseId, undefined, withCode)
   const like = examples.text ? 'Exactly like the example questions (and screenshots), as if from the same past papers.' : 'Exam-style.'
-  const style = [has('Multiple') ? `Multiple choice: ${like}` : '', has('Essay') ? `Essay: ${like}` : ''].filter(Boolean).join('\n')
+  const style = styleText({ style: { mcq: like, essay: like, code: like }, questions: lines }, language)
 
   // As hard as the examples; with none, medium.
   const level = setup.difficulty === 'examples' && !examples.text ? 'medium' : setup.difficulty
@@ -152,11 +149,28 @@ export async function writeCramPaper(courseId: string, input: { minutes: number;
     onEvent: listTracker(live, 0.1, 0.96, { key: 'q', expected: lines.length, noun: 'question' })
   }).finally(examples.done)
   live({ stage: 'Checking the questions…', percent: 0.97 })
-  const questions = courseTestQuestions(r.data)
+  const written = courseTestQuestions(r.data, language)
+  // Which earlier question each re-check is of: by place in the plan, kept with the question's wording.
+  const recheckOf = new Map<string, string>()
+  if (written.length === lines.length) written.forEach((q, i) => lines[i].recheck && recheckOf.set(q.q, lines[i].recheck!))
+  const { questions } = await checkCodeQuestions(written, ctx.signal)
   if (!questions.length) throw new Error('Claude didn’t write any usable questions. Try again.')
-  // Multiple choice first, then the essays, like a real paper.
-  const ordered = [...questions.filter((q) => q.type === 'mcq'), ...questions.filter((q) => q.type !== 'mcq')]
-  const paper: CramPaper = { id: uid(), minutes, answerMinutes: shape.answerMinutes, day: input.day, questions: ordered, written_at: now(), result: null }
+  // Multiple choice first, then coding, then the essays, like a real paper.
+  const rank = { mcq: 0, code: 1, explain: 2 }
+  const ordered = [...questions].sort((a, b) => rank[a.type] - rank[b.type])
+  const rechecks = ordered.map((q) => recheckOf.get(q.q) ?? null)
+  const paper: CramPaper = {
+    id: uid(),
+    minutes,
+    answerMinutes: shape.answerMinutes,
+    day: input.day,
+    questions: ordered,
+    written_at: now(),
+    result: null,
+    ...(diagnostic ? { diagnostic: true } : {}),
+    ...(why ? { why } : {}),
+    ...(rechecks.some(Boolean) ? { rechecks } : {})
+  }
   // A day's paper not yet done is replaced by the new one.
   const cur = getCram(courseId)
   const papers = [...cur.papers.filter((p) => !(input.day && p.day === input.day && !p.result)), paper].slice(-CRAM_PAPERS_KEPT)
@@ -172,7 +186,13 @@ export function saveCramResult(courseId: string, paperId: string, result: CramRe
   const answers = p.questions.map((q, i) => {
     const a = result.answers[i]
     const of = courseTestMarks(q)
-    return { got: Math.max(0, Math.min(of, Math.round(a?.got ?? 0))), of, answer: (a?.answer ?? '').slice(0, 20_000), feedback: (a?.feedback ?? '').slice(0, 4000) }
+    return {
+      got: Math.max(0, Math.min(of, Math.round(a?.got ?? 0))),
+      of,
+      answer: (a?.answer ?? '').slice(0, 20_000),
+      feedback: (a?.feedback ?? '').slice(0, 4000),
+      ...(isSure(a?.sure) && a.sure !== 'sure' ? { sure: a.sure } : {})
+    }
   })
   const clean: CramResult = {
     score: answers.reduce((n, a) => n + a.got, 0),

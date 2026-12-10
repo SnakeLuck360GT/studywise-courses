@@ -6,6 +6,7 @@
 // course's log of questions to revise, by week and topic, and Claude can turn
 // that log into a revision guide (notes on exactly what you got wrong).
 
+import { codeAnswerText, codeRightAnswer } from './codeTest'
 import { courseTestMarks, isMultiSelect, mcqAnswers, reorderMcq, type CourseAnswer, type CourseTestQuestion, type CourseTestSetup } from './course'
 import type { Mark } from './questions'
 
@@ -261,8 +262,13 @@ export function groupMistakes(items: MistakeItem[]): { week: string; weekId: str
 export function rightAnswer(q: CourseTestQuestion): string {
   if (q.type === 'mcq') return mcqAnswers(q).map((k) => q.options[k] ?? '').join('; ')
   if (q.type === 'explain') return q.points.map((p) => `- ${p}`).join('\n')
+  if (q.type === 'code') return codeRightAnswer(q)
   return ''
 }
+
+/** "Multiple choice", "Select all that apply", "Essay, 6 marks", "Coding, 3 marks" */
+export const questionKindText = (q: CourseTestQuestion): string =>
+  q.type === 'mcq' ? (isMultiSelect(q) ? 'Select all that apply' : 'Multiple choice') : `${q.type === 'code' ? 'Coding' : 'Essay'}, ${courseTestMarks(q)} marks`
 
 /**
  * The log as the revision-guide prompt reads it: grouped by week and topic,
@@ -283,12 +289,12 @@ export function mistakesForPrompt(items: MistakeItem[]): string {
                 m.status === 'guessed' || (!isMiss(m.lastMiss) && m.lastMiss.guessed)
                   ? 'GUESSED (right, but I wasn’t sure)'
                   : m.lastMiss.answer.trim()
-                    ? q.type === 'explain'
+                    ? q.type !== 'mcq'
                       ? `WRONG (${m.lastMiss.got}/${m.lastMiss.of} marks)`
                       : 'WRONG'
                     : 'LEFT BLANK'
               const times = m.wrong + m.guessed > 1 ? ` · missed or guessed ${m.wrong + m.guessed} times in ${m.goes} goes` : ''
-              const lines = [`Q${n}. [${q.type === 'mcq' ? (isMultiSelect(q) ? 'Select all that apply' : 'Multiple choice') : `Essay, ${courseTestMarks(q)} marks`}] ${how}${times}`, `Question: ${q.type === 'mcq' || q.type === 'explain' ? q.q : ''}`]
+              const lines = [`Q${n}. [${questionKindText(q)}] ${how}${times}`, `Question: ${q.q}`]
               if (q.type === 'mcq') {
                 lines.push(`Options: ${q.options.map((o, k) => `(${String.fromCharCode(65 + k)}) ${o}`).join('  ')}`)
                 if (m.lastMiss.answer) lines.push(`I picked: ${m.lastMiss.answer}`)
@@ -298,6 +304,11 @@ export function mistakesForPrompt(items: MistakeItem[]): string {
                 lines.push(`My answer: ${m.lastMiss.answer.trim() ? m.lastMiss.answer.trim().slice(0, 2500) : '(left blank)'}`)
                 if (m.lastMiss.feedback.trim()) lines.push(`Marker's feedback: ${m.lastMiss.feedback.trim().slice(0, 1200)}`)
                 lines.push(`Mark scheme:\n${rightAnswer(q)}`)
+              } else if (q.type === 'code') {
+                const e = q.exercise
+                if (e.kind === 'fix' || e.kind === 'fill' || e.kind === 'predict') lines.push(`Code (${q.language}):\n${e.kind === 'fix' ? e.starter : e.code}`)
+                lines.push(`My answer: ${m.lastMiss.answer.trim() ? m.lastMiss.answer.trim().slice(0, 2500) : '(left blank)'}`)
+                lines.push(`Right answer:\n${rightAnswer(q)}`)
               }
               return lines.join('\n')
             })
@@ -330,14 +341,15 @@ export function dealOrder(questions: CourseTestQuestion[], rand: () => number = 
     return a
   }
   const mcqs = shuffle(questions.flatMap((q, i) => (q.type === 'mcq' ? [{ i, options: shuffle(q.options.map((_, k) => k)) }] : [])))
-  return [...mcqs, ...questions.flatMap((q, i) => (q.type === 'mcq' ? [] : [{ i }]))]
+  // Then the coding questions, then the essays, each in their order.
+  return [...mcqs, ...questions.flatMap((q, i) => (q.type === 'code' ? [{ i }] : [])), ...questions.flatMap((q, i) => (q.type === 'explain' ? [{ i }] : []))]
 }
 
 /** Marks a question got: 1 for a right multiple choice, the marks awarded for an essay. */
 export function marksGot(q: CourseTestQuestion, m: Mark | null | undefined): number {
   if (!m) return 0
   if (q.type === 'explain') return Math.max(0, Math.min(courseTestMarks(q), m.detail?.marks?.got ?? Math.round((m.score / 10) * courseTestMarks(q))))
-  return m.verdict === 'correct' ? 1 : 0
+  return m.verdict === 'correct' ? courseTestMarks(q) : 0
 }
 
 /** What you put, in words. */
@@ -346,6 +358,7 @@ function answerText(q: CourseTestQuestion, a: CourseAnswer | null): string {
   if (q.type === 'mcq' && a.type === 'multiple_choice') return q.options[a.index] ?? ''
   if (q.type === 'mcq' && a.type === 'multi_select') return [...a.indices].sort((x, y) => x - y).map((k) => q.options[k] ?? '').join('; ')
   if (a.type === 'free_answer') return a.text
+  if (q.type === 'code' && a.type === 'code') return codeAnswerText(q, a)
   return ''
 }
 
@@ -357,7 +370,12 @@ export function attemptFrom(test: Pick<SavedCourseTest, 'questions'>, p: CourseT
     const q = dealtQuestion(orig, o.options)
     const s = p.slots[pos]
     const fb = s?.mark?.detail
-    const feedback = q.type === 'explain' && fb ? [fb.short_feedback ?? '', fb.points_missing?.length ? `Missed: ${fb.points_missing.join('; ')}` : ''].filter(Boolean).join('\n') : ''
+    const feedback =
+      q.type === 'explain' && fb
+        ? [fb.short_feedback ?? '', fb.points_missing?.length ? `Missed: ${fb.points_missing.join('; ')}` : ''].filter(Boolean).join('\n')
+        : q.type === 'code' && fb?.short_feedback
+          ? fb.short_feedback
+          : ''
     return [{ i: o.i, got: marksGot(q, s?.mark), of: courseTestMarks(q), answer: answerText(q, s?.answer ?? null), feedback, guessed: !!s?.guessed }]
   })
   return { id, started_at: p.started_at, at, score: answers.reduce((n, a) => n + a.got, 0), total: answers.reduce((n, a) => n + a.of, 0), answers }

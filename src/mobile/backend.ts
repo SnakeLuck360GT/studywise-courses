@@ -13,6 +13,7 @@ import { wipeDb } from './db'
 import * as course from '../main/services/course'
 import * as dedupe from '../main/services/dedupe'
 import * as cram from '../main/services/cram'
+import * as mastery from '../main/services/mastery'
 import * as courseTests from '../main/services/courseTests'
 import * as examples from '../main/services/examples'
 import * as walk from '../main/services/walkthrough'
@@ -166,10 +167,11 @@ const local: Record<string, Fn> = {
   'courses.revisionGuides': (i: { courseId: string }) => courseTests.revisionGuides(i.courseId),
   'courses.deleteRevisionGuide': (i: { courseId: string; guideId: string }) => courseTests.deleteRevisionGuide(i.courseId, i.guideId),
   'courses.examples': (i: { courseId: string }) => examples.listExamples(i.courseId),
-  'courses.addExamples': (i: { courseId: string; items: Parameters<typeof examples.addExamples>[1] }) => examples.addExamples(i.courseId, i.items),
+  'courses.addExamples': (i: { courseId: string; items: Parameters<typeof examples.addExamples>[1]; group?: 'exam' | 'code' }) => examples.addExamples(i.courseId, i.items, i.group),
   'courses.removeExample': (i: { id: string }) => examples.removeExample(i.id),
-  'courses.setTypedExamples': (i: { courseId: string; text: string }) => examples.setTypedExamples(i.courseId, i.text),
+  'courses.setTypedExamples': (i: { courseId: string; text: string; group?: 'exam' | 'code' }) => examples.setTypedExamples(i.courseId, i.text, i.group),
   'courses.cram': (i: { courseId: string }) => cram.getCram(i.courseId),
+  'courses.topicMap': (i: { courseId: string }) => mastery.topicMap(i.courseId),
   'courses.saveCramSetup': (i: { courseId: string; setup: Parameters<typeof cram.saveCramSetup>[1] }) => cram.saveCramSetup(i.courseId, i.setup),
   'courses.makeCramPlan': (i: { courseId: string; setup: Parameters<typeof cram.makeCramPlan>[1] }) => cram.makeCramPlan(i.courseId, i.setup),
   'courses.clearCramPlan': (i: { courseId: string }) => cram.clearCramPlan(i.courseId),

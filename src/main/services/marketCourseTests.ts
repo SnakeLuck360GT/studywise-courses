@@ -14,6 +14,8 @@
 // Anyone who adds a week gets the tests in it; whole-course tests come when
 // you download the course, or add one from its page.
 
+import { AiExercise, cleanExercise } from '@shared/walkthrough'
+import type { CourseTestCode } from '@shared/course'
 import { createHash } from 'node:crypto'
 import { getDb, now, uid } from '../db'
 import { getSetting, setSetting } from '../db/repo'
@@ -170,6 +172,11 @@ export const testsHash = (tests: SharedCourseTest[] | null): string => (tests?.l
 
 /** A multiple-choice or written question as the app writes them (checked, then kept as it came, topic and all). */
 const isQuestion = (q: unknown): q is CourseTestQuestion => {
+  if (q && typeof q === 'object' && (q as { type?: unknown }).type === 'code') {
+    const c = q as Partial<CourseTestCode>
+    const e = AiExercise.safeParse(c.exercise)
+    return typeof c.q === 'string' && typeof c.language === 'string' && !!c.language.trim() && typeof c.marks === 'number' && e.success && !!cleanExercise(e.data) && (c.databases === undefined || Array.isArray(c.databases))
+  }
   const r = CourseQuestion.safeParse(q)
   return r.success && (r.data.type === 'mcq' || r.data.type === 'explain')
 }

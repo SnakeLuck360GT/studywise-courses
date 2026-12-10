@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText, ImagePlus, Upload, X } from 'lucide-react'
-import { EXAMPLE_IMAGE_EXT, EXAMPLE_TEXT_EXT, MAX_EXAMPLE_IMAGES, typedExampleId, type CourseExample } from '@shared/cram'
+import { EXAMPLE_IMAGE_EXT, EXAMPLE_TEXT_EXT, MAX_EXAMPLE_IMAGES, exampleGroup, typedExampleId, type CourseExample, type ExampleGroup } from '@shared/cram'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { IS_MOBILE } from '../lib/platform'
@@ -43,7 +43,7 @@ async function shrink(file: File): Promise<string> {
  * kept with the course, so the end-of-course test and cram papers both use
  * them, and they sync to your other devices.
  */
-export function ExampleBank({ courseId, onCount }: { courseId: string; onCount?: (n: number) => void }) {
+export function ExampleBank({ courseId, onCount, group = 'exam' }: { courseId: string; onCount?: (n: number) => void; group?: ExampleGroup }) {
   const version = useStore((s) => s.version)
   const [items, setItems] = useState<CourseExample[] | null>(null)
   const [typed, setTyped] = useState('')
@@ -52,14 +52,15 @@ export function ExampleBank({ courseId, onCount }: { courseId: string; onCount?:
   const [big, setBig] = useState<CourseExample | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const typedId = typedExampleId(courseId)
+  const typedId = typedExampleId(courseId, group)
 
   useEffect(() => {
     let live = true
     api.courses
       .examples({ courseId })
-      .then((list) => {
+      .then((all) => {
         if (!live) return
+        const list = all.filter((e) => exampleGroup(e) === group)
         setItems(list)
         // Don't overwrite what you're typing with a synced copy.
         if (!timer.current) setTyped(list.find((e) => e.id === typedId)?.data ?? '')
@@ -68,7 +69,7 @@ export function ExampleBank({ courseId, onCount }: { courseId: string; onCount?:
     return () => {
       live = false
     }
-  }, [courseId, version, typedId])
+  }, [courseId, version, typedId, group])
 
   useEffect(() => {
     if (!big) return
@@ -95,7 +96,7 @@ export function ExampleBank({ courseId, onCount }: { courseId: string; onCount?:
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       timer.current = null
-      void api.courses.setTypedExamples({ courseId, text }).catch((e) => toast(errorText(e), 'bad'))
+      void api.courses.setTypedExamples({ courseId, text, group }).catch((e) => toast(errorText(e), 'bad'))
     }, 600)
   }
 
@@ -113,7 +114,7 @@ export function ExampleBank({ courseId, onCount }: { courseId: string; onCount?:
             : { kind: 'text' as const, name: f.name, data: await f.text() }
         )
       )
-      setItems(await api.courses.addExamples({ courseId, items: out.filter((x) => x.data.trim()) }))
+      setItems((await api.courses.addExamples({ courseId, items: out.filter((x) => x.data.trim()), group })).filter((e) => exampleGroup(e) === group))
     } catch (e) {
       toast(errorText(e), 'bad')
     } finally {
@@ -154,7 +155,11 @@ export function ExampleBank({ courseId, onCount }: { courseId: string; onCount?:
         rows={6}
         value={typed}
         onChange={(e) => type(e.target.value)}
-        placeholder={'Paste example questions here, or paste a screenshot of them, e.g.\n\n1. Which of the following best describes the work function?\n   A. … B. … C. … D. …\n\n2. Explain why increasing the intensity of light below the threshold frequency does not release electrons. [4 marks]'}
+        placeholder={
+          group === 'code'
+            ? 'Paste example coding questions here, or paste a screenshot of them, e.g.\n\n1. Write a function sum_evens(xs) that returns the sum of the even numbers in a list. [4 marks]\n\n2. What does this print?\n   for i in range(3): print(i * 2)\n\n3. Write an SQL query listing each customer’s name and how many orders they have made.'
+            : 'Paste example questions here, or paste a screenshot of them, e.g.\n\n1. Which of the following best describes the work function?\n   A. … B. … C. … D. …\n\n2. Explain why increasing the intensity of light below the threshold frequency does not release electrons. [4 marks]'
+        }
         className="font-mono text-[0.88rem]"
       />
       <div className="flex flex-wrap items-center gap-2">
@@ -162,7 +167,7 @@ export function ExampleBank({ courseId, onCount }: { courseId: string; onCount?:
           {IS_MOBILE ? <ImagePlus className="size-4" /> : <Upload className="size-4" />} Add screenshots or files
         </Button>
         <span className="text-[0.82rem] text-muted">
-          {IS_MOBILE ? 'Photos or screenshots of past papers, or .md files.' : 'Screenshots of past papers (or drop or paste them here), or .md files.'} Kept with the course for its test and cram papers.
+          {IS_MOBILE ? 'Photos or screenshots of past papers, or .md files.' : 'Screenshots of past papers (or drop or paste them here), or .md files.'} Kept with the course for {group === 'code' ? 'the coding questions in its tests and cram papers' : 'its test and cram papers'}.
         </span>
         <input
           ref={fileRef}

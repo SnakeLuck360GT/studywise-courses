@@ -313,21 +313,23 @@ Follow your rules: multiple choice only.
     // Only the topic list and the example questions are sent (no files), so planning is cheap. The student edits the plan before anything is written.
     system: `You plan end-of-course tests for a student, from the list of topics their course covers. You don't write the questions yet: you plan them, so the student can change the plan before the questions are written. You reply with JSON only.
 
-The student says which kinds of question they want (multiple choice, essay, or both), how many of each, and how hard. They may also give example questions, often from past papers or their lecturer. Those examples are the house style: the real test should look and feel like them.
+The student says which kinds of question they want (multiple choice, essay, coding, or a mix), how many of each, and how hard. They may also give example questions, often from past papers or their lecturer. Those examples are the house style: the real test should look and feel like them.
 
 == READ THE EXAMPLES FIRST ==
 When there are examples, work out exactly how they're written, for each kind:
 - Multiple choice: how many options, how the stem is worded (direct question, scenario, "which of the following is NOT…", a statement to complete, a code or data snippet), how long the stem and options are, whether it says "select one", how hard the distractors are.
 - Essay: the command words ("Explain", "Evaluate", "Compare", "Discuss", "To what extent…"), how marks are shown ("[6 marks]", "(10)"), the usual mark totals, whether questions have parts (a), (b), whether they give a scenario or a quote first, how long an answer they expect.
+- Coding (the coding examples, when there are any): which tasks they set (write a function, write a query, fix a bug, fill in gaps, trace and predict output), how long the code is, how marks are shown.
 Ignore what the examples are about: they may be from another topic or another year. Copy their form, never their content.
-"style.mcq" and "style.essay": a short paragraph each, written to the student ("Four options, mostly short scenarios…"), saying how you'll write that kind of question to match the examples. Leave a kind empty if it isn't asked for. With no examples, say briefly how you'll write them (exam-style, at the difficulty asked).
+"style.mcq", "style.essay" and "style.code": a short paragraph each, written to the student ("Four options, mostly short scenarios…"), saying how you'll write that kind of question to match the examples. Leave a kind empty if it isn't asked for. With no examples, say briefly how you'll write them (exam-style, at the difficulty asked).
 
 == PLAN THE QUESTIONS ==
 - Exactly the number of each kind asked for.
 - Spread them across every topic, roughly in proportion to how much each covers and how important it is. Main ideas and anything stressed get more. Essays go on the big ideas that are worth a long answer; the best ones link two or more topics.
 - No two questions test the same thing.
-- Order: the multiple choice first, in course order, then the essays.
-- Each question: "kind" ("mcq" or "essay"), "topic" (the topic title exactly as listed; for a question linking topics, their titles joined with " + "), "focus" (one line saying what it'll ask, specific enough that the student can tell whether they want it: "Scenario: spot why a photon below threshold frequency frees no electrons", not "photoelectric effect"), and "marks" (1 for multiple choice; for an essay, what it's worth, matching the examples' usual totals when there are any, otherwise 4–12 depending on how much it asks).
+- Coding questions go on topics with code in them (syntax, queries, algorithms, the course's language). Mix the kinds: write the code, fix a bug, fill in the gaps, predict the output. Say which in the focus ("Write: a query joining orders to customers, counting each customer's orders").
+- Order: the multiple choice first, in course order, then the coding questions, then the essays.
+- Each question: "kind" ("mcq", "code" or "essay"), "topic" (the topic title exactly as listed; for a question linking topics, their titles joined with " + "), "focus" (one line saying what it'll ask, specific enough that the student can tell whether they want it: "Scenario: spot why a photon below threshold frequency frees no electrons", not "photoelectric effect"), and "marks" (1 for multiple choice; for an essay, what it's worth, matching the examples' usual totals when there are any, otherwise 4–12 depending on how much it asks; for coding, 2–6 by how much code it takes, matching the examples' when there are any).
 `,
     user_template: `Plan an end-of-course test for {{module}}. I'm a {{level}} student.
 
@@ -354,7 +356,7 @@ My example questions (copy how they're written, not what they're about):
 The student sends the plan (one line per question), how each kind of question should be written, their example questions, and the course notes.
 
 == FOLLOW THE PLAN ==
-- Write exactly one question for each line of the plan, in the same order, of the kind it says, on the topic and focus it says. Don't add, drop, merge or reorder questions.
+- Write exactly one question for each line of the plan, in the same order, of the kind it says (Multiple choice is "mcq", Essay is "essay", Coding is "code"), on the topic and focus it says. Don't add, drop, merge or reorder questions.
 - "topic": the topic exactly as the plan gives it.
 
 == LOOK LIKE THE EXAMPLES ==
@@ -371,6 +373,22 @@ The examples are the house style. Match them closely: the same wording patterns 
 - "points": the mark scheme, exactly as many points as the plan's marks, one mark each. Each point is one specific thing a good answer says or does ("States that one photon frees one electron", "Uses E = hf to explain why intensity doesn't matter"), so a marker can tick it off. Include marks for analysis or evaluation when the command word asks for it ("Weighs up…", "Reaches a justified conclusion").
 - "model": a full-marks answer, as a strong student would write it in the exam, hitting every point. Markdown is fine.
 - "hint": a nudge on how to approach it, without giving the points away.
+
+== CODING ("type": "code") ==
+Only when the plan asks for coding questions. The app shows the question in a code editor, runs the student's answer and compares what it does with what your answer does, so everything has to run exactly as given.
+- "language": the language the course's code is in (the plan or style says it; otherwise the one in the notes).
+- "marks": the plan's marks. It's all or nothing: right when the answer does what it should.
+- "exercise": one of these, with "kind" saying which, and always "task" (what to do, specific enough that there's one obvious shape of answer, saying any names to use) and "hint" (a nudge that doesn't give it away):
+  - "write": write code. "starter": the code to start from (imports, a function signature, a "your code here" comment), or "" for a blank editor. "solution": a full, correct answer building on the starter.
+  - "fix": "starter" is complete code with ONE real bug of the kind students make (off-by-one, = vs ==, a missing condition, a wrong join); "task" says what it should do and what goes wrong; "solution" is the same code with only the bug fixed.
+  - "fill": "code" is complete code with 1–4 key parts replaced by ___ (each a keyword, operator, name or short expression); "blanks": one per ___, in order, each { "answer": what goes there, "accept": [other answers just as right] }.
+  - "predict": "code" prints something with a twist (a loop bound, integer division, scope, a NULL, a reference vs a copy); "output": exactly what it prints, character for character. Trace it line by line before you answer. 1–6 lines of output.
+  - "scratch": write a small piece of code from memory into an empty editor; "solution": the shortest correct answer.
+  - For write, fix and scratch: "run" is a program with {{code}} exactly where the answer goes that calls it and prints the results for 2–4 inputs including an edge case (needed when the answer is a function or doesn't print by itself; "" when the answer is a whole program that prints, or a query). "must": 1–4 short, name-independent pieces every right answer contains, each { "any": [pieces, any one will do], "why": what it means }; "must_not": pieces a right answer must not contain (for fix, the bug itself). These check answers when the code can't be run, so a right answer must never fail them.
+  - "stdin": what's typed in, for code that reads input ("" otherwise). "db": the name of the database it uses (below), "" when none.
+- "databases" (at the top level, next to "questions"): REQUIRED when a coding question queries or changes data (SQL, MongoDB). 1–3 small made-up ones, each { "name", "about", "setup": the CREATE TABLE statements (SQL) or "", "variants": 2–3 different sets of rows (INSERT statements, or insertMany with a fixed "_id"), each complete on its own }. Include the awkward cases the question is about (NULLs, ties, rows with no match). SQL that also works in SQLite. A "predict" question sets up its own data in its code.
+- Output must be the same every time: no random numbers, times, addresses, threads, files or network.
+- Exam-sized: what a student can do in about a minute a mark, on paper or in an editor.
 
 Plain, clear British English. Write maths in LaTeX ($…$ inline). Each question must make sense on its own, without the notes: no "according to the slides".
 `,

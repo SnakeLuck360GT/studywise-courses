@@ -75,6 +75,8 @@ import {
   type WeekTestQuestion,
   COURSE_TEST_LEVEL_INFO,
   COURSE_TEST_MAX,
+  CODE_MARKS,
+  type CourseTestKind,
   courseTestCounts,
   courseTestMarks,
   isCourseTestKind,
@@ -106,7 +108,11 @@ import { weekNumber } from '@shared/course'
 import { assertCanMerge, planMerge } from './contentCombine'
 import type { Walkthrough } from '@shared/walkthrough'
 import type { Cram } from '@shared/cram'
-import { adoptSetupExamples, examplesForAI, hasExamples } from './examples'
+import { adoptSetupExamples, hasExamples, testExamplesForAI } from './examples'
+import { codeRunner } from './codeRunner'
+import { codeQuestionFrom, questionWalk } from '@shared/codeTest'
+import { correctOutputs, programFor } from '@shared/codeMark'
+import { isCodeExercise } from '@shared/walkthrough'
 import { insertTest, keepOldWeekTest, listTests } from './courseTestStore'
 import { testInfo, type RevisionGuide } from '@shared/courseTests'
 
@@ -1797,6 +1803,7 @@ export function cleanCourseTestSetup(courseId: string, setup: CourseTestSetup): 
     kinds,
     mcqCount: kinds.includes('mcq') ? counts.mcq : s.mcqCount,
     essayCount: kinds.includes('essay') ? counts.essay : s.essayCount,
+    codeCount: kinds.includes('code') ? counts.code : (s.codeCount ?? 4),
     weekIds: s.weekIds.filter((id) => weekIds.has(id))
   }
 }
@@ -1816,10 +1823,30 @@ export function saveCourseTestDraft(courseId: string, draft: CourseTestDraft): C
 }
 
 function cleanPlan(plan: CourseTestPlan): CourseTestPlan {
-  const questions = plan.questions
-    .filter((q) => isCourseTestKind(q.kind) && q.focus.trim())
-    .map((q) => ({ kind: q.kind, topic: q.topic.trim(), focus: q.focus.trim(), marks: q.kind === 'mcq' ? 1 : Math.max(1, Math.min(COURSE_TEST_MAX.marks, Math.round(q.marks) || 1)) }))
-  return { style: { mcq: plan.style.mcq.trim(), essay: plan.style.essay.trim() }, questions, planned_at: plan.planned_at || now() }
+  const marks = (q: CourseTestPlan['questions'][number]) =>
+    q.kind === 'mcq'
+      ? 1
+      : q.kind === 'code'
+        ? Math.max(CODE_MARKS.min, Math.min(CODE_MARKS.max, Math.round(q.marks) || CODE_MARKS.usual))
+        : Math.max(1, Math.min(COURSE_TEST_MAX.marks, Math.round(q.marks) || 1))
+  const questions = plan.questions.filter((q) => isCourseTestKind(q.kind) && q.focus.trim()).map((q) => ({ kind: q.kind, topic: q.topic.trim(), focus: q.focus.trim(), marks: marks(q) }))
+  return { style: { mcq: plan.style.mcq.trim(), essay: plan.style.essay.trim(), code: (plan.style.code ?? '').trim() }, questions, planned_at: plan.planned_at || now() }
+}
+
+/** "Multiple choice", "Essay, 6 marks", "Coding, 3 marks" */
+export const planKindText = (q: Pick<CourseTestPlan['questions'][number], 'kind' | 'marks'>) =>
+  q.kind === 'mcq' ? 'Multiple choice' : `${q.kind === 'code' ? 'Coding' : 'Essay'}, ${q.marks} mark${q.marks === 1 ? '' : 's'}`
+
+/** How each kind is written, for the writing prompt. */
+export function styleText(plan: Pick<CourseTestPlan, 'style' | 'questions'>, language: string): string {
+  const has = (k: string) => plan.questions.some((q) => q.kind === k)
+  return [
+    has('mcq') ? `Multiple choice: ${plan.style.mcq || 'exam-style.'}` : '',
+    has('essay') ? `Essay: ${plan.style.essay || 'exam-style.'}` : '',
+    has('code') ? `Coding${language ? ` (in ${language})` : ''}: ${plan.style.code || 'exam-style, a mix of write, fix, fill in and predict.'}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
 export const testDifficulty = (courseId: string, s: Pick<CourseTestSetup, 'difficulty' | 'examples' | 'exampleFiles'>) =>
@@ -1835,7 +1862,7 @@ export async function planCourseTest(courseId: string, setupIn: CourseTestSetup,
   ctx.meta({ courseId })
   const setup = cleanCourseTestSetup(courseId, setupIn)
   const counts = courseTestCounts(setup)
-  if (!counts.mcq && !counts.essay) throw new Error('Pick multiple choice, essays or both, and how many of each.')
+  if (!counts.mcq && !counts.essay && !counts.code) throw new Error('Pick multiple choice, essays or coding questions, and how many of each.')
   const weeks = courseTestTopics(courseId, setup)
   if (!weeks.length) throw new Error('Plan some weeks first: the test is made from their topics.')
   // Saved straight away, so leaving the page doesn't lose what you picked.
@@ -1856,15 +1883,17 @@ export async function planCourseTest(courseId: string, setupIn: CourseTestSetup,
           .join('\n')}`
     )
     .join('\n\n')
-  const examples = examplesForAI(courseId, setup)
+  const examples = testExamplesForAI(courseId, setup, counts.code > 0)
+  const language = counts.code ? courseLanguage(courseId) : ''
+  const kindWord = (k: CourseTestKind) => (k === 'mcq' ? 'multiple choice' : k === 'code' ? `coding${language ? ` (in ${language})` : ''}` : 'essay')
   const r = await runAI<AiCourseTestPlan>({
     task: 'course_test_plan',
     vars: {
       module: course.module || course.name,
       level: course.level,
       topics,
-      kinds: setup.kinds.filter((k) => counts[k] > 0).map((k) => (k === 'mcq' ? 'multiple choice' : 'essay')).join(' and '),
-      counts: [counts.mcq ? `${counts.mcq} multiple choice` : '', counts.essay ? `${counts.essay} essay` : ''].filter(Boolean).join(', '),
+      kinds: setup.kinds.filter((k) => counts[k] > 0).map(kindWord).join(' and '),
+      counts: [counts.mcq ? `${counts.mcq} multiple choice` : '', counts.code ? `${counts.code} coding` : '', counts.essay ? `${counts.essay} essay` : ''].filter(Boolean).join(', '),
       difficulty: testDifficulty(courseId, setup),
       examples: examples.text || '(None: write them exam-style.)',
       instructions: priorityInstructions(setup.instructions)
@@ -1872,17 +1901,21 @@ export async function planCourseTest(courseId: string, setupIn: CourseTestSetup,
     files: examples.files.length ? examples.files : undefined,
     deckId: ensureWeekDeck(weeks[0].week.id),
     signal: ctx.signal,
-    onEvent: listTracker(live, 0.05, 0.94, { key: 'focus', expected: counts.mcq + counts.essay, noun: 'question', verb: 'Planning' })
+    onEvent: listTracker(live, 0.05, 0.94, { key: 'focus', expected: counts.mcq + counts.essay + counts.code, noun: 'question', verb: 'Planning' })
   }).finally(examples.done)
   live({ stage: 'Checking the plan…', percent: 0.95 })
   const titles = new Map(weeks.flatMap((w) => w.topics).map((t) => [(t.content?.title ?? t.plan.title).toLowerCase(), t.content?.title ?? t.plan.title]))
   const items = r.data.questions
     .filter((q) => counts[q.kind] > 0)
     .map((q) => ({ kind: q.kind, topic: titles.get(q.topic.trim().toLowerCase()) ?? q.topic.trim(), focus: q.focus, marks: q.marks }))
-  // Exactly what was asked for: extras dropped (multiple choice first, then essays, as planned).
+  // Exactly what was asked for: extras dropped (multiple choice first, then coding, then essays, as planned).
   const plan = cleanPlan({
-    style: { mcq: counts.mcq ? r.data.style.mcq : '', essay: counts.essay ? r.data.style.essay : '' },
-    questions: [...items.filter((q) => q.kind === 'mcq').slice(0, counts.mcq), ...items.filter((q) => q.kind === 'essay').slice(0, counts.essay)],
+    style: { mcq: counts.mcq ? r.data.style.mcq : '', essay: counts.essay ? r.data.style.essay : '', code: counts.code ? r.data.style.code : '' },
+    questions: [
+      ...items.filter((q) => q.kind === 'mcq').slice(0, counts.mcq),
+      ...items.filter((q) => q.kind === 'code').slice(0, counts.code),
+      ...items.filter((q) => q.kind === 'essay').slice(0, counts.essay)
+    ],
     planned_at: now()
   })
   if (!plan.questions.length) throw new Error('Claude didn’t plan any questions. Try again.')
@@ -1935,14 +1968,13 @@ export async function writeCourseTest(courseId: string, draft: CourseTestDraft, 
   ctx.progress(`Writing the end-of-course test for ${course.name}…`)
   live({ stage: 'Reading the course notes…', percent: 0.03 })
   const source = await courseTestSource(weeks, courseId)
-  const has = (k: 'mcq' | 'essay') => plan.questions.some((q) => q.kind === k)
-  const style = [has('mcq') ? `Multiple choice: ${plan.style.mcq || 'exam-style.'}` : '', has('essay') ? `Essay: ${plan.style.essay || 'exam-style.'}` : ''].filter(Boolean).join('\n')
-  const planText = plan.questions
-    .map((q, i) => `${i + 1}. ${q.kind === 'mcq' ? 'Multiple choice' : `Essay, ${q.marks} mark${q.marks === 1 ? '' : 's'}`} · ${q.topic || 'any topic'} · ${q.focus}`)
-    .join('\n')
+  const withCode = plan.questions.some((q) => q.kind === 'code')
+  const language = withCode ? courseLanguage(courseId) : ''
+  const style = styleText(plan, language)
+  const planText = plan.questions.map((q, i) => `${i + 1}. ${planKindText(q)} · ${q.topic || 'any topic'} · ${q.focus}`).join('\n')
 
   live({ stage: 'Sending it to Claude…', percent: 0.08, log: [`${plan.questions.length} questions planned`] })
-  const examples = examplesForAI(courseId, setup)
+  const examples = testExamplesForAI(courseId, setup, withCode)
   const r = await runAI<AiCourseTest>({
     task: 'course_test_write',
     vars: {
@@ -1961,7 +1993,7 @@ export async function writeCourseTest(courseId: string, draft: CourseTestDraft, 
     onEvent: listTracker(live, 0.08, 0.96, { key: 'q', expected: plan.questions.length, noun: 'question' })
   }).finally(examples.done)
   live({ stage: 'Checking the questions…', percent: 0.97 })
-  const questions = courseTestQuestions(r.data)
+  const { questions } = await checkCodeQuestions(courseTestQuestions(r.data, language), ctx.signal)
   if (!questions.length) throw new Error('Claude didn’t write any usable questions. Try again.')
   const test = insertTest(courseId, setup, questions)
   ctx.meta({ courseId, testId: test.id })
@@ -1970,10 +2002,15 @@ export async function writeCourseTest(courseId: string, draft: CourseTestDraft, 
 }
 
 /** The questions Claude wrote that can be asked: essays become "explain" questions, marked against their mark scheme. */
-export function courseTestQuestions(out: AiCourseTest): CourseTestQuestion[] {
+export function courseTestQuestions(out: AiCourseTest, language = ''): CourseTestQuestion[] {
   const qs: CourseTestQuestion[] = []
   for (const q of out.questions) {
     const topic = q.topic.trim()
+    if (q.type === 'code') {
+      const c = codeQuestionFrom(q, out.databases, language)
+      if (c) qs.push(c)
+      continue
+    }
     const [ok] =
       q.type === 'mcq'
         ? sanitizeQuestions([{ type: 'mcq', q: q.q, options: q.options, answer: q.answer, answers: q.answers, hint: q.hint, why: q.why }])
@@ -1982,6 +2019,54 @@ export function courseTestQuestions(out: AiCourseTest): CourseTestQuestion[] {
     qs.push(topic ? { ...ok, topic } : ok)
   }
   return qs
+}
+
+/**
+ * Coding questions just written, checked by running them when the add-on for
+ * their language is on this computer: an output to predict is replaced by what
+ * the code really prints, and a question whose answer doesn't run is dropped.
+ */
+export async function checkCodeQuestions(questions: CourseTestQuestion[], signal?: AbortSignal): Promise<{ questions: CourseTestQuestion[]; fixed: number; dropped: number }> {
+  const runner = codeRunner()
+  if (!runner || !questions.some((q) => q.type === 'code')) return { questions, fixed: 0, dropped: 0 }
+  let fixed = 0
+  let dropped = 0
+  const out: CourseTestQuestion[] = []
+  for (const q of questions) {
+    if (q.type !== 'code' || !runner.can(q.language) || signal?.aborted) {
+      out.push(q)
+      continue
+    }
+    try {
+      const walk = questionWalk(q)
+      const e = q.exercise
+      if (isCodeExercise(e)) {
+        const r = await runner.run(programFor(walk, e, e.solution))
+        if (!r.ok) {
+          dropped++
+          continue
+        }
+        out.push(q)
+      } else if (e.kind === 'predict') {
+        const r = await correctOutputs({ ...walk, steps: [{ title: '', topic: '', explain: '', code: '', output: '', exercises: [e] }] }, runner.run, signal)
+        const now = r.walkthrough.steps[0]?.exercises[0]
+        if (r.fixed) fixed++
+        out.push(now ? { ...q, exercise: now } : q)
+      } else out.push(q)
+    } catch {
+      out.push(q)
+    }
+  }
+  return { questions: out, fixed, dropped }
+}
+
+/** The language a course's code is in, from its walkthroughs ('' when it has none). */
+export function courseLanguage(courseId: string): string {
+  const c = getCourse(courseId)
+  const langs = c.weeks.flatMap((w) => [w.walkthrough?.language, ...w.topics.map((t) => t.walkthrough?.language)]).filter((x): x is string => !!x?.trim())
+  const n = new Map<string, number>()
+  for (const l of langs) n.set(l, (n.get(l) ?? 0) + 1)
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
 }
 
 /** What a test is out of, in marks. */

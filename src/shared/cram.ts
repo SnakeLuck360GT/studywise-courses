@@ -9,8 +9,10 @@
 // papers), which are kept with the course and shared with the end-of-course
 // test.
 
-import type { CourseTestKind, CourseTestLevel, CourseTestQuestion } from './course'
+import { CODE_MARKS, type CourseTestKind, type CourseTestLevel, type CourseTestQuestion } from './course'
 import type { SavedCourseTest } from './courseTests'
+import type { Sure } from './mastery'
+export { SURE_LEVELS as CRAM_SURE } from './mastery'
 
 // ---------------------------------------------------------------------------
 // Example questions, kept with the course
@@ -27,8 +29,17 @@ export interface CourseExample {
   created_at: string
 }
 
-/** The pasted-in examples are one row per course, with this id, so two devices share it. */
-export const typedExampleId = (courseId: string) => `typed:${courseId}`
+/**
+ * Examples come in two groups: exam questions (for multiple choice and
+ * essays), and coding questions (for the coding questions in tests and cram
+ * papers). Coding ones are told apart by their id.
+ */
+export type ExampleGroup = 'exam' | 'code'
+/** The pasted-in examples are one row per course (and group), with this id, so two devices share it. */
+export const typedExampleId = (courseId: string, group: ExampleGroup = 'exam') => (group === 'code' ? `typed-code:${courseId}` : `typed:${courseId}`)
+/** A new coding example's id. */
+export const codeExampleId = (id: string) => `code:${id}`
+export const exampleGroup = (e: Pick<CourseExample, 'id' | 'course_id'>): ExampleGroup => (e.id.startsWith('code:') || e.id === typedExampleId(e.course_id, 'code') ? 'code' : 'exam')
 export const MAX_EXAMPLE_IMAGES = 20
 /** Text examples, all together, at most. */
 export const MAX_EXAMPLE_TEXT = 200_000
@@ -81,6 +92,8 @@ export interface CramAnswer {
   /** What you put: the option you picked, or your essay ('' if you left it). */
   answer: string
   feedback: string
+  /** How sure you were (missing: sure). */
+  sure?: Sure
 }
 
 export interface CramResult {
@@ -108,6 +121,12 @@ export interface CramPaper {
   earlier?: CramResult[]
   /** Someone else's paper, added from the marketplace: never uploaded as yours. */
   shared?: { name: string; author: string | null }
+  /** A quick diagnostic: one question on each topic, to map what you know. */
+  diagnostic?: boolean
+  /** Why these questions: what the paper leans on. */
+  why?: string
+  /** For each question, the earlier question it re-checks (its first asking, "paperId:index"), or null. */
+  rechecks?: (string | null)[]
 }
 
 /** What a paper of yours is called on the marketplace. */
@@ -155,6 +174,8 @@ export interface PaperShape {
   mcq: number
   /** Each essay's marks. */
   essays: number[]
+  /** Each coding question's marks. */
+  code: number[]
   marks: number
 }
 
@@ -163,8 +184,9 @@ export const clampMinutes = (m: number) => Math.max(CRAM_MINUTES.min, Math.min(C
 /**
  * How a sitting of so many minutes splits up: all of it answering at a mark a
  * minute (wholeClock, like the real exam), or about 70% answering and the rest
- * for going over it. With both kinds, about 40% of the marks are multiple
- * choice and the rest essays of around 8 marks.
+ * for going over it. With multiple choice and essays, about 40% of the marks
+ * are multiple choice and the rest essays of around 8 marks; coding questions
+ * (about 3 marks each) take a share like multiple choice's.
  */
 export function paperShape(minutes: number, kinds: readonly CourseTestKind[], wholeClock = false): PaperShape {
   const total = clampMinutes(minutes)
@@ -172,28 +194,52 @@ export function paperShape(minutes: number, kinds: readonly CourseTestKind[], wh
   const marks = Math.max(4, Math.round(answerMinutes * MARKS_PER_MINUTE))
   const mcqOn = kinds.includes('mcq')
   const essayOn = kinds.includes('essay')
-  let mcqMarks = mcqOn ? (essayOn ? Math.round(marks * 0.4) : marks) : 0
-  let essayMarks = marks - mcqMarks
-  if (!essayOn) essayMarks = 0
-  // Too few marks for an essay: they go to multiple choice when there is any.
-  if (essayOn && mcqOn && essayMarks < 4) {
-    mcqMarks += essayMarks
-    essayMarks = 0
+  const codeOn = kinds.includes('code')
+  const w = { mcq: mcqOn ? 0.4 : 0, essay: essayOn ? 0.6 : 0, code: codeOn ? 0.4 : 0 }
+  const sum = w.mcq + w.essay + w.code || 1
+  let codeMarks = codeOn ? Math.round((marks * w.code) / sum) : 0
+  let essayMarks = essayOn ? Math.round((marks * w.essay) / sum) : 0
+  // Too few marks for a coding question or an essay: they go to multiple choice when there is any.
+  if (codeOn && mcqOn && codeMarks < CODE_MARKS.min + 1) codeMarks = 0
+  if (essayOn && mcqOn && essayMarks < 4) essayMarks = 0
+  let mcqMarks = mcqOn ? marks - codeMarks - essayMarks : 0
+  if (!mcqOn) {
+    // What multiple choice would have had goes to the others.
+    if (essayOn && codeOn) essayMarks = marks - codeMarks
+    else if (essayOn) essayMarks = marks
+    else codeMarks = marks
   }
-  const count = essayMarks ? Math.max(1, Math.min(10, Math.round(essayMarks / ESSAY_MARKS))) : 0
-  const essays = Array.from({ length: count }, (_, i) => {
-    const base = Math.floor(essayMarks / count)
-    return Math.min(25, base + (i < essayMarks % count ? 1 : 0))
-  })
-  const mcq = Math.min(60, mcqMarks)
-  return { answerMinutes, reviewMinutes: total - answerMinutes, mcq, essays, marks: mcq + essays.reduce((a, b) => a + b, 0) }
+  const split = (n: number, size: number, max: number, cap: number) => {
+    const count = n ? Math.max(1, Math.min(max, Math.round(n / size))) : 0
+    return Array.from({ length: count }, (_, i) => Math.min(cap, Math.floor(n / count) + (i < n % count ? 1 : 0)))
+  }
+  const essays = split(essayMarks, ESSAY_MARKS, 10, 25)
+  const code = split(codeMarks, CODE_MARKS.usual, 20, CODE_MARKS.max)
+  // What a cap left over goes to multiple choice.
+  if (mcqOn) mcqMarks = marks - essays.reduce((a, b) => a + b, 0) - code.reduce((a, b) => a + b, 0)
+  const mcq = Math.max(0, Math.min(60, mcqMarks))
+  return { answerMinutes, reviewMinutes: total - answerMinutes, mcq, essays, code, marks: mcq + essays.reduce((a, b) => a + b, 0) + code.reduce((a, b) => a + b, 0) }
 }
 
-/** "12 multiple choice and 2 essays (16 marks) · 28 marks" */
+/** A diagnostic: one multiple choice question a topic (at most 20), at a mark a minute, all on the clock. */
+export function diagnosticShape(topics: number): PaperShape {
+  const mcq = Math.max(1, Math.min(20, topics))
+  const answerMinutes = Math.max(CRAM_MINUTES.min, mcq)
+  return { answerMinutes, reviewMinutes: 0, mcq, essays: [], code: [], marks: mcq }
+}
+
+/** "12 multiple choice, 2 coding (6 marks) and 2 essays (16 marks) · 34 marks" */
 export function shapeText(s: PaperShape): string {
   const essayMarks = s.essays.reduce((a, b) => a + b, 0)
-  const parts = [s.mcq ? `${s.mcq} multiple choice` : '', s.essays.length ? `${s.essays.length} essay${s.essays.length === 1 ? '' : 's'}${s.mcq ? ` (${essayMarks} marks)` : ''}` : ''].filter(Boolean)
-  return `${parts.join(' and ')} · ${s.marks} marks`
+  const codeMarks = s.code.reduce((a, b) => a + b, 0)
+  const several = [s.mcq, s.essays.length, s.code.length].filter(Boolean).length > 1
+  const parts = [
+    s.mcq ? `${s.mcq} multiple choice` : '',
+    s.code.length ? `${s.code.length} coding${several ? ` (${codeMarks} marks)` : ''}` : '',
+    s.essays.length ? `${s.essays.length} essay${s.essays.length === 1 ? '' : 's'}${several ? ` (${essayMarks} marks)` : ''}` : ''
+  ].filter(Boolean)
+  const words = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]
+  return `${words} · ${s.marks} marks`
 }
 
 // ---------------------------------------------------------------------------
@@ -317,7 +363,7 @@ export function makePlan(days: number, minutes: number, now = new Date()): CramP
 /** A setup with everything in range. */
 export function cleanCramSetup(s: Partial<CramSetup>): CramSetup {
   const d = defaultCramSetup()
-  const kinds = (['mcq', 'essay'] as const).filter((k) => (s.kinds ?? d.kinds).includes(k))
+  const kinds = (['mcq', 'essay', 'code'] as const).filter((k) => (s.kinds ?? d.kinds).includes(k))
   return {
     weekIds: Array.isArray(s.weekIds) ? s.weekIds.filter((x) => typeof x === 'string') : d.weekIds,
     mode: s.mode === 'plan' ? 'plan' : 'now',

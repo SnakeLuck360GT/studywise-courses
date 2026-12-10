@@ -33,6 +33,7 @@ import {
   COURSE_TEST_LEVELS,
   COURSE_TEST_LEVEL_INFO,
   COURSE_TEST_MAX,
+  CODE_MARKS,
   courseTestCounts,
   courseTestMarks,
   courseTestSummary,
@@ -84,6 +85,8 @@ import { CourseQuestionView } from '../learn/CourseQuestions'
 import { SUBMIT_EVENT } from '../learn/Questions'
 import { runningJob } from './Week'
 import { ExampleBank } from '../components/ExampleBank'
+import { CodeAnswerCompare, CodeQuestionInput, codeKindLabel, markHere, useCanRun } from '../components/CodeQuestion'
+import { codeAnswerText, emptyCodeQuestionAnswer } from '@shared/codeTest'
 import { TopicStrengths } from '../components/TopicStrengths'
 import { testResults, topicScores, type Cram, type CramPaper } from '@shared/cram'
 
@@ -801,6 +804,13 @@ function AnswerCompare({ q, a }: { q: CourseTestQuestion; a: Pick<CourseTestAnsw
       </div>
     )
   }
+  if (q.type === 'code')
+    return (
+      <div className="mt-1.5 flex flex-col gap-1.5">
+        {a && <div className="text-[0.85rem] font-semibold text-muted">{a.answer.trim() ? `${a.got}/${a.of} marks` : 'Skipped'}</div>}
+        <CodeAnswerCompare q={q} answer={a?.answer ?? ''} feedback={a?.feedback} />
+      </div>
+    )
   if (q.type !== 'explain') return null
   return (
     <div className="mt-1.5 flex flex-col gap-1.5 text-[0.92rem]">
@@ -835,7 +845,7 @@ function MistakeRow({ m, ticked, onTick, showTest }: { m: MistakeItem; ticked: b
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8rem] text-muted">
           <StatusPill status={m.status} />
-          <span>{q.type === 'mcq' ? (isMultiSelect(q) ? 'Select all that apply' : 'Multiple choice') : `Essay · ${courseTestMarks(q)} marks`}</span>
+          <span>{q.type === 'mcq' ? (isMultiSelect(q) ? 'Select all that apply' : 'Multiple choice') : `${q.type === 'code' ? 'Coding' : 'Essay'} · ${courseTestMarks(q)} marks`}</span>
           {m.goes > 1 && (
             <span>
               · {times} in {plural(m.goes, 'go', 'goes')}
@@ -1103,7 +1113,7 @@ function SetupForm({
   const all = !setup.weekIds.length
   const counts = courseTestCounts(setup)
   const weeksOk = weeks.length > 0 && (all || setup.weekIds.some((id) => weeks.some((w) => w.id === id)))
-  const ready = (counts.mcq > 0 || counts.essay > 0) && weeksOk
+  const ready = (counts.mcq > 0 || counts.essay > 0 || counts.code > 0) && weeksOk
   const [exampleCount, setExampleCount] = useState(0)
   const hasExamples = exampleCount > 0 || !!setup.examples.trim() || setup.exampleFiles.length > 0
 
@@ -1128,10 +1138,10 @@ function SetupForm({
 
       <section>
         <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">Kinds of question</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           {COURSE_TEST_KINDS.map((k) => {
             const on = setup.kinds.includes(k)
-            const key = k === 'mcq' ? 'mcqCount' : 'essayCount'
+            const key = k === 'mcq' ? 'mcqCount' : k === 'code' ? 'codeCount' : 'essayCount'
             return (
               <div key={k} className={cx('flex flex-col gap-3 rounded-xl border p-4 transition-colors', on ? 'border-accent bg-accent-soft/40' : 'border-line bg-surface')}>
                 <label className="flex cursor-pointer items-start gap-3">
@@ -1148,7 +1158,7 @@ function SetupForm({
                       type="number"
                       min={1}
                       max={COURSE_TEST_MAX[k]}
-                      value={setup[key]}
+                      value={setup[key] ?? 4}
                       onChange={(e) => set({ [key]: Math.max(0, Math.min(COURSE_TEST_MAX[k], Math.round(Number(e.target.value) || 0))) })}
                       className="h-8 w-20"
                     />
@@ -1167,6 +1177,16 @@ function SetupForm({
         </p>
         <ExampleBank courseId={c.id} onCount={setExampleCount} />
       </section>
+
+      {setup.kinds.includes('code') && (
+        <section>
+          <h2 className="mb-1 text-[1.05rem] font-semibold tracking-tight">Example coding questions</h2>
+          <p className="mb-3 text-[0.88rem] text-muted">
+            Coding questions from past papers or labs: paste them, or add screenshots or files. The coding questions copy how they’re set (write a function, fix a bug, trace the output, write a query), how long the code is and how marks are shown. Cram papers use them too.
+          </p>
+          <ExampleBank courseId={c.id} group="code" />
+        </section>
+      )}
 
       <section>
         <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">How hard</h2>
@@ -1267,18 +1287,19 @@ function PlanEditor({
     onChange({ ...plan, questions: qs })
   }
   const add = (kind: CourseTestKind) => {
-    const item: CourseTestPlanItem = { kind, topic: topics[0] ?? '', focus: '', marks: kind === 'mcq' ? 1 : 6 }
-    // Multiple choice goes after the other multiple choice; essays at the end.
-    const at = kind === 'mcq' ? plan.questions.filter((q) => q.kind === 'mcq').length : plan.questions.length
+    const item: CourseTestPlanItem = { kind, topic: topics[0] ?? '', focus: '', marks: kind === 'mcq' ? 1 : kind === 'code' ? 3 : 6 }
+    // Multiple choice goes after the other multiple choice, coding after that; essays at the end.
+    const at = kind === 'mcq' ? plan.questions.filter((q) => q.kind === 'mcq').length : kind === 'code' ? plan.questions.filter((q) => q.kind !== 'essay').length : plan.questions.length
     onChange({ ...plan, questions: [...plan.questions.slice(0, at), item, ...plan.questions.slice(at)] })
   }
   const empty = plan.questions.filter((q) => !q.focus.trim()).length
-  const tooMany = totals.mcq > COURSE_TEST_MAX.mcq || totals.essay > COURSE_TEST_MAX.essay
+  const tooMany = totals.mcq > COURSE_TEST_MAX.mcq || totals.essay > COURSE_TEST_MAX.essay || totals.code > COURSE_TEST_MAX.code
 
   return (
     <div className="flex flex-col gap-6 pb-10">
       <div className="flex flex-wrap gap-2 text-[0.9rem]">
         {totals.mcq > 0 && <Pill tone="accent">{totals.mcq} multiple choice</Pill>}
+        {totals.code > 0 && <Pill tone="accent">{totals.code} coding</Pill>}
         {totals.essay > 0 && (
           <Pill tone="accent">
             {totals.essay} essay{totals.essay === 1 ? '' : 's'}
@@ -1288,11 +1309,11 @@ function PlanEditor({
         <Pill>{COURSE_TEST_LEVEL_INFO[setup.difficulty].label}</Pill>
       </div>
 
-      {(hasKind('mcq') || hasKind('essay')) && (
+      {COURSE_TEST_KINDS.some(hasKind) && (
         <section className="grid gap-3 sm:grid-cols-2">
           {COURSE_TEST_KINDS.filter(hasKind).map((k) => (
-            <Field key={k} label={`How the ${k === 'mcq' ? 'multiple-choice' : 'essay'} questions will be written`} className={hasKind('mcq') && hasKind('essay') ? '' : 'sm:col-span-2'}>
-              <Textarea rows={3} value={plan.style[k]} onChange={(e) => onChange({ ...plan, style: { ...plan.style, [k]: e.target.value } })} placeholder="Exam-style." />
+            <Field key={k} label={`How the ${k === 'mcq' ? 'multiple-choice' : k === 'code' ? 'coding' : 'essay'} questions will be written`} className={COURSE_TEST_KINDS.filter(hasKind).length === 2 ? '' : 'sm:col-span-2'}>
+              <Textarea rows={3} value={plan.style[k] ?? ''} onChange={(e) => onChange({ ...plan, style: { ...plan.style, [k]: e.target.value } })} placeholder="Exam-style." />
             </Field>
           ))}
         </section>
@@ -1305,7 +1326,7 @@ function PlanEditor({
             <li key={i} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center">
               <div className="flex items-center gap-2 sm:w-[19rem] sm:shrink-0">
                 <span className="w-6 shrink-0 text-right text-[0.85rem] font-semibold text-muted tabular">{i + 1}</span>
-                <Select value={q.kind} onChange={(e) => setItem(i, { kind: e.target.value as CourseTestKind, marks: e.target.value === 'mcq' ? 1 : Math.max(2, q.marks) })} className="h-8 w-[6.5rem] text-[0.86rem]" aria-label="Kind">
+                <Select value={q.kind} onChange={(e) => setItem(i, { kind: e.target.value as CourseTestKind, marks: e.target.value === 'mcq' ? 1 : e.target.value === 'code' ? Math.min(CODE_MARKS.max, Math.max(2, q.marks)) : Math.max(2, q.marks) })} className="h-8 w-[6.5rem] text-[0.86rem]" aria-label="Kind">
                   {COURSE_TEST_KINDS.map((k) => (
                     <option key={k} value={k}>
                       {COURSE_TEST_KIND_INFO[k].short}
@@ -1323,14 +1344,14 @@ function PlanEditor({
               </div>
               <div className="flex min-w-0 flex-1 items-center gap-2 pl-8 sm:pl-0">
                 <Input value={q.focus} onChange={(e) => setItem(i, { focus: e.target.value })} placeholder="What it asks about" className={cx('h-8 min-w-0 flex-1 text-[0.9rem]', !q.focus.trim() && 'border-bad/60')} aria-label="What it asks" />
-                {q.kind === 'essay' && (
-                  <label className="flex shrink-0 items-center gap-1 text-[0.82rem] text-muted" title="One mark per point in its mark scheme">
+                {q.kind !== 'mcq' && (
+                  <label className="flex shrink-0 items-center gap-1 text-[0.82rem] text-muted" title={q.kind === 'code' ? 'All of them when the code is right' : 'One mark per point in its mark scheme'}>
                     <Input
                       type="number"
                       min={1}
-                      max={COURSE_TEST_MAX.marks}
+                      max={q.kind === 'code' ? CODE_MARKS.max : COURSE_TEST_MAX.marks}
                       value={q.marks}
-                      onChange={(e) => setItem(i, { marks: Math.max(1, Math.min(COURSE_TEST_MAX.marks, Math.round(Number(e.target.value) || 1))) })}
+                      onChange={(e) => setItem(i, { marks: Math.max(1, Math.min(q.kind === 'code' ? CODE_MARKS.max : COURSE_TEST_MAX.marks, Math.round(Number(e.target.value) || 1))) })}
                       className="h-8 w-14 text-[0.86rem]"
                       aria-label="Marks"
                     />
@@ -1355,6 +1376,9 @@ function PlanEditor({
           <Button size="sm" variant="ghost" onClick={() => add('mcq')} disabled={totals.mcq >= COURSE_TEST_MAX.mcq}>
             <Plus className="size-4" /> Multiple choice
           </Button>
+          <Button size="sm" variant="ghost" onClick={() => add('code')} disabled={totals.code >= COURSE_TEST_MAX.code}>
+            <Plus className="size-4" /> Coding
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => add('essay')} disabled={totals.essay >= COURSE_TEST_MAX.essay}>
             <Plus className="size-4" /> Essay
           </Button>
@@ -1375,7 +1399,7 @@ function PlanEditor({
           {empty > 0
             ? `Say what question${empty === 1 ? '' : 's'} ${plan.questions.map((q, i) => (q.focus.trim() ? null : i + 1)).filter(Boolean).join(', ')} ${empty === 1 ? 'asks' : 'ask'} about, or remove ${empty === 1 ? 'it' : 'them'}.`
             : tooMany
-              ? `At most ${COURSE_TEST_MAX.mcq} multiple choice and ${COURSE_TEST_MAX.essay} essays.`
+              ? `At most ${COURSE_TEST_MAX.mcq} multiple choice, ${COURSE_TEST_MAX.code} coding and ${COURSE_TEST_MAX.essay} essays.`
               : 'One AI call with the course’s notes.'}
         </span>
       </div>
@@ -1415,6 +1439,7 @@ export function TestRunner({
     return () => useStore.setState({ testing: false })
   }, [])
   const [p, setP] = useState<CourseTestProgress>(() => (test.progress?.order.length ? test.progress : freshProgress(test)))
+  const canRun = useCanRun()
   const [intro, setIntro] = useState(true)
   const [markingAt, setMarkingAt] = useState<number | null>(null)
   const [finishing, setFinishing] = useState(false)
@@ -1486,6 +1511,18 @@ export function TestRunner({
   const submit = async (a: CourseAnswer) => {
     if (!q || slot.mark || markingAt !== null) return
     const i = at
+    if (q.type === 'code') {
+      patch(i, { answer: a })
+      setMarkingAt(i)
+      try {
+        patch(i, { mark: await markHere(q, a.type === 'code' ? a : null, canRun(q.language)) })
+      } catch (e) {
+        toast(errorText(e), 'bad')
+      } finally {
+        setMarkingAt(null)
+      }
+      return
+    }
     if (q.type !== 'explain') return patch(i, { answer: a, mark: markCourseAnswer(q, a) })
     patch(i, { answer: a })
     setMarkingAt(i)
@@ -1614,7 +1651,7 @@ export function TestRunner({
         {q && (
           <div key={`${p.started_at}:${at}`} className="pop-in">
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              <Pill tone="accent">{q.type === 'mcq' ? (isMultiSelect(q) ? 'Select all that apply' : 'Multiple choice') : 'Essay'}</Pill>
+              <Pill tone="accent">{q.type === 'mcq' ? (isMultiSelect(q) ? 'Select all that apply' : 'Multiple choice') : q.type === 'code' ? codeKindLabel(q) : 'Essay'}</Pill>
               {q.topic && <span className="truncate text-[0.85rem] text-muted">{q.topic}</span>}
               <span className="flex-1" />
               {!slot.mark && q.hint && (
@@ -1644,7 +1681,33 @@ export function TestRunner({
                 verdict === 'correct' ? 'border-good/50' : verdict === 'partial' ? 'border-warn/50' : verdict ? 'border-bad/50' : 'border-line'
               )}
             >
-              {q.type === 'explain' && !slot.mark ? (
+              {q.type === 'code' ? (
+                <div className="flex flex-col gap-4">
+                  <div className="flex items-start gap-3">
+                    <Markdown className="min-w-0 flex-1 text-[clamp(1.05rem,2vw,1.25rem)] leading-snug">{q.exercise.task}</Markdown>
+                    <span className="mt-1 shrink-0 rounded-md bg-surface-2 px-2 py-0.5 text-[0.85rem] font-semibold text-muted tabular">
+                      {courseTestMarks(q)} mark{courseTestMarks(q) === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <CodeQuestionInput
+                    key={`${p.started_at}:${at}`}
+                    q={q}
+                    showTask={false}
+                    value={slot.answer?.type === 'code' ? slot.answer : null}
+                    onChange={(a) => patch(at, { answer: a })}
+                    canRun={canRun(q.language)}
+                    disabled={!!slot.mark || marking}
+                  />
+                  {!slot.mark && (
+                    <div>
+                      <Button variant="primary" size="lg" loading={marking} onClick={() => void submit(slot.answer?.type === 'code' ? slot.answer : emptyCodeQuestionAnswer(q))}>
+                        {marking ? 'Marking…' : 'Hand it in'}
+                      </Button>
+                    </div>
+                  )}
+                  {slot.mark && <CodeAnswerCompare q={q} answer={codeAnswerText(q, slot.answer?.type === 'code' ? slot.answer : null)} feedback={slot.mark.detail?.short_feedback} />}
+                </div>
+              ) : q.type === 'explain' && !slot.mark ? (
                 <EssayAnswer
                   key={`${p.started_at}:${at}`}
                   q={q}
@@ -1662,7 +1725,7 @@ export function TestRunner({
                 <div className={cx('flex flex-wrap items-center gap-3 rounded-xl px-5 py-4', verdict === 'correct' ? 'bg-good-soft text-good' : verdict === 'partial' ? 'bg-warn-soft text-warn' : 'bg-bad-soft text-bad')}>
                   {verdict === 'correct' ? <CheckCircle2 className="size-6" /> : <XCircle className="size-6" />}
                   <span className="text-lg font-semibold">
-                    {q.type === 'explain' ? `${marksGot(q, slot.mark)} / ${courseTestMarks(q)} marks` : verdict === 'correct' ? 'Correct!' : 'Not quite'}
+                    {q.type === 'explain' || q.type === 'code' ? `${marksGot(q, slot.mark)} / ${courseTestMarks(q)} marks` : verdict === 'correct' ? 'Correct!' : 'Not quite'}
                   </span>
                   {slot.guessed && verdict === 'correct' && <span className="text-[0.88rem] font-medium opacity-80">A guess, so it’s on your list to revise</span>}
                   <span className="flex-1" />
@@ -1889,12 +1952,12 @@ export function AttemptReview({
                 {missed ? (
                   <Pill tone="bad">
                     <XCircle className="mr-1 inline size-3.5" />
-                    {!a.answer.trim() ? 'Skipped' : q.type === 'explain' ? `${a.got}/${a.of} marks` : 'Wrong'}
+                    {!a.answer.trim() ? 'Skipped' : q.type !== 'mcq' ? `${a.got}/${a.of} marks` : 'Wrong'}
                   </Pill>
                 ) : (
                   <Pill tone="good">
                     <CheckCircle2 className="mr-1 inline size-3.5" />
-                    {q.type === 'explain' ? `${a.got}/${a.of} marks` : 'Right'}
+                    {q.type !== 'mcq' ? `${a.got}/${a.of} marks` : 'Right'}
                   </Pill>
                 )}
                 {q.topic && (

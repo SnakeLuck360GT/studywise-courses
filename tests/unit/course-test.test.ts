@@ -32,9 +32,10 @@ const setup = (s: Partial<CourseTestSetup> = {}): CourseTestSetup => ({ ...defau
 
 describe('end-of-course test helpers', () => {
   it('counts only the kinds picked, within limits', () => {
-    expect(courseTestCounts({ kinds: ['mcq'], mcqCount: 12, essayCount: 3 })).toEqual({ mcq: 12, essay: 0 })
-    expect(courseTestCounts({ kinds: ['mcq', 'essay'], mcqCount: 999, essayCount: 3 })).toEqual({ mcq: 60, essay: 3 })
-    expect(courseTestCounts({ kinds: [], mcqCount: 5, essayCount: 5 })).toEqual({ mcq: 0, essay: 0 })
+    expect(courseTestCounts({ kinds: ['mcq'], mcqCount: 12, essayCount: 3 })).toEqual({ mcq: 12, essay: 0, code: 0 })
+    expect(courseTestCounts({ kinds: ['mcq', 'essay'], mcqCount: 999, essayCount: 3 })).toEqual({ mcq: 60, essay: 3, code: 0 })
+    expect(courseTestCounts({ kinds: [], mcqCount: 5, essayCount: 5 })).toEqual({ mcq: 0, essay: 0, code: 0 })
+    expect(courseTestCounts({ kinds: ['code'], mcqCount: 5, essayCount: 5, codeCount: 99 })).toEqual({ mcq: 0, essay: 0, code: 20 })
   })
   it('puts typed and uploaded examples together, and cuts off very long ones', () => {
     expect(courseTestExamples({ examples: '  ', exampleFiles: [] })).toBe('')
@@ -44,7 +45,7 @@ describe('end-of-course test helpers', () => {
     expect(courseTestExamples({ examples: 'x'.repeat(500), exampleFiles: [] }, 100)).toMatch(/cut off\)$/)
   })
   it('totals a plan in marks: one per multiple choice, an essay’s own marks', () => {
-    expect(planTotals({ questions: [{ kind: 'mcq', topic: '', focus: 'a', marks: 1 }, { kind: 'essay', topic: '', focus: 'b', marks: 6 }] })).toEqual({ mcq: 1, essay: 1, marks: 7 })
+    expect(planTotals({ questions: [{ kind: 'mcq', topic: '', focus: 'a', marks: 1 }, { kind: 'essay', topic: '', focus: 'b', marks: 6 }] })).toEqual({ mcq: 1, essay: 1, code: 0, marks: 7 })
   })
 })
 

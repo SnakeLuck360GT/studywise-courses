@@ -23,17 +23,14 @@ import {
 } from '@shared/walkthrough'
 import { addonFor, type RunRequest, type RunResult } from '@shared/codeAddons'
 import { correctOutputs } from '@shared/codeMark'
+import { codeRunner } from './codeRunner'
 import { walkDone } from './profile'
 
 // Coding walkthroughs (see src/shared/walkthrough.ts): one AI call writes a
 // week's walkthrough from its files (or its written notes), saved on the week.
 // Reviewing code you wrote is one more, small call when you ask for it.
 
-/** Runs code on this device, when it can (set by the desktop app; the phone never writes walkthroughs). */
-let runner: { can: (language: string) => boolean; run: (r: RunRequest) => Promise<RunResult> } | null = null
-export const setCodeRunner = (r: typeof runner): void => {
-  runner = r
-}
+export { setCodeRunner } from './codeRunner'
 
 const course = (courseId: string): Course => getCourse(courseId)
 
@@ -149,6 +146,7 @@ async function write(w: Week, c: Course, one: Topic | null, ctx: JobContext, ins
   // The add-on for its language is on this computer: run the examples, so the outputs shown are the real ones.
   let final = clean
   let fixed = 0
+  const runner = codeRunner()
   if (runner?.can(clean.language)) {
     live({ stage: 'Running the code to check it…', percent: 0.98 })
     const r = await correctOutputs(clean, runner.run, ctx.signal).catch(() => null)

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, ClipboardCheck, CodeXml, FileText, Flame, GraduationCap, ListChecks, Play, Plus, RotateCcw } from 'lucide-react'
 import type { CourseFull } from '@shared/course'
+import { TopicMap } from '../components/TopicMap'
 import { CODE_TESTS_SETTING, cleanCodeTests, codeSources, codeTestSummary, type CodeTestGo } from '@shared/codeTest'
 import { api, errorText } from '../lib/api'
 import { useStore } from '../lib/store'
@@ -308,6 +309,12 @@ export function TestsPage({ courseId }: { courseId?: string }) {
                       )}
                     </Section>
                   </div>
+                  <details className="mt-4 rounded-xl border border-line bg-surface px-4 py-3">
+                    <summary className="cursor-pointer text-[0.92rem] font-semibold">Topic map: what you know, topic by topic</summary>
+                    <div className="mt-3">
+                      <TopicMap courseId={c.id} />
+                    </div>
+                  </details>
                 </section>
               )
             })}

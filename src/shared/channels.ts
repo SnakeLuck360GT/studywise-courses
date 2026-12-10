@@ -99,6 +99,7 @@ export const CHANNELS = [
   'courses.removeExample',
   'courses.setTypedExamples',
   'courses.cram',
+  'courses.topicMap',
   'courses.saveCramSetup',
   'courses.makeCramPlan',
   'courses.clearCramPlan',
