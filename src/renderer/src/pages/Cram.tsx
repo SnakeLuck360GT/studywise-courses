@@ -677,6 +677,8 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
   const handIn = async (timeUp = false) => {
     if (handedIn.current) return
     if (!timeUp && answered < qs.length && !(await confirmDialog('Hand it in?', `You’ve answered ${answered} of ${qs.length}. Ones you’ve left get no marks.`, { confirmText: 'Hand it in' }))) return
+    // The clock ran out (and handed it in) while you were deciding.
+    if (handedIn.current) return
     handedIn.current = true
     if (timeUp) toast('Time’s up. Handing it in.', 'info')
     const seconds = Math.min(limit, Math.floor((Date.now() - (started ?? Date.now())) / 1000))
