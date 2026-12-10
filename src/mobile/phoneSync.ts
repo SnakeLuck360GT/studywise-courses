@@ -445,7 +445,9 @@ async function uploadAttachments(c: SyncClient): Promise<void> {
     if (!data) continue
     if (!(await c.putFile(url, data).catch(() => false))) left.push(url)
   }
-  await idb.set('kv', UPLOADS_KEY, left)
+  // Images pasted while these went up joined the list meanwhile: they still have to go.
+  const added = ((await idb.get<string[]>('kv', UPLOADS_KEY)) ?? []).filter((u) => !list.includes(u))
+  await idb.set('kv', UPLOADS_KEY, [...left, ...added])
 }
 
 /** A course figure (a PDF page the computer renders), cached so topics show it offline. */
