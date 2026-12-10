@@ -1309,8 +1309,9 @@ function Summary({
 }) {
   const tally = useMemo(() => {
     const out = { sections: { got: 0, of: 0 }, check: { got: 0, of: 0 } }
+    // Only your first try at each question counts, as the test says (and as its saved score does).
     steps.forEach((s, i) => {
-      if (s.kind !== 'q') return
+      if (s.kind !== 'q' || s.retry) return
       const bucket = s.section === -1 ? out.check : out.sections
       bucket.of += 1
       bucket.got += credit(slots[i]?.mark ?? null)
