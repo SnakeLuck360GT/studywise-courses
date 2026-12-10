@@ -399,9 +399,12 @@ export function Menu({ trigger, children, align = 'right' }: { trigger: (open: (
   const subRef = useRef(sub)
   subRef.current = sub
   const ref = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  // Drawn over the page (in a portal) so a box with overflow hidden can't cut it off; placed under its button, or above when there's no room.
+  const [at, setAt] = useState<{ top: number; left?: number; right?: number; up: boolean } | null>(null)
   useEffect(() => {
     if (!open) return
-    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && !menuRef.current?.contains(e.target as Node) && setOpen(false)
     // Escape steps back out of a sub-section first, then closes.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -416,6 +419,30 @@ export function Menu({ trigger, children, align = 'right' }: { trigger: (open: (
     }
   }, [open])
   const { mounted, closing } = usePresence(open, 140)
+  useLayoutEffect(() => {
+    if (!mounted) return
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect()
+      if (!r) return
+      const h = menuRef.current?.offsetHeight ?? 0
+      const up = r.bottom + 6 + h > window.innerHeight - 8 && r.top - 6 - h > 8
+      const top = up ? r.top - 6 - h : r.bottom + 6
+      setAt(align === 'right' ? { top, right: Math.max(8, window.innerWidth - r.right), up } : { top, left: Math.max(8, r.left), up })
+    }
+    place()
+    // Again once it's drawn and its height is known, and whenever the page moves under it.
+    const raf = requestAnimationFrame(place)
+    const ro = menuRef.current ? new ResizeObserver(place) : null
+    if (menuRef.current) ro!.observe(menuRef.current)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      cancelAnimationFrame(raf)
+      ro?.disconnect()
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [mounted, align, sub])
   return (
     <div ref={ref} className="relative">
       {trigger(() => {
@@ -423,18 +450,22 @@ export function Menu({ trigger, children, align = 'right' }: { trigger: (open: (
         if (!open) setSub(null)
         setOpen(!open)
       })}
-      {mounted && (
-        <div
-          data-menu
-          className={cx(
-            'absolute top-[calc(100%+6px)] z-40 min-w-[250px] overflow-hidden rounded-lg border border-line bg-surface p-1.5 shadow-xl',
-            align === 'right' ? 'right-0 origin-top-right' : 'left-0 origin-top-left',
-            closing ? 'menu-out pointer-events-none' : 'menu-in'
-          )}
-        >
-          <MenuCtx.Provider value={{ sub, setSub, inside: false }}>{children(() => setOpen(false))}</MenuCtx.Provider>
-        </div>
-      )}
+      {mounted &&
+        createPortal(
+          <div
+            ref={menuRef}
+            data-menu
+            style={at ? { top: at.top, left: at.left, right: at.right } : { top: -9999, left: -9999 }}
+            className={cx(
+              'fixed z-[150] max-h-[calc(100dvh-16px)] min-w-[250px] overflow-y-auto rounded-lg border border-line bg-surface p-1.5 shadow-xl',
+              align === 'right' ? (at?.up ? 'origin-bottom-right' : 'origin-top-right') : at?.up ? 'origin-bottom-left' : 'origin-top-left',
+              closing ? 'menu-out pointer-events-none' : 'menu-in'
+            )}
+          >
+            <MenuCtx.Provider value={{ sub, setSub, inside: false }}>{children(() => setOpen(false))}</MenuCtx.Provider>
+          </div>,
+          document.body
+        )}
     </div>
   )
 }
