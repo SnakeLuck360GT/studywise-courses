@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { keyLabel, IS_MAC } from '@shared/keymap'
+import { keyLabel, IS_MAC, COMMAND_BY_ID } from '@shared/keymap'
+import { PAGE_BY_ID, pageForRoute, pageLabel, type NavItem, type PageId } from '@shared/topBar'
 import { Search, Plus, ArrowLeft, ArrowRight } from 'lucide-react'
 import { useStore, type Route } from '../lib/store'
 import { cx, Kbd } from './ui'
@@ -10,19 +11,29 @@ import { ProfileButton, PetBuddy } from './ProfileBits'
 import { useProfile } from '../lib/profile'
 import { IS_SITE } from '../lib/platform'
 import { SyncChip } from './MobileShell'
-import { CustomTopBarButton } from './TopBarButtons'
+import { CustomTopBarButton, actionText, runButton } from './TopBarButtons'
 
 // Top navigation. Hovering a link sends three soft blobs after it at slightly
 // different speeds; an SVG goo filter (in index.html) melts them together.
 
-const LINKS: { label: string; route: Route; match: Route['name'][]; key: string }[] = [
-  { label: 'Home', route: { name: 'home' }, match: ['home'], key: '⌘1' },
-  { label: 'Courses', route: { name: 'courses' }, match: ['courses', 'course', 'week', 'topic', 'weektest', 'coursetest', 'cram', 'walkthrough'], key: 'g c' },
-  { label: 'Decks', route: { name: 'decks' }, match: ['decks', 'deck', 'flashcards', 'learn'], key: '⌘2' },
-  { label: 'Notes', route: { name: 'notes' }, match: ['notes'], key: '⌘3' },
-  { label: 'Marketplace', route: { name: 'market' }, match: ['market'], key: 'g k' },
-  { label: 'Settings', route: { name: 'settings' }, match: ['settings'], key: '⌘,' }
-]
+const ROUTES: Record<PageId, Route> = {
+  home: { name: 'home' },
+  courses: { name: 'courses' },
+  tests: { name: 'tests' },
+  decks: { name: 'decks' },
+  notes: { name: 'notes' },
+  market: { name: 'market' },
+  tracker: { name: 'tracker' },
+  profile: { name: 'profile' },
+  settings: { name: 'settings' }
+}
+export const routeForPage = (id: PageId): Route => ROUTES[id]
+
+/** The shortcut for a page, as shown in the menu ("⌘1", "g c"). */
+function pageKey(id: PageId): string {
+  const c = COMMAND_BY_ID.get(PAGE_BY_ID.get(id)!.command)
+  return c?.accelerator ? c.accelerator.replace('CmdOrCtrl+', '⌘') : (c?.keys?.[0] ?? '')
+}
 
 const P = 24
 
@@ -54,7 +65,12 @@ export function GooNav() {
   const brandTextRef = useRef<HTMLSpanElement>(null)
   /** The app's name beside the logo, with its gap: the room hiding it makes. */
   const brandTextW = useRef(0)
-  const activeIdx = LINKS.findIndex((l) => l.match.includes(route.name))
+  const look = topBar.look
+  const links = topBar.links
+  const pages = links.filter((l): l is Extract<NavItem, { kind: 'page' }> => l.kind === 'page')
+  const activePage = pageForRoute(route.name, pages.map((p) => p.id))
+  const activeIdx = pages.findIndex((l) => l.id === activePage)
+  const goo = look.linkStyle === 'goo'
 
   const place = useCallback((el: HTMLElement | null) => {
     if (!el) return
@@ -108,7 +124,11 @@ export function GooNav() {
       const w = links.offsetWidth
       const centred = box.width / 2 - w / 2
       const placeAt = (leftEdge: number, compact: boolean): { left: number | null; collapsed: boolean; compact: boolean } | null =>
-        centred >= leftEdge && centred + w <= rightEdge
+        look.align === 'left'
+          ? rightEdge - leftEdge >= w
+            ? { left: Math.round(leftEdge), collapsed: false, compact }
+            : null
+          : centred >= leftEdge && centred + w <= rightEdge
           ? { left: null, collapsed: false, compact }
           : rightEdge - leftEdge >= w
             ? { left: Math.round(leftEdge + (rightEdge - leftEdge - w) / 2), collapsed: false, compact }
@@ -131,7 +151,7 @@ export function GooNav() {
     const ro = new ResizeObserver(measure)
     for (const el of [nav, brand, links, tools]) ro.observe(el)
     return () => ro.disconnect()
-  }, [placeActive, petOut])
+  }, [placeActive, petOut, look.align, look.showName, links])
 
   // Windows convention: Alt+← / Alt+→ go back and forward.
   useEffect(() => {
@@ -185,7 +205,7 @@ export function GooNav() {
         )}
         <button onClick={() => navTo({ name: 'home' })} className="no-drag flex items-center gap-2 pr-2">
           <Logo />
-          <span ref={brandTextRef} className={cx('hidden text-[0.95rem] font-semibold tracking-[-0.01em] whitespace-nowrap', !fit.compact && 'sm:inline')}>
+          <span ref={brandTextRef} className={cx('hidden text-[0.95rem] font-semibold tracking-[-0.01em] whitespace-nowrap', !fit.compact && look.showName && 'sm:inline')}>
             Studywise Courses
           </span>
         </button>
@@ -197,32 +217,43 @@ export function GooNav() {
           style={fit.left === null ? { left: '50%', transform: 'translateX(-50%)' } : { left: fit.left, transform: 'none' }}
           aria-hidden={fit.collapsed || undefined}
         >
-          <div ref={linksRef} className={cx('goo-links no-drag', !fit.collapsed && 'pointer-events-auto')} onMouseLeave={() => setHovering(false)}>
-            <div className="goo-layer" aria-hidden="true">
-              {['a', 'b', 'c'].map((k, i) => (
-                <div key={k} ref={(el) => void (blobs.current[i] = el)} className={cx('goo-blob', hovering ? 'is-on' : activeIdx >= 0 && 'is-rest')} data-blob={k} />
-              ))}
-            </div>
-            {LINKS.map((l) => (
-              <button
-                key={l.label}
-                onMouseEnter={(e) => {
-                  setHovering(true)
-                  place(e.currentTarget)
-                }}
-                onFocus={(e) => {
-                  setHovering(true)
-                  place(e.currentTarget)
-                }}
-                onBlur={() => setHovering(false)}
-                onClick={() => navTo(l.route)}
-                tabIndex={fit.collapsed ? -1 : undefined}
-                aria-current={l.match.includes(route.name) ? 'page' : undefined}
-              >
-                {l.label}
-                {l.label === 'Settings' && running > 0 && <span className="tabular ml-1.5 inline-grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[0.68rem] leading-4 text-accent-ink">{running}</span>}
-              </button>
-            ))}
+          <div ref={linksRef} className={cx('goo-links no-drag', !fit.collapsed && 'pointer-events-auto')} data-look={look.linkStyle} onMouseLeave={() => setHovering(false)}>
+            {goo && (
+              <div className="goo-layer" aria-hidden="true">
+                {['a', 'b', 'c'].map((k, i) => (
+                  <div key={k} ref={(el) => void (blobs.current[i] = el)} className={cx('goo-blob', hovering ? 'is-on' : activeIdx >= 0 && 'is-rest')} data-blob={k} />
+                ))}
+              </div>
+            )}
+            {links.map((l) =>
+              l.kind === 'custom' ? (
+                <span key={l.id} className="mx-1 inline-flex" onMouseEnter={() => setHovering(false)}>
+                  <CustomTopBarButton b={l} active={l.action.kind === 'page' && l.action.page === activePage} className={fit.collapsed ? 'pointer-events-none' : undefined} />
+                </span>
+              ) : (
+                <button
+                  key={l.id}
+                  data-page={l.id}
+                  onMouseEnter={(e) => {
+                    if (!goo) return
+                    setHovering(true)
+                    place(e.currentTarget)
+                  }}
+                  onFocus={(e) => {
+                    if (!goo) return
+                    setHovering(true)
+                    place(e.currentTarget)
+                  }}
+                  onBlur={() => setHovering(false)}
+                  onClick={() => navTo(ROUTES[l.id])}
+                  tabIndex={fit.collapsed ? -1 : undefined}
+                  aria-current={l.id === activePage ? 'page' : undefined}
+                >
+                  {pageLabel(l)}
+                  {l.id === 'settings' && running > 0 && <span className="tabular ml-1.5 inline-grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[0.68rem] leading-4 text-accent-ink">{running}</span>}
+                </button>
+              )
+            )}
           </div>
         </div>
         <PetBuddy zone={petZone} />
@@ -274,14 +305,18 @@ export function GooNav() {
         </div>
       </nav>
       <div className={cx('menu-panel no-drag', !fit.collapsed && 'hidden')}>
-        {LINKS.map((l) => (
-          <button key={l.label} onClick={() => navTo(l.route)}>
-            <span>
-              {l.label}
-            </span>
-            <Kbd className="text-muted">{l.key}</Kbd>
-          </button>
-        ))}
+        {links.map((l) =>
+          l.kind === 'custom' ? (
+            <button key={l.id} onClick={() => (setOpen(false), runButton(l))}>
+              <span>{l.label || actionText(l)}</span>
+            </button>
+          ) : (
+            <button key={l.id} onClick={() => navTo(ROUTES[l.id])}>
+              <span>{pageLabel(l)}</span>
+              {pageKey(l.id) && <Kbd className="text-muted">{keyLabel(pageKey(l.id))}</Kbd>}
+            </button>
+          )
+        )}
         <button onClick={() => (setOpen(false), runCommand('palette'))}>
           Commands
           <Kbd className="text-muted">{keyLabel("⌘K")}</Kbd>
