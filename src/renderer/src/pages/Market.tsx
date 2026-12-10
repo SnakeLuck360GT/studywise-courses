@@ -73,17 +73,22 @@ function MarketList() {
 
   useEffect(() => {
     if (view !== 'all') return
-    // Wait for typing to pause before searching.
+    // Wait for typing to pause before searching; an older search answering late is ignored.
+    let live = true
     const t = setTimeout(() => {
       api.market
         .courses({ q, sort })
         .then((c) => {
+          if (!live) return
           setCourses(c)
           setError(null)
         })
-        .catch((e) => setError(errorText(e)))
+        .catch((e) => live && setError(errorText(e)))
     }, 250)
-    return () => clearTimeout(t)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
   }, [q, sort, view])
 
   return (
