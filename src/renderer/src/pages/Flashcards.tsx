@@ -146,6 +146,8 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
   const reviewedRef = useRef(0)
   const rewarded = useRef(false)
   const setCards = useMemo(() => all?.slice(setStart, setStart + SET_SIZE) ?? [], [all, setStart])
+  // The set's cards by id: editing a card changes `all` but not the set, so the set isn't dealt again.
+  const setIds = setCards.map((c) => c.id).join(',')
   const byId = useMemo(() => new Map((all ?? []).map((c) => [c.id, c])), [all])
   const finished = !!all && setCards.length > 0 && queue.length === 0
   const allDone = !!all && (all.length === 0 || (finished && setStart + SET_SIZE >= all.length))
@@ -236,7 +238,8 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
     return () => {
       live = false
     }
-  }, [setCards])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setIds])
   // Leaving goes back to where the review started.
   const leave = () => (deckIds ? go({ name: 'home' }) : courseId ? go({ name: 'course', id: courseId }) : go({ name: 'deck', id: deckId }))
 
