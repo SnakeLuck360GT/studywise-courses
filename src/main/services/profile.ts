@@ -394,7 +394,7 @@ function reviewed(at: Date, rated: Rated): void {
  * the course's, and paperId the paper's). Coins and experience for it, more
  * for a better score, once a day per test (per paper for cram).
  */
-export function testDone(kind: MockKind, id: string, score: number, total: number, paperId?: string): ProfileGain[] {
+export function testDone(kind: MockKind, id: string, score: number, total: number, paperId?: string, o: { retake?: boolean } = {}): ProfileGain[] {
   if (!on()) return []
   const pct = Math.round((score / Math.max(1, total)) * 100)
   const name = kind === 'week' ? weekName(id) : ((getDb().prepare('SELECT name FROM courses WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? 'Course')
@@ -403,7 +403,7 @@ export function testDone(kind: MockKind, id: string, score: number, total: numbe
   const today = localDay(new Date())
   // Past the day's paying cram papers, a paper still gives experience but no coins.
   const paid = kind !== 'cram' || sum("SELECT COUNT(*) n FROM profile_events WHERE id LIKE ? AND coins > 0", `cramtest:%:${today}`) < CRAM_COIN_PAPERS_PER_DAY
-  const g = award(`${key}:${today}`, 'test', `${name} ${what} · ${pct}%`, testXp(kind, score, total), paid ? testCoins(kind, score, total) : 0, true)
+  const g = award(`${key}:${today}`, 'test', `${name} ${what} · ${pct}%`, testXp(kind, score, total), paid ? testCoins(kind, score, total, o) : 0, true)
   return g ? tell([g, ...settle()]) : []
 }
 onReview(reviewed)

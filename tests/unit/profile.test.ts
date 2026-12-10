@@ -38,6 +38,19 @@ function review(n: number): void {
   for (const c of cards) repo.applyReview(c.id, 3, 'flashcard')
 }
 
+describe('a course’s mock test', () => {
+  it('pays 15–60: the score coins only on a first go, in full only for a test of 20+ marks', () => {
+    expect(testCoins('course', 0, 20)).toBe(15)
+    expect(testCoins('course', 20, 20)).toBe(60)
+    expect(testCoins('course', 30, 30)).toBe(60)
+    expect(testCoins('course', 10, 20)).toBe(38)
+    // A tiny test pays little more than the base.
+    expect(testCoins('course', 4, 4)).toBe(24)
+    // A retake has answers you've seen: just the base.
+    expect(testCoins('course', 20, 20, { retake: true })).toBe(15)
+  })
+})
+
 describe('levels and weeks', () => {
   it('each level takes 25 XP more than the last', () => {
     expect(xpForLevel(1)).toBe(0)
@@ -360,7 +373,7 @@ describe('cards and mock tests', () => {
     expect((d.prepare("SELECT COUNT(*) n FROM profile_events WHERE kind = 'test'").get() as { n: number }).n).toBe(1)
     expect(testCoins('week', 0, 10)).toBe(10)
     expect(testCoins('week', 10, 10)).toBe(40)
-    expect(testCoins('course', 10, 10)).toBe(100)
+    expect(testCoins('course', 20, 20)).toBe(60)
     expect(testXp('week', 0, 10)).toBe(5)
     expect(testXp('course', 10, 10)).toBe(75)
   })
