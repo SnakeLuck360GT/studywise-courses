@@ -83,14 +83,17 @@ async function run(id: CodeAddonId, req: RunRequest): Promise<RunResult> {
   if (idle) clearTimeout(idle)
   const limits = { ...RUN_LIMITS, loadMs: id === 'cpp' ? RUN_LIMITS.loadMs + RUN_LIMITS.compileMs : RUN_LIMITS.loadMs }
   const w = await box()
+  const wc = w.webContents
+  let t: ReturnType<typeof setTimeout> | undefined
+  let crashed = (): void => {}
   const gone = new Promise<RunResult>((resolve) => {
     const stop = (error: string) => {
       closeCodeBox()
       resolve({ ok: false, output: '', error, timedOut: true, ms: 0 })
     }
-    const t = setTimeout(() => stop('It stopped answering, so it was closed.'), limits.loadMs + limits.runMs + 15_000)
-    w.webContents.once('render-process-gone', () => stop('It used too much memory or crashed, so it was closed.'))
-    w.once('closed', () => clearTimeout(t))
+    t = setTimeout(() => stop('It stopped answering, so it was closed.'), limits.loadMs + limits.runMs + 15_000)
+    crashed = () => stop('It used too much memory or crashed, so it was closed.')
+    wc.once('render-process-gone', crashed)
   })
   const js = `(async () => {
     const bytes = {}
@@ -100,6 +103,9 @@ async function run(id: CodeAddonId, req: RunRequest): Promise<RunResult> {
   try {
     return await Promise.race([w.webContents.executeJavaScript(js) as Promise<RunResult>, gone])
   } finally {
+    // This run's watchdog must not outlive it, or it closes the box under a later run.
+    clearTimeout(t)
+    wc.off('render-process-gone', crashed)
     // Closed when it hasn't been used for a while: the compiler holds a lot of memory.
     idle = setTimeout(closeCodeBox, 2 * 60_000)
   }
