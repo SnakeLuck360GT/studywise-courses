@@ -606,17 +606,19 @@ export async function markAnswer(deckId: string, q: LearnQuestion, a: LearnAnswe
 export async function submitAnswer(sessionId: string | null, deckId: string, q: LearnQuestion, a: LearnAnswer, retry = false): Promise<{ attemptId: string; mark: Mark }> {
   const mark = await markAnswer(deckId, q, a)
   const prev: Record<string, ReviewState | null> = {}
+  // When the reviews below are logged, so "I was right" can find and replace them.
+  const reviewedAt = new Date()
   // SM-2: group questions update each card by its own item result.
   if (q.type !== 'read_understand' && !retry) {
     if (q.type === 'match_pairs' || q.type === 'categorize') {
       const wrong = new Set((mark.detail?.wrongItems ?? []).map((i) => (q.type === 'match_pairs' ? q.payload.pairs[i]?.card_id : q.payload.items[i]?.card_id)))
       for (const id of q.card_ids) {
         prev[id] = repo.getReviewState(id)
-        repo.applyReview(id, wrong.has(id) ? 1 : 3, 'learn')
+        repo.applyReview(id, wrong.has(id) ? 1 : 3, 'learn', reviewedAt)
       }
     } else {
       prev[q.card_id] = repo.getReviewState(q.card_id)
-      repo.applyReview(q.card_id, ratingForVerdict(mark.verdict), 'learn')
+      repo.applyReview(q.card_id, ratingForVerdict(mark.verdict), 'learn', reviewedAt)
     }
   }
   const id = uid()
@@ -625,7 +627,7 @@ export async function submitAnswer(sessionId: string | null, deckId: string, q: 
       `INSERT INTO answer_attempts (id, session_id, card_id, qtype, question, answer, score, verdict, mark, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(id, retry ? null : sessionId, q.card_id, q.type, JSON.stringify(q), JSON.stringify(a), mark.score, mark.verdict, JSON.stringify({ ...mark, prev, retry }), now())
+    .run(id, retry ? null : sessionId, q.card_id, q.type, JSON.stringify(q), JSON.stringify(a), mark.score, mark.verdict, JSON.stringify({ ...mark, prev, retry, reviewedAt: reviewedAt.toISOString() }), now())
   return { attemptId: id, mark }
 }
 
@@ -640,19 +642,31 @@ export function overrideAttempt(attemptId: string): Mark {
   d.transaction(() => {
     // What the schedule looked like after the first marking, so "undo" can put it back.
     const after: Record<string, ReviewState | null> = {}
+    // The review the first marking logged is replaced by the right one, so it doesn't count as wrong (or as a second review).
+    const replaced: Record<string, LoggedReview> = {}
     for (const [cardId, state] of Object.entries(m.prev ?? {})) {
       after[cardId] = repo.getReviewState(cardId)
+      const first = m.reviewedAt ? (d.prepare("SELECT deck_id, rating, at FROM review_log WHERE card_id = ? AND source = 'learn' AND at = ?").get(cardId, m.reviewedAt) as LoggedReview | undefined) : undefined
+      if (first) {
+        d.prepare("DELETE FROM review_log WHERE card_id = ? AND source = 'learn' AND at = ?").run(cardId, first.at)
+        replaced[cardId] = first
+      }
       if (state) repo.writeReviewState({ ...state, card_id: cardId })
       else d.prepare('DELETE FROM review_state WHERE card_id = ?').run(cardId)
       repo.applyReview(cardId, 3, 'learn')
     }
-    const saved: OverrideMark = { ...m, undo: { score: cur.score, verdict: cur.verdict, states: after } }
+    const saved: OverrideMark = { ...m, undo: { score: cur.score, verdict: cur.verdict, states: after, reviews: replaced } }
     d.prepare("UPDATE answer_attempts SET overridden = 1, verdict = 'correct', score = 10, mark = ? WHERE id = ?").run(JSON.stringify(saved), attemptId)
   })()
   return { ...stripOverride(m), score: 10, verdict: 'correct' }
 }
 
-type OverrideMark = Mark & { prev?: Record<string, ReviewState | null>; undo?: { score: number; verdict: Mark['verdict']; states: Record<string, ReviewState | null> } }
+type LoggedReview = { deck_id: string; rating: number; at: string }
+type OverrideMark = Mark & {
+  prev?: Record<string, ReviewState | null>
+  reviewedAt?: string
+  undo?: { score: number; verdict: Mark['verdict']; states: Record<string, ReviewState | null>; reviews?: Record<string, LoggedReview> }
+}
 const stripOverride = ({ undo: _u, ...m }: OverrideMark): Mark => m
 
 /** Take back "I was right": the answer's first mark and the schedule it gave come back. */
@@ -667,8 +681,10 @@ export function undoOverride(attemptId: string): Mark {
     for (const [cardId, state] of Object.entries(undo.states)) {
       if (state) repo.writeReviewState({ ...state, card_id: cardId })
       else d.prepare('DELETE FROM review_state WHERE card_id = ?').run(cardId)
-      // The review the override added goes too.
+      // The review the override added goes too, and the one it replaced comes back.
       d.prepare("DELETE FROM review_log WHERE id = (SELECT MAX(id) FROM review_log WHERE card_id = ? AND source = 'learn')").run(cardId)
+      const first = undo.reviews?.[cardId]
+      if (first) d.prepare("INSERT INTO review_log (card_id, deck_id, rating, source, at) VALUES (?, ?, ?, 'learn', ?)").run(cardId, first.deck_id, first.rating, first.at)
     }
     d.prepare('UPDATE answer_attempts SET overridden = 0, verdict = ?, score = ?, mark = ? WHERE id = ?').run(undo.verdict, undo.score, JSON.stringify(rest), attemptId)
   })()
