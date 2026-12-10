@@ -1433,6 +1433,8 @@ export function TestRunner({
   latest.current = p
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dirty = useRef(false)
+  // Changed at all this time: leaving then hands back the test with your place, even when it was already saved.
+  const touched = useRef(false)
   const finished = useRef(false)
   const saveNow = useCallback(() => {
     if (timer.current) clearTimeout(timer.current)
@@ -1445,6 +1447,7 @@ export function TestRunner({
   useEffect(() => {
     if (firstRender.current) return void (firstRender.current = false)
     dirty.current = true
+    touched.current = true
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(saveNow, 600)
   }, [p, saveNow])
@@ -1453,7 +1456,7 @@ export function TestRunner({
   const leave = async () => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
-    if (dirty.current && !finished.current) {
+    if (touched.current && !finished.current) {
       dirty.current = false
       try {
         onSaved(await api.courses.saveTestProgress({ testId: test.id, progress: latest.current }))
