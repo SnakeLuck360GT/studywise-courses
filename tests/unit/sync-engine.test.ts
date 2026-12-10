@@ -82,7 +82,7 @@ describe('sync engine', () => {
     expect(await sync()).toEqual({ sent: 0, received: 0 })
   })
 
-  it('keeps the later edit when both sides change the same row', async () => {
+  it('keeps the later edit when both sides change the same row, each having seen the other', async () => {
     const desktop = open()
     const phone = open()
     const sync = pair(desktop, phone)
@@ -91,6 +91,7 @@ describe('sync engine', () => {
     await sync()
 
     desktop.prepare("UPDATE cards SET front = 'desktop' WHERE id = 'c1'").run()
+    await sync()
     await sleep(5)
     phone.prepare("UPDATE cards SET front = 'phone' WHERE id = 'c1'").run()
     await sync()
@@ -98,11 +99,48 @@ describe('sync engine', () => {
     expect(fronts(phone)).toEqual(['c1:phone'])
 
     phone.prepare("UPDATE cards SET front = 'phone again' WHERE id = 'c1'").run()
+    await sync()
     await sleep(5)
     desktop.prepare("UPDATE cards SET front = 'desktop again' WHERE id = 'c1'").run()
     await sync()
     expect(fronts(desktop)).toEqual(['c1:desktop again'])
     expect(fronts(phone)).toEqual(['c1:desktop again'])
+  })
+
+  it('doesn’t let a device that was behind overwrite newer work, even though it wrote later', async () => {
+    const desktop = open()
+    const phone = open()
+    const sync = pair(desktop, phone)
+    addDeck(desktop, 'd1')
+    addCard(desktop, 'c1', 'd1', 'old copy')
+    await sync()
+    // The phone is put away. Work goes on at the computer.
+    await sleep(5)
+    desktop.prepare("UPDATE cards SET front = 'newer work' WHERE id = 'c1'").run()
+    await sleep(5)
+    // Days later the phone opens and touches its old copy before catching up.
+    phone.prepare("UPDATE cards SET back = 'touched' WHERE id = 'c1'").run()
+    await sync()
+    expect(fronts(desktop)).toEqual(['c1:newer work'])
+    expect(fronts(phone)).toEqual(['c1:newer work'])
+    // Once caught up, the phone's edits go through as usual.
+    await sleep(5)
+    phone.prepare("UPDATE cards SET front = 'from the phone' WHERE id = 'c1'").run()
+    await sync()
+    expect(fronts(desktop)).toEqual(['c1:from the phone'])
+  })
+
+  it('still takes a later change from an older app version that doesn’t say how up to date it was', () => {
+    const desktop = open()
+    addDeck(desktop, 'd1')
+    addCard(desktop, 'c1', 'd1', 'here')
+    const row = desktop.prepare("SELECT * FROM cards WHERE id = 'c1'").get() as Record<string, unknown>
+    const later = new Date(Date.now() + 60_000).toISOString()
+    const earlier = '2026-01-01T00:00:00.000Z'
+    // An older app's change: no `seen`.
+    expect(applyChanges(sql(desktop), [{ tbl: 'cards', pk: 'c1', at: earlier, origin: 'old-app', deleted: false, row: { ...row, front: 'old and earlier' } }]).applied).toBe(0)
+    expect(applyChanges(sql(desktop), [{ tbl: 'cards', pk: 'c1', at: later, origin: 'old-app', deleted: false, row: { ...row, front: 'old app, later' } }]).applied).toBe(1)
+    expect(fronts(desktop)).toEqual(['c1:old app, later'])
   })
 
   it('handles deletes, cascades and children whose parent is gone', async () => {

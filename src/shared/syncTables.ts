@@ -111,27 +111,43 @@ const AFTER_PREVIOUS = `MAX(${NOW}, COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', juli
 // Update-then-insert rather than INSERT OR REPLACE: a trigger fired by a
 // foreign-key action can't use its own conflict policy. Updating also keeps
 // seq strictly increasing (a peer's cursor never skips a change).
-function logRow(t: SyncTable, row: 'NEW' | 'OLD', deleted: 0 | 1): string {
+//
+// With `seen` (migration 27), each change also records how up to date this
+// device was when it made it: the later of the version it replaced (SET
+// expressions see the row as it was, so that's `at`) and when it last caught up
+// with the device it syncs with (sync_meta caught_up, set after each complete
+// pull; a device that never syncs knows everything there is: now). See wins()
+// in src/main/sync/engine.ts for why.
+const CAUGHT_UP = `COALESCE((SELECT value FROM sync_meta WHERE key = 'caught_up'), ${NOW})`
+function logRow(t: SyncTable, row: 'NEW' | 'OLD', deleted: 0 | 1, seen: boolean): string {
   const key = keyExpr(t, row)
   const match = `tbl = '${t.name}' AND pk = ${key}`
-  return (
-    `UPDATE sync_log SET seq = ${NEXT_SEQ}, at = ${AFTER_PREVIOUS}, deleted = ${deleted}, origin = ${DEVICE} WHERE ${match}; ` +
-    `INSERT INTO sync_log (tbl, pk, seq, at, deleted, origin) SELECT '${t.name}', ${key}, ${NEXT_SEQ}, ${NOW}, ${deleted}, ${DEVICE} WHERE NOT EXISTS (SELECT 1 FROM sync_log WHERE ${match});`
-  )
+  return seen
+    ? `UPDATE sync_log SET seq = ${NEXT_SEQ}, at = ${AFTER_PREVIOUS}, seen = MAX(at, ${CAUGHT_UP}), deleted = ${deleted}, origin = ${DEVICE} WHERE ${match}; ` +
+        `INSERT INTO sync_log (tbl, pk, seq, at, deleted, origin, seen) SELECT '${t.name}', ${key}, ${NEXT_SEQ}, ${NOW}, ${deleted}, ${DEVICE}, ${CAUGHT_UP} WHERE NOT EXISTS (SELECT 1 FROM sync_log WHERE ${match});`
+    : `UPDATE sync_log SET seq = ${NEXT_SEQ}, at = ${AFTER_PREVIOUS}, deleted = ${deleted}, origin = ${DEVICE} WHERE ${match}; ` +
+        `INSERT INTO sync_log (tbl, pk, seq, at, deleted, origin) SELECT '${t.name}', ${key}, ${NEXT_SEQ}, ${NOW}, ${deleted}, ${DEVICE} WHERE NOT EXISTS (SELECT 1 FROM sync_log WHERE ${match});`
 }
 
 /**
  * The triggers that record local writes. Writes made while applying another
  * device's changes aren't recorded. By default, the tables that existed when
- * syncing started; later migrations pass the tables they add.
+ * syncing started; later migrations pass the tables they add. `seen` (from
+ * migration 27, which adds the column) also records how up to date each change was.
  */
-export function syncTriggersSql(tables: SyncTable[] = SYNC_TABLES.filter((t) => !t.since)): string {
+export function syncTriggersSql(tables: SyncTable[] = SYNC_TABLES.filter((t) => !t.since), opts: { seen?: boolean } = {}): string {
+  const seen = !!opts.seen
   return tables.map(
     (t) => `
-  CREATE TRIGGER sync_${t.name}_ins AFTER INSERT ON ${t.name} WHEN ${NOT_APPLYING} BEGIN ${logRow(t, 'NEW', 0)} END;
-  CREATE TRIGGER sync_${t.name}_upd AFTER UPDATE ON ${t.name} WHEN ${NOT_APPLYING} BEGIN ${logRow(t, 'NEW', 0)} END;
-  CREATE TRIGGER sync_${t.name}_del AFTER DELETE ON ${t.name} WHEN ${NOT_APPLYING} BEGIN ${logRow(t, 'OLD', 1)} END;`
+  CREATE TRIGGER sync_${t.name}_ins AFTER INSERT ON ${t.name} WHEN ${NOT_APPLYING} BEGIN ${logRow(t, 'NEW', 0, seen)} END;
+  CREATE TRIGGER sync_${t.name}_upd AFTER UPDATE ON ${t.name} WHEN ${NOT_APPLYING} BEGIN ${logRow(t, 'NEW', 0, seen)} END;
+  CREATE TRIGGER sync_${t.name}_del AFTER DELETE ON ${t.name} WHEN ${NOT_APPLYING} BEGIN ${logRow(t, 'OLD', 1, seen)} END;`
   ).join('\n')
+}
+
+/** Drops the triggers syncTriggersSql made, so they can be made again. */
+export function dropSyncTriggersSql(tables: SyncTable[]): string {
+  return tables.map((t) => ['ins', 'upd', 'del'].map((k) => `DROP TRIGGER IF EXISTS sync_${t.name}_${k};`).join(' ')).join('\n')
 }
 
 export const SYNC_SCHEMA_SQL = `
