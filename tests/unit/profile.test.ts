@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CARD_XP, CARD_BATCH, CARD_COINS, CARD_COINS_DAILY_MAX, testCoins, testXp, ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
+import { CRAM_COIN_PAPERS_PER_DAY, CARD_XP, CARD_BATCH, CARD_COINS, CARD_COINS_DAILY_MAX, testCoins, testXp, ACHIEVEMENTS, EGG_SPECIES, shownAchievements, HATCH_REVIEWS, RARITIES, RARITY_INFO, SPECIES, XP, COINS, eggOfSpecies, hatch, levelCoins, levelOf, publicBanner, weekKey, weekStart, xpForLevel } from '@shared/profile'
 
 let dir: string
 let profile: typeof import('../../src/main/services/profile')
@@ -383,5 +383,22 @@ describe('cards and mock tests', () => {
     cram.saveCramResult('c1', 'p2', result(1))
     expect((d.prepare("SELECT COUNT(*) n FROM profile_events WHERE id LIKE 'cramtest:%'").get() as { n: number }).n).toBe(2)
     expect(profile.getStats().xpBySource.test).toBe(xpBefore + testXp('cram', 1, 2) + testXp('cram', 2, 2))
+  })
+  it('pays coins for only the first few cram papers a day, and experience for the rest', async () => {
+    const cram = await import('../../src/main/services/cram')
+    const d = db.getDb()
+    d.prepare("INSERT OR IGNORE INTO courses (id, name, created_at, updated_at) VALUES ('c2', 'Maths', ?, ?)").run(at, at)
+    const q = { type: 'mcq', q: 'Why?', options: ['a', 'b', 'c', 'd'], answer: 0, hint: '', why: '' }
+    const ids = Array.from({ length: CRAM_COIN_PAPERS_PER_DAY + 2 }, (_, i) => `q${i}`)
+    const paper = (id: string) => ({ id, minutes: 30, answerMinutes: 21, day: null, questions: [q], written_at: at, result: null })
+    d.prepare('UPDATE courses SET cram = ? WHERE id = ?').run(JSON.stringify({ setup: null, plan: null, papers: ids.map(paper) }), 'c2')
+    const result = { score: 0, total: 0, at, seconds: 60, answers: [{ got: 1, of: 1, answer: 'a', feedback: '' }] }
+    // Papers already paid today (from the test before) count towards the day's.
+    const before = (d.prepare("SELECT COUNT(*) n FROM profile_events WHERE id LIKE 'cramtest:%' AND coins > 0").get() as { n: number }).n
+    for (const id of ids) cram.saveCramResult('c2', id, result)
+    const rows = ids.map((id) => d.prepare('SELECT coins, xp FROM profile_events WHERE id LIKE ?').get(`cramtest:${id}:%`) as { coins: number; xp: number })
+    const paid = rows.filter((r) => r.coins > 0).length
+    expect(paid).toBe(Math.max(0, CRAM_COIN_PAPERS_PER_DAY - before))
+    for (const r of rows) expect(r.xp).toBe(testXp('cram', 1, 1))
   })
 })
