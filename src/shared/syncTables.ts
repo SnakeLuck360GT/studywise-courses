@@ -64,6 +64,9 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list' | 'value'> = {
   // Whether new tests on courses you've added from come in by themselves, and which already have (so a deleted one stays deleted).
   'market.autoTests': 'value',
   'market.autoTestsDone': 'map',
+  // Whether your coding walkthroughs go on the marketplace by themselves, and which have (tried once each).
+  'market.autoWalkthroughs': 'value',
+  'market.walkthroughsShared': 'map',
   // Whether your end-of-course tests go up with your weeks, and which week of each course carries them.
   'market.courseTests': 'value',
   'market.testWeeks': 'map',

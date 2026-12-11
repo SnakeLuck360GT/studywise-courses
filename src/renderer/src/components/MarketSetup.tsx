@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink, Store } from 'lucide-react'
-import { AUTO_PUBLISH_SETTING, AUTO_TESTS_SETTING, AUTO_UPDATE_SETTING, COURSE_TESTS_SETTING, type MarketStatus } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, AUTO_TESTS_SETTING, AUTO_WALKTHROUGHS_SETTING, AUTO_UPDATE_SETTING, COURSE_TESTS_SETTING, type MarketStatus } from '@shared/market'
 import { api, errorText } from '../lib/api'
 import { toast } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
@@ -25,6 +25,7 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
   const [auto, setAuto] = useState(false)
   const [autoUpdate, setAutoUpdate] = useState(true)
   const [autoTests, setAutoTests] = useState(true)
+  const [autoWalks, setAutoWalks] = useState(true)
   const [courseTests, setCourseTests] = useState(true)
 
   useEffect(() => {
@@ -32,6 +33,7 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
       setAuto(s[AUTO_PUBLISH_SETTING] === true)
       setAutoUpdate(s[AUTO_UPDATE_SETTING] !== false)
       setAutoTests(s[AUTO_TESTS_SETTING] !== false)
+      setAutoWalks(s[AUTO_WALKTHROUGHS_SETTING] !== false)
       setCourseTests(s[COURSE_TESTS_SETTING] !== false)
     })
     api.market
@@ -161,6 +163,19 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
             label="Add new tests from courses I added automatically"
           />
           <div className="text-[0.84rem] text-muted">When someone puts an end-of-course test or cram paper on a course you’ve added weeks from, it comes into your course by itself, ready to take. One you delete isn’t added again.</div>
+        </div>
+      )}
+      {status.hasKey && (
+        <div className="flex flex-col gap-1 rounded-lg bg-surface-2/60 px-3 py-2.5">
+          <Toggle
+            checked={autoWalks}
+            onChange={(v) => {
+              setAutoWalks(v)
+              void api.settings.set({ key: AUTO_WALKTHROUGHS_SETTING, value: v })
+            }}
+            label="Put my coding walkthroughs on the marketplace automatically"
+          />
+          <div className="text-[0.84rem] text-muted">A week of yours with a coding walkthrough gives it to the same week on the marketplace (yours, or one you added or someone else published), when that week has none, so everyone who has it gets it. Not for private weeks or courses. Where you’ve got to in it stays with you.</div>
         </div>
       )}
       {error && <div className="rounded-lg bg-bad-soft px-3 py-2 text-[0.88rem] text-bad">{error}</div>}

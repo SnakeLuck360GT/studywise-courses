@@ -17,7 +17,7 @@ import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
 import { addSharedTests, addedCourseTests, courseTestsOn, recordTestCopy, setTestsKeptOnCourse, testsForWeek, testsHash, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
-import { AUTO_PUBLISH_SETTING, AUTO_TESTS_DONE_SETTING, AUTO_TESTS_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, AUTO_TESTS_DONE_SETTING, AUTO_TESTS_SETTING, AUTO_WALKTHROUGHS_SETTING, WALKTHROUGHS_SHARED_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
 const KEY_SETTING = 'secret.marketKey' as const
@@ -613,6 +613,76 @@ export async function contributeTo(remoteWeekId: string, weekId: string, ctx?: J
   return (await mergeInto([remoteWeekId], [bytes], ctx)).week
 }
 
+/** The marketplace week a week of yours is a copy of (you added it, or published it), or null. */
+export function linkedRemoteWeek(weekId: string): string | null {
+  return Object.entries(copies()).find(([, c]) => c.weekId === weekId)?.[0] ?? null
+}
+
+/**
+ * Put your week's coding walkthrough on the marketplace: into the marketplace
+ * week it's a copy of (or the one given, for a week that isn't linked), when
+ * that week has none. A week merged since is followed by the marketplace.
+ */
+export async function shareWalkthrough(weekId: string, remoteWeekId?: string): Promise<MarketWeek> {
+  const remote = remoteWeekId ?? linkedRemoteWeek(weekId)
+  if (!remote) throw new Error('This week isn’t on the marketplace. Publish it: its walkthrough goes with it.')
+  return addWalkthroughTo(remote, weekId)
+}
+
+export const autoWalkthroughsOn = () => getSetting<boolean>(AUTO_WALKTHROUGHS_SETTING, true) !== false
+const walksShared = () => getSetting<Record<string, string>>(WALKTHROUGHS_SHARED_SETTING, {})
+/** Weeks looked for this session that aren't on the marketplace: not looked for again until the app restarts. */
+const walkNoTarget = new Set<string>()
+let sharingWalks = false
+
+/**
+ * Your public weeks with a coding walkthrough of their own go on the
+ * marketplace by themselves: into the marketplace week each is a copy of
+ * (added or published), else the same week someone else published, when that
+ * week has none. Each week once: one whose marketplace week had a walkthrough
+ * already is noted too. Weeks that aren't on the marketplace are left alone.
+ */
+async function autoShareWalkthroughs(): Promise<number> {
+  if (sharingWalks || !autoWalkthroughsOn() || !isReady()) return 0
+  const done = walksShared()
+  const rows = getDb()
+    .prepare('SELECT w.id, w.label, c.name course FROM weeks w JOIN courses c ON c.id = w.course_id WHERE w.walkthrough IS NOT NULL AND w.private = 0 AND c.private = 0')
+    .all() as { id: string; label: string; course: string }[]
+  const todo = rows.filter((r) => !done[r.id] && !walkNoTarget.has(r.id))
+  if (!todo.length) return 0
+  sharingWalks = true
+  let shared = 0
+  try {
+    for (const r of todo) {
+      let remote = linkedRemoteWeek(r.id)
+      if (!remote) {
+        // The same week someone else published, without a walkthrough (the closest, same week number first).
+        const same = (await similar(r.id)).filter((m) => m.sameWeek || m.score >= 0.5)
+        const free = same.filter((m) => !m.week.walkthrough?.steps).sort((a, b) => Number(b.sameWeek) - Number(a.sameWeek) || b.score - a.score || b.week.writtenCount - a.week.writtenCount)[0]
+        if (!free) {
+          if (same.length) setSetting(WALKTHROUGHS_SHARED_SETTING, { ...walksShared(), [r.id]: same[0].week.id })
+          else walkNoTarget.add(r.id)
+          continue
+        }
+        remote = free.week.id
+      }
+      try {
+        const w = await addWalkthroughTo(remote, r.id)
+        shared++
+        console.log(`Put the coding walkthrough of ${r.course} · ${r.label} on the marketplace`)
+        setSetting(WALKTHROUGHS_SHARED_SETTING, { ...walksShared(), [r.id]: w.id })
+      } catch (e) {
+        // Has one already (or the week's gone): noted, so it isn't tried again. Anything else: tried next time.
+        if (e instanceof MarketError && (e.status === 409 || e.status === 404)) setSetting(WALKTHROUGHS_SHARED_SETTING, { ...walksShared(), [r.id]: remote })
+        else console.warn(`Couldn’t put the coding walkthrough of ${r.course} · ${r.label} on the marketplace: ${(e as Error).message}`)
+      }
+    }
+  } finally {
+    sharingWalks = false
+  }
+  return shared
+}
+
 /** Add the coding walkthrough of your copy of a published week to that week on the marketplace (one asked for, or your own week's). */
 export async function addWalkthroughTo(remoteWeekId: string, weekId: string): Promise<MarketWeek> {
   const row = getDb().prepare('SELECT walkthrough FROM weeks WHERE id = ?').get(weekId) as { walkthrough: string | null } | undefined
@@ -814,6 +884,7 @@ export async function news(): Promise<MarketNews> {
   autoUpdate(toUpdate)
   autoAddTests(testsToAdd)
   pullWalkthroughs(walksToPull)
+  void autoShareWalkthroughs().catch((e) => console.warn(`Couldn’t put coding walkthroughs on the marketplace: ${(e as Error).message}`))
   return { courses: out, count: out.reduce((k, c) => k + c.newWeeks.length + c.updated.length, 0) }
 }
 

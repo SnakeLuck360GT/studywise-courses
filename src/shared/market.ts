@@ -78,6 +78,11 @@ export const NEWS_SEEN_SETTING = 'market.newsSeen'
 /** Weeks you added from the marketplace update themselves when a newer version is published (on unless turned off). */
 export const AUTO_UPDATE_SETTING = 'market.autoUpdate'
 
+/** Your coding walkthroughs go on the marketplace by themselves: into the marketplace week each week of yours is (a copy of), when it has none (on unless turned off). */
+export const AUTO_WALKTHROUGHS_SETTING = 'market.autoWalkthroughs'
+/** Weeks whose coding walkthrough has gone on the marketplace (or whose marketplace week had one already), by week: the marketplace week. Synced, so it's tried once. */
+export const WALKTHROUGHS_SHARED_SETTING = 'market.walkthroughsShared'
+
 /** New end-of-course tests and cram papers on courses you've added from come into your course by themselves (on unless turned off). */
 export const AUTO_TESTS_SETTING = 'market.autoTests'
 /** Marketplace tests already added automatically (or that you had), by `${marketCourseId}:${testId}:${author}`, so one you delete isn't added again. Synced. */

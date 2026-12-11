@@ -1,4 +1,4 @@
-import { AUTO_PUBLISH_SETTING, modelLabel, sameCourse, type AddMode, type MarketCopy, type MarketCourseTest, type MarketMatch, type MarketModel, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, authorsText, modelLabel, sameCourse, type AddMode, type MarketCopy, type MarketCourseTest, type MarketMatch, type MarketModel, type MarketWeek, type PublishableWeek } from '@shared/market'
 import { api, errorText } from './api'
 import { askLevels, chooseDialog, confirmDialog, confirmOrElse, pickDialog } from './dialogs'
 import { NOTE_LEVELS, WEEK_TEST_INFO, isNoteLevel, isWeekTestLevel, type NoteLevel } from '@shared/course'
@@ -194,6 +194,52 @@ export async function publishToMarket(week: { id: string; label: string }): Prom
     toast(`${r.replaced ? 'Updated' : 'Published'} ${week.label} on the marketplace`, 'good')
   } catch (e) {
     toast(errorText(e), 'bad')
+  }
+}
+
+/**
+ * Put a week's coding walkthrough on the marketplace, for everyone who has
+ * that week: into the marketplace week it's a copy of, else the same week
+ * someone else published (when that has none). True when it went up.
+ */
+export async function shareWalkthroughToMarket(week: { id: string; label: string }): Promise<boolean> {
+  try {
+    const status = await api.market.status()
+    if (!status.url || !status.hasKey) {
+      toast('Connect to a marketplace first: add its address and your API key here.', 'info')
+      useStore.getState().go({ name: 'settings', tab: 'market' })
+      return false
+    }
+    let remote: string | undefined
+    let target = `${week.label} on the marketplace`
+    if (!(await api.market.linkedWeek({ weekId: week.id }))) {
+      // Not a copy of one: the same week someone else published.
+      const same = (await marketMatches(week.id, true)).filter((m) => m.sameWeek || m.score >= 0.5)
+      if (!same.length) {
+        toast(`${week.label} isn’t on the marketplace yet. Publish it from its ⋯ menu: the walkthrough goes with it.`, 'info')
+        return false
+      }
+      const free = same.filter((m) => !m.week.walkthrough?.steps).sort((a, b) => Number(b.sameWeek) - Number(a.sameWeek) || b.score - a.score || b.week.writtenCount - a.week.writtenCount)
+      if (!free.length) {
+        toast(`${same[0].week.label} on the marketplace has a coding walkthrough already.`, 'info')
+        return false
+      }
+      remote = free[0].week.id
+      target = `${authorsText(free[0].week.authors ?? [free[0].week.author])}’s ${free[0].week.label} of ${free[0].course.name}`
+    }
+    const ok = await confirmDialog(
+      `Add your coding walkthrough to ${target}?`,
+      `It joins that week for everyone: whoever has the week gets it in an update. Where you’ve got to in it isn’t included. Only walkthroughs for weeks that have none can be added.`,
+      { confirmText: 'Add it' }
+    )
+    if (!ok) return false
+    toast('Adding your coding walkthrough…', 'info')
+    await api.market.shareWalkthrough({ weekId: week.id, remoteWeekId: remote })
+    toast(`Your coding walkthrough is on the marketplace with ${week.label}`, 'good')
+    return true
+  } catch (e) {
+    toast(errorText(e), 'bad')
+    return false
   }
 }
 

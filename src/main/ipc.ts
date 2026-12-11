@@ -922,6 +922,8 @@ export const handlers = {
     ),
     /** Ask for the rest of a published week to be written. */
     askFinish: h(z.object({ weekId: id }), (i) => marketTasks.askToFinish(i.weekId)),
+    linkedWeek: h(z.object({ weekId: id }), (i) => market.linkedRemoteWeek(i.weekId)),
+    shareWalkthrough: h(z.object({ weekId: id, remoteWeekId: id.optional() }), (i) => market.shareWalkthrough(i.weekId, i.remoteWeekId)),
     askWalk: h(z.object({ weekId: id }), (i) => marketTasks.askForWalkthrough(i.weekId)),
     /** Your weeks someone else could make or finish for you. */
     askable: h(none, () => marketTasks.askableWeeks()),
