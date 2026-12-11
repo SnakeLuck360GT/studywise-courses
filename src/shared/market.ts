@@ -55,6 +55,8 @@ export interface MarketWeek {
   files: { name: string; size: number }[]
   /** Its end-of-week test, which comes with the week when it's added. Null when it has none; missing from older marketplaces. */
   test?: { questions: number; difficulty: string | null } | null
+  /** Its coding walkthroughs, which come with the week: the week's own (steps, 0 if only topics have one; language) and how many topics have one of their own. Null when it has none; missing from older marketplaces. */
+  walkthrough?: { steps: number; language: string | null; topics: number } | null
   /** End-of-course tests that come with this week: ones written for this week (or weeks including it), and a whole-course test on a marketplace that can't keep tests with the course. Missing from older marketplaces. */
   courseTests?: MarketCourseTest[]
   /** Size of the download in bytes. */

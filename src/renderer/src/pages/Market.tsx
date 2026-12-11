@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronRight, Download, FileText, Flag, ListChecks, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users } from 'lucide-react'
+import { ArrowLeft, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Download, FileText, Flag, ListChecks, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users, CodeXml, Zap } from 'lucide-react'
 import { authorsText, courseTestText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketCourseTest, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
 import { NOTE_LEVELS, NOTE_LEVEL_INFO, isNoteLevel, weekNumber } from '@shared/course'
 import { api, errorText } from '../lib/api'
@@ -448,6 +448,41 @@ function DownloadMenu({ course }: { course: MarketCourse }) {
   )
 }
 
+/** What a week comes with, as boxes: lit when it's written (standard notes, a quick review, a coding walkthrough), greyed when it isn't. */
+function WhatsWritten({ w }: { w: MarketWeek }) {
+  const counts = levelCounts([w])
+  const of = w.topics.length
+  const topicsText = (n: number) => (n >= of ? (of === 1 ? 'Written' : `All ${of} topics`) : `${n} of ${of} topics`)
+  const walk = w.walkthrough
+  // The week's own (steps and language), or, when only topics have one, how many do.
+  const walkText = !walk ? '' : walk.steps ? `${plural(walk.steps, 'step')}${walk.language ? ` · ${walk.language}` : ''}` : `In ${plural(walk.topics, 'topic')}`
+  const boxes = [
+    { key: 'standard', icon: FileText, label: 'Standard', on: !!counts.standard, text: counts.standard ? topicsText(counts.standard) : 'Not written' },
+    { key: 'quick', icon: Zap, label: 'Quick review', on: !!counts.quick, text: counts.quick ? topicsText(counts.quick) : 'Not written' },
+    { key: 'walk', icon: CodeXml, label: 'Coding walkthrough', on: !!walk, text: walk ? walkText : 'Not written' },
+    // In-depth notes only get a box when there are some.
+    ...(counts.deep ? [{ key: 'deep', icon: BookOpen, label: 'In-depth', on: true, text: topicsText(counts.deep) }] : [])
+  ]
+  return (
+    <div className={cx('grid gap-2', boxes.length > 3 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')} data-whats-written>
+      {boxes.map(({ key, icon: Icon, label, on, text }) => (
+        <div
+          key={key}
+          className={cx('flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-2.5', on ? 'border-accent/40 bg-accent-soft/50' : 'border-dashed border-line opacity-55')}
+          title={on ? `${label}: ${text}${key === 'walk' && walk?.steps && walk.topics ? `, and ${plural(walk.topics, 'topic')} with their own` : ''}` : `No ${label.toLowerCase()} in this week`}
+        >
+          <div className={cx('flex items-center gap-1.5 text-[0.86rem] font-semibold', on ? 'text-ink' : 'text-muted')}>
+            <Icon className={cx('size-4 shrink-0', on ? 'text-accent' : 'text-muted')} />
+            <span className="truncate">{label}</span>
+            {on && <Check className="ml-auto size-3.5 shrink-0 text-accent" />}
+          </div>
+          <div className="truncate text-[0.8rem] text-muted">{text}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** finish: open requests to write the rest of a week, by week (a button to ask, or vote, shows on weeks with unwritten topics). */
 function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: MarketWeek; copy?: MarketCopy; isNew?: boolean; onAdded: () => void; onRemoved: () => void; finish?: Record<string, WeekRequest>; onAsked?: () => void }) {
   const go = useStore((s) => s.go)
@@ -571,6 +606,7 @@ function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: M
       </div>
       {open && (
         <div className="flex flex-col gap-3 border-t border-line px-4 py-4">
+          <WhatsWritten w={w} />
           {w.topics.map((t, i) => (
             <div key={i}>
               <div className="flex flex-wrap items-center gap-2">

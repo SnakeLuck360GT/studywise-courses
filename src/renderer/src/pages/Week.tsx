@@ -289,6 +289,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 <Zap className="size-4" /> Quick review{noQuick.length < written.length ? ` of ${noQuick.length} more` : ''}
               </Button>
             )}
+            {coding && canWriteWalk && !w.walkthrough && (
+              <Button onClick={() => setWalkAsk(true)} title="Step by step through the week’s code: each step explains and shows some, then you write some yourself. One AI call.">
+                <CodeXml className="size-4" /> Coding walkthrough
+              </Button>
+            )}
             <Menu
               trigger={(open) => (
                 <Button variant="ghost" size="icon" onClick={open} aria-label={`${w.label} options`}>
