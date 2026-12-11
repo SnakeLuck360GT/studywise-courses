@@ -3,6 +3,7 @@
 // their own tokens. You give the app the site's address and an API key made
 // on the site's account page; the key is kept encrypted, like the Ollama key.
 
+import JSZip from 'jszip'
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -786,10 +787,14 @@ export async function news(): Promise<MarketNews> {
   const out: MarketNews['courses'] = []
   const toUpdate: { w: MarketWeek; copy: MarketCopy }[] = []
   const testsToAdd: NewTest[] = []
+  const walksToPull: WalkToPull[] = []
+  const seenCourses = new Set<string>()
   for (const [marketCourseId, courseId] of Object.entries(links())) {
     if (!exists.get(courseId)) continue
     const remote = await getCourse(marketCourseId).catch(() => null)
     if (!remote) continue
+    seenCourses.add(marketCourseId)
+    walksToPull.push(...walksFor(remote, have))
     if (autoUpdateOn())
       for (const w of remote.weeks) {
         const copy = have[w.id]
@@ -799,8 +804,16 @@ export async function news(): Promise<MarketNews> {
     if (n) out.push(n)
     if (autoTestsOn()) testsToAdd.push(...newTestsOf(remote, courseId))
   }
+  // Courses you publish to but haven't added from: only your own weeks' walkthroughs to look for.
+  for (const [courseId, marketCourseId] of Object.entries(getSetting<Record<string, string>>(PUBLISHED_COURSES_SETTING, {}))) {
+    if (seenCourses.has(marketCourseId) || !exists.get(courseId)) continue
+    seenCourses.add(marketCourseId)
+    const remote = await getCourse(marketCourseId).catch(() => null)
+    if (remote) walksToPull.push(...walksFor(remote, have))
+  }
   autoUpdate(toUpdate)
   autoAddTests(testsToAdd)
+  pullWalkthroughs(walksToPull)
   return { courses: out, count: out.reduce((k, c) => k + c.newWeeks.length + c.updated.length, 0) }
 }
 
@@ -914,6 +927,59 @@ function autoAddTests(items: NewTest[]): void {
     if (!added && failed.length) throw new Error(`Couldn’t add ${failed.join('; ')}`)
     return { added, failed }
   })
+}
+
+type WalkToPull = { remoteId: string; weekId: string; label: string; version: string }
+/** Versions already looked at this session (by marketplace week), so one that can't be brought in isn't fetched every check. */
+const walksTried = new Map<string, string>()
+let pullingWalks = false
+
+/**
+ * Your own published weeks that someone wrote a coding walkthrough for (asked
+ * for on the marketplace) while yours has none. Weeks you added come up to
+ * date by updating instead.
+ */
+function walksFor(remote: MarketCourseFull, have: Record<string, MarketCopy>): WalkToPull[] {
+  const has = getDb().prepare('SELECT walkthrough FROM weeks WHERE id = ?')
+  return remote.weeks
+    .filter((w) => have[w.id]?.how === 'published' && w.walkthrough?.steps && walksTried.get(w.id) !== w.updatedAt)
+    .filter((w) => !(has.get(have[w.id].weekId) as { walkthrough: string | null } | undefined)?.walkthrough)
+    .map((w) => ({ remoteId: w.id, weekId: have[w.id].weekId, label: `${have[w.id].course} · ${have[w.id].week}`, version: w.updatedAt }))
+}
+
+/** Bring those walkthroughs into your weeks (just the walkthrough: your notes and progress aren't touched), as a job. */
+function pullWalkthroughs(items: WalkToPull[]): void {
+  if (pullingWalks || !items.length) return
+  pullingWalks = true
+  startJob('other', items.length === 1 ? `Add the coding walkthrough written for ${items[0].label}` : `Add ${items.length} coding walkthroughs written for your weeks`, async (ctx) => {
+    let added = 0
+    try {
+      for (const it of items) {
+        if (ctx.signal.aborted) break
+        walksTried.set(it.remoteId, it.version)
+        ctx.progress(`Adding the coding walkthrough for ${it.label}…`)
+        const zip = await JSZip.loadAsync(await downloadBytes(it.remoteId))
+        const week = (JSON.parse((await zip.file('week.json')?.async('string')) ?? '{}') as { week?: { walkthrough?: unknown } }).week
+        const text = walkthroughFromShared(week?.walkthrough)
+        if (!text) continue
+        added += getDb().prepare('UPDATE weeks SET walkthrough = COALESCE(walkthrough, ?) WHERE id = ?').run(text, it.weekId).changes
+      }
+    } finally {
+      pullingWalks = false
+    }
+    return { added }
+  })
+}
+
+/** A shared week's coding walkthrough (JSON text), starting from the beginning; null when it has none. */
+function walkthroughFromShared(v: unknown): string | null {
+  if (typeof v !== 'string' || !v) return null
+  try {
+    const w = JSON.parse(v) as { steps?: unknown[] }
+    return Array.isArray(w.steps) && w.steps.length ? JSON.stringify({ ...w, progress: { step: 0, done: [] } }) : null
+  } catch {
+    return null
+  }
 }
 
 /** You've opened this marketplace course: what's on it now stops counting as new. */
