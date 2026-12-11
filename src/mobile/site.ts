@@ -80,6 +80,7 @@ export function siteHandlers(emit: (ev: unknown) => void): Record<string, Fn> {
     'market.requests': (i?: { courseId?: string }) => marketTasks.listRequests(i?.courseId),
     'market.ask': (i: { courseId?: string; course?: { name: string; module?: string; level?: string }; number: number }) => marketTasks.askForWeek(i),
     'market.askFinish': (i: { weekId: string }) => marketTasks.askToFinish(i.weekId),
+    'market.askWalk': (i: { weekId: string }) => marketTasks.askForWalkthrough(i.weekId),
     'market.vote': (i: { id: string; on: boolean }) => marketTasks.vote(i.id, i.on),
     'market.removeRequest': (i: { id: string }) => marketTasks.removeRequest(i.id),
     'market.missing': () => marketTasks.missingWeeks(),

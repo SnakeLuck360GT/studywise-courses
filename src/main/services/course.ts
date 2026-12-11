@@ -1051,6 +1051,7 @@ export async function fillTopicsFrom(weekId: string, fromWeekId: string, wants: 
  *   files         the same bytes stay as they are; a file the new version
  *                 replaced (same name) is swapped for it; new ones are added
  *   test          the new end-of-week test if its questions changed
+ *   walkthrough   the new version's coding walkthrough, when yours has none
  */
 export async function updateWeekFrom(
   weekId: string,
@@ -1262,6 +1263,8 @@ export async function updateWeekFrom(
     planned_with: fresh.planned_with ?? old.planned_with ?? null,
     ...(newTest ? { test: fresh.test } : {})
   })
+  // Its coding walkthrough comes too, unless yours has one (with where you've got to in it).
+  if (fresh.walkthrough && !old.walkthrough) d.prepare('UPDATE weeks SET walkthrough = ? WHERE id = ?').run(fresh.walkthrough, weekId)
   moveTopicNotes(fresh, weekId)
   deleteWeek(newWeekId)
 

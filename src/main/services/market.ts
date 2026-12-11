@@ -16,7 +16,7 @@ import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
 import { addSharedTests, addedCourseTests, courseTestsOn, recordTestCopy, setTestsKeptOnCourse, testsForWeek, testsHash, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
-import { AUTO_PUBLISH_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, AUTO_TESTS_DONE_SETTING, AUTO_TESTS_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
 const KEY_SETTING = 'secret.marketKey' as const
@@ -612,6 +612,18 @@ export async function contributeTo(remoteWeekId: string, weekId: string, ctx?: J
   return (await mergeInto([remoteWeekId], [bytes], ctx)).week
 }
 
+/** Add the coding walkthrough of your copy of a published week to that week on the marketplace (one asked for, or your own week's). */
+export async function addWalkthroughTo(remoteWeekId: string, weekId: string): Promise<MarketWeek> {
+  const row = getDb().prepare('SELECT walkthrough FROM weeks WHERE id = ?').get(weekId) as { walkthrough: string | null } | undefined
+  if (!row?.walkthrough) throw new Error('That week has no coding walkthrough to add.')
+  try {
+    return (await request<{ week: MarketWeek }>(`/api/weeks/${encodeURIComponent(remoteWeekId)}/walkthrough`, { ...json({ walkthrough: row.walkthrough }), timeoutMs: 5 * 60_000 })).week
+  } catch (e) {
+    if (e instanceof MarketError && e.status === 404 && /^not found$/i.test(e.message)) throw new Error(`${new URL(marketUrl()).host} can’t take coding walkthroughs yet: it needs updating to the latest studywise-server.`)
+    throw e
+  }
+}
+
 /** Download a published week to a temporary .studyweek file, to import like a shared week. */
 export async function download(remoteWeekId: string): Promise<string> {
   const res = await send(`/api/weeks/${encodeURIComponent(remoteWeekId)}/file`, { timeoutMs: 10 * 60_000 })
@@ -773,6 +785,7 @@ export async function news(): Promise<MarketNews> {
   const exists = getDb().prepare('SELECT 1 FROM courses WHERE id = ?')
   const out: MarketNews['courses'] = []
   const toUpdate: { w: MarketWeek; copy: MarketCopy }[] = []
+  const testsToAdd: NewTest[] = []
   for (const [marketCourseId, courseId] of Object.entries(links())) {
     if (!exists.get(courseId)) continue
     const remote = await getCourse(marketCourseId).catch(() => null)
@@ -784,8 +797,10 @@ export async function news(): Promise<MarketNews> {
       }
     const n = newsFor(remote, courseId, have, seen, new Set(toUpdate.map((u) => u.w.id)))
     if (n) out.push(n)
+    if (autoTestsOn()) testsToAdd.push(...newTestsOf(remote, courseId))
   }
   autoUpdate(toUpdate)
+  autoAddTests(testsToAdd)
   return { courses: out, count: out.reduce((k, c) => k + c.newWeeks.length + c.updated.length, 0) }
 }
 
@@ -843,6 +858,61 @@ function autoUpdate(items: { w: MarketWeek; copy: MarketCopy }[]): void {
     }
     if (!updated && failed.length) throw new Error(`Couldn’t update ${failed.join('; ')}`)
     return { updated, failed }
+  })
+}
+
+export const autoTestsOn = () => getSetting<boolean>(AUTO_TESTS_SETTING, true) !== false
+const autoTestsDone = () => getSetting<Record<string, string>>(AUTO_TESTS_DONE_SETTING, {})
+const testKey = (marketCourseId: string, testId: string, author: string | null | undefined) => `${marketCourseId}:${testId}:${author ?? ''}`
+type NewTest = { marketCourseId: string; courseId: string; id: string; author?: string; name: string; cram: boolean }
+let autoAddingTests = false
+
+/**
+ * The tests and cram papers kept with a marketplace course that haven't come
+ * into your course yet: not added (by hand or automatically) before. One you
+ * had already is noted, so deleting it later doesn't bring it back.
+ */
+function newTestsOf(remote: MarketCourseFull, courseId: string): NewTest[] {
+  const tests = remote.tests ?? []
+  if (!tests.length) return []
+  const done = autoTestsDone()
+  const have = addedCourseTests(remote.id)
+  const had: Record<string, string> = {}
+  const out: NewTest[] = []
+  for (const t of tests) {
+    const key = testKey(remote.id, t.id, t.author)
+    if (done[key]) continue
+    if (have[`${t.id}:${t.author ?? ''}`]) had[key] = new Date().toISOString()
+    else out.push({ marketCourseId: remote.id, courseId, id: t.id, author: t.author, name: t.name, cram: t.kind === 'cram' })
+  }
+  if (Object.keys(had).length) setSetting(AUTO_TESTS_DONE_SETTING, { ...done, ...had })
+  return out
+}
+
+/** New tests and cram papers from courses you've added from, into your courses, as a job. Each is tried once: one that can't be added isn't tried again. */
+function autoAddTests(items: NewTest[]): void {
+  if (autoAddingTests || !items.length) return
+  autoAddingTests = true
+  const title = items.length === 1 ? `Add ${items[0].name} from the marketplace` : `Add ${items.length} new tests from the marketplace`
+  startJob('other', title, async (ctx) => {
+    let added = 0
+    const failed: string[] = []
+    try {
+      for (const t of items) {
+        if (ctx.signal.aborted) break
+        ctx.progress(`Adding ${t.name}…`)
+        try {
+          added += await addCourseTest(t.marketCourseId, t.id, t.courseId, t.author)
+        } catch (e) {
+          failed.push(`${t.name}: ${(e as Error).message}`)
+        }
+        setSetting(AUTO_TESTS_DONE_SETTING, { ...autoTestsDone(), [testKey(t.marketCourseId, t.id, t.author)]: new Date().toISOString() })
+      }
+    } finally {
+      autoAddingTests = false
+    }
+    if (!added && failed.length) throw new Error(`Couldn’t add ${failed.join('; ')}`)
+    return { added, failed }
   })
 }
 

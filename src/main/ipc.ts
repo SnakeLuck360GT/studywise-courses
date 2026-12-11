@@ -922,6 +922,7 @@ export const handlers = {
     ),
     /** Ask for the rest of a published week to be written. */
     askFinish: h(z.object({ weekId: id }), (i) => marketTasks.askToFinish(i.weekId)),
+    askWalk: h(z.object({ weekId: id }), (i) => marketTasks.askForWalkthrough(i.weekId)),
     /** Your weeks someone else could make or finish for you. */
     askable: h(none, () => marketTasks.askableWeeks()),
     /** Ask for help with one of your own weeks: its plan, files or published topics go up with the request. */

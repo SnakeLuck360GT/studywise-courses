@@ -173,6 +173,7 @@ export const CHANNELS = [
   'market.requests',
   'market.ask',
   'market.askFinish',
+  'market.askWalk',
   'market.askable',
   'market.askMine',
   'market.vote',

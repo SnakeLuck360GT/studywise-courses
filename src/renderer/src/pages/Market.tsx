@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Download, FileText, Flag, ListChecks, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users, CodeXml, Zap } from 'lucide-react'
-import { authorsText, courseTestText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketCourseTest, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
+import { ArrowLeft, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Download, FileText, Flag, ListChecks, ListPlus, Merge, RefreshCw, Search, Store, Trash2, Upload, Users, CodeXml, Zap, HandHeart } from 'lucide-react'
+import { AUTO_TESTS_SETTING, authorsText, courseTestText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketCourseTest, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
 import { NOTE_LEVELS, NOTE_LEVEL_INFO, isNoteLevel, weekNumber } from '@shared/course'
 import { api, errorText } from '../lib/api'
 import { addAllMarketCourseTests, addMarketCourseTest, addMarketWeek, testText, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
@@ -13,7 +13,7 @@ import { newsCount, newsForMarketCourse, refreshMarketNews, seeMarketNews, useMa
 import { SiteSignIn } from '../components/PhoneSync'
 import { MarketSetup } from '../components/MarketSetup'
 import { DonateBanner, FinishButton, MissingWeeksTab, RequestsView, WeekStrip } from '../components/MarketRequests'
-import { Button, Card, Empty, Input, Menu, MenuItem, Pill, Segmented, Spinner, cx } from '../components/ui'
+import { Button, Card, Empty, Input, Menu, MenuItem, Pill, Segmented, Spinner, Toggle, cx } from '../components/ui'
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`
@@ -244,12 +244,12 @@ function MarketCoursePage({ id }: { id: string }) {
       .course({ id })
       .then(setC)
       .catch((e) => setError(errorText(e)))
-  // Requests to finish its weeks' unwritten topics, by week.
+  // Requests to finish its weeks' unwritten topics, by week; and for coding walkthroughs of them, by `walk:${weekId}`.
   const [finish, setFinish] = useState<Record<string, WeekRequest>>({})
   const loadFinish = () =>
     void api.market
       .requests({ courseId: id })
-      .then((rs) => setFinish(Object.fromEntries(rs.filter((r) => r.kind === 'write' && r.status === 'open' && r.weekId).map((r) => [r.weekId!, r]))))
+      .then((rs) => setFinish(Object.fromEntries(rs.filter((r) => (r.kind === 'write' || r.kind === 'walk') && r.status === 'open' && r.weekId).map((r) => [r.kind === 'walk' ? `walk:${r.weekId}` : r.weekId!, r]))))
       .catch(() => setFinish({}))
   // Again when the library changes, e.g. after merging copies of a week.
   const version = useStore((s) => s.version)
@@ -449,7 +449,25 @@ function DownloadMenu({ course }: { course: MarketCourse }) {
 }
 
 /** What a week comes with, as boxes: lit when it's written (standard notes, a quick review, a coding walkthrough), greyed when it isn't. */
-function WhatsWritten({ w }: { w: MarketWeek }) {
+function WhatsWritten({ w, walkRequest, canAsk, onAsked }: { w: MarketWeek; walkRequest?: WeekRequest; canAsk?: boolean; onAsked?: () => void }) {
+  const [asking, setAsking] = useState(false)
+  // No walkthrough: anyone can ask for one (or add their vote), for someone with usage to spare to write. Not on an older marketplace that doesn't list them.
+  const askWalk = async () => {
+    setAsking(true)
+    try {
+      if (walkRequest) await api.market.vote({ id: walkRequest.id, on: !walkRequest.voted })
+      else {
+        await api.market.askWalk({ weekId: w.id })
+        toast(`Asked for a coding walkthrough of ${w.label}. Whoever writes it adds it to this week, for everyone who has it.`, 'good')
+      }
+      onAsked?.()
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    } finally {
+      setAsking(false)
+    }
+  }
+  const askable = canAsk && w.walkthrough === null && w.writtenCount > 0
   const counts = levelCounts([w])
   const of = w.topics.length
   const topicsText = (n: number) => (n >= of ? (of === 1 ? 'Written' : `All ${of} topics`) : `${n} of ${of} topics`)
@@ -468,15 +486,27 @@ function WhatsWritten({ w }: { w: MarketWeek }) {
       {boxes.map(({ key, icon: Icon, label, on, text }) => (
         <div
           key={key}
-          className={cx('flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-2.5', on ? 'border-accent/40 bg-accent-soft/50' : 'border-dashed border-line opacity-55')}
+          className={cx('flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-2.5', on ? 'border-accent/40 bg-accent-soft/50' : 'border-dashed border-line')}
           title={on ? `${label}: ${text}${key === 'walk' && walk?.steps && walk.topics ? `, and ${plural(walk.topics, 'topic')} with their own` : ''}` : `No ${label.toLowerCase()} in this week`}
         >
-          <div className={cx('flex items-center gap-1.5 text-[0.86rem] font-semibold', on ? 'text-ink' : 'text-muted')}>
+          <div className={cx('flex items-center gap-1.5 text-[0.86rem] font-semibold', on ? 'text-ink' : 'text-muted opacity-60')}>
             <Icon className={cx('size-4 shrink-0', on ? 'text-accent' : 'text-muted')} />
             <span className="truncate">{label}</span>
             {on && <Check className="ml-auto size-3.5 shrink-0 text-accent" />}
           </div>
-          <div className="truncate text-[0.8rem] text-muted">{text}</div>
+          <div className={cx('truncate text-[0.8rem] text-muted', !on && 'opacity-60')}>{text}</div>
+          {key === 'walk' && !on && askable && (
+            <Button
+              size="sm"
+              variant={walkRequest?.voted ? 'soft' : 'ghost'}
+              className="-ml-2 mt-0.5 self-start"
+              loading={asking}
+              onClick={() => void askWalk()}
+              title={walkRequest ? (walkRequest.voted ? 'Take back your vote' : 'Add your vote: the most wanted get made first') : 'Ask for someone with usage to spare to write one. It’s added to this week, for everyone.'}
+            >
+              <HandHeart className="size-3.5" /> {walkRequest ? `${walkRequest.votes} asked${walkRequest.voted ? ' (you)' : ''}` : 'Ask for one'}
+            </Button>
+          )}
         </div>
       ))}
     </div>
@@ -606,7 +636,7 @@ function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: M
       </div>
       {open && (
         <div className="flex flex-col gap-3 border-t border-line px-4 py-4">
-          <WhatsWritten w={w} />
+          <WhatsWritten w={w} walkRequest={finish?.[`walk:${w.id}`]} canAsk={!!finish} onAsked={onAsked} />
           {w.topics.map((t, i) => (
             <div key={i}>
               <div className="flex flex-wrap items-center gap-2">
@@ -710,6 +740,19 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
       .catch(() => {})
   }, [course.id])
   useEffect(loadAdded, [loadAdded])
+  const [showDone, setShowDone] = useState(false)
+  // New tests and cram papers coming in by themselves (also in Settings → Course marketplace).
+  const [auto, setAuto] = useState<boolean | null>(null)
+  useEffect(() => {
+    void api.settings
+      .all()
+      .then((s) => setAuto(s[AUTO_TESTS_SETTING] !== false))
+      .catch(() => {})
+  }, [])
+  const setAutoTests = (v: boolean) => {
+    setAuto(v)
+    void api.settings.set({ key: AUTO_TESTS_SETTING, value: v }).then(() => (v ? refreshMarketNews() : undefined))
+  }
   if (!kept.length && !inWeeks.size) return null
   const keyOf = (t: MarketCourseTest) => `${t.id}:${t.author ?? ''}`
   const missing = kept.filter((t) => !added[keyOf(t)])
@@ -738,6 +781,8 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
     weeks: string[]
     where: string
     action: React.ReactNode
+    /** In a course of yours already: listed under Added, collapsed, at the bottom. */
+    done: boolean
   }
   const items: Item[] = [
     ...kept.map((t) => ({
@@ -745,6 +790,7 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
       t,
       weeks: t.kind === 'cram' ? [] : (t.weeks ?? []),
       where: t.kind === 'cram' ? 'cram paper' : t.weeks?.length ? `for ${t.weeks.join(', ')}` : 'the whole course',
+      done: !!added[keyOf(t)],
       action: added[keyOf(t)] ? (
         <span className="flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-1.5 text-[0.86rem] font-medium text-good">
@@ -771,6 +817,7 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
         t,
         weeks: forWeeks,
         where: `for ${forWeeks.join(', ')} · ${same ? `comes with the ${carried.length === 1 ? 'week' : 'weeks'}` : `comes with ${carried.join(' or ')}`}`,
+        done: !!have,
         action: have ? (
           <Button size="sm" variant="outline" onClick={() => go({ name: 'coursetest', courseId: have.courseId, tab: 'tests' })} title={`In ${copyText(have)}`}>
             <ListChecks className="size-4" /> Your tests
@@ -792,6 +839,35 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
   const groupOf = (i: Item) => (i.t.kind === 'cram' ? 'Cram papers' : i.weeks.length ? i.weeks.join(', ') : 'The whole course')
   const papers = items.some((i) => i.t.kind === 'cram')
   const written = (t: MarketCourseTest) => new Date(t.writtenAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+  // Ones you still can add first; the ones you have, collapsed underneath.
+  const toAdd = sorted.filter((i) => !i.done)
+  const done = sorted.filter((i) => i.done)
+  const rows = (list: Item[]) =>
+    list.map((i, n) => {
+      const g = groupOf(i)
+      const heading = sort === 'weeks' && (n === 0 || groupOf(list[n - 1]) !== g)
+      return (
+        <div key={i.key}>
+          {heading && <div className={cx('bg-surface-2/60 px-4 py-1.5 text-[0.8rem] font-semibold text-muted', n > 0 && 'border-t border-line')}>{g}</div>}
+          <div className={cx('flex flex-wrap items-center gap-3 px-4 py-3', (n > 0 || heading) && 'border-t border-line')}>
+            <div className="min-w-[14rem] flex-1">
+              <div className="font-medium">
+                {i.t.name}
+                <span className="ml-2 text-[0.86rem] font-normal text-muted">by {i.t.author}</span>
+              </div>
+              <div className="text-[0.86rem] text-muted">
+                {courseTestText(i.t)} · {i.where}
+              </div>
+              <div className="text-[0.82rem] text-muted">
+                Written {written(i.t)}
+                {i.t.downloads ? ` · added by ${i.t.downloads} ${i.t.downloads === 1 ? 'person' : 'people'}` : ''}
+              </div>
+            </div>
+            {i.action}
+          </div>
+        </div>
+      )
+    })
 
   return (
     <section className="mt-8">
@@ -820,32 +896,27 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
       <p className="mt-1 mb-3 text-[0.9rem] text-muted">
         Add a test to a course of yours, ready to take; one written for particular weeks covers your weeks of the same names.{papers ? ' Cram papers go into its cram papers, to sit against the clock.' : ''} Tests that come with a week are added with it. Downloading the course brings them all.
       </p>
+      {auto !== null && (
+        <div className="mb-3 flex flex-col gap-0.5">
+          <Toggle checked={auto} onChange={setAutoTests} label="Add new tests and cram papers automatically" />
+          <div className="text-[0.82rem] text-muted">New ones on courses you’ve added weeks from come into that course by themselves. One you delete isn’t added again.</div>
+        </div>
+      )}
       <div className="overflow-hidden rounded-xl border border-line bg-surface">
-        {sorted.map((i, n) => {
-          const g = groupOf(i)
-          const heading = sort === 'weeks' && (n === 0 || groupOf(sorted[n - 1]) !== g)
-          return (
-            <div key={i.key}>
-              {heading && <div className={cx('bg-surface-2/60 px-4 py-1.5 text-[0.8rem] font-semibold text-muted', n > 0 && 'border-t border-line')}>{g}</div>}
-              <div className={cx('flex flex-wrap items-center gap-3 px-4 py-3', (n > 0 || heading) && 'border-t border-line')}>
-                <div className="min-w-[14rem] flex-1">
-                  <div className="font-medium">
-                    {i.t.name}
-                    <span className="ml-2 text-[0.86rem] font-normal text-muted">by {i.t.author}</span>
-                  </div>
-                  <div className="text-[0.86rem] text-muted">
-                    {courseTestText(i.t)} · {i.where}
-                  </div>
-                  <div className="text-[0.82rem] text-muted">
-                    Written {written(i.t)}
-                    {i.t.downloads ? ` · added by ${i.t.downloads} ${i.t.downloads === 1 ? 'person' : 'people'}` : ''}
-                  </div>
-                </div>
-                {i.action}
-              </div>
-            </div>
-          )
-        })}
+        {rows(toAdd)}
+        {done.length > 0 && (
+          <>
+            <button
+              className={cx('flex w-full items-center gap-2 px-4 py-2.5 text-left text-[0.88rem] font-medium text-muted hover:bg-surface-2/60 hover:text-ink', toAdd.length > 0 && 'border-t border-line')}
+              onClick={() => setShowDone(!showDone)}
+              aria-expanded={showDone}
+            >
+              {showDone ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+              <CheckCircle2 className="size-4 text-good" /> Added ({done.length})
+            </button>
+            {showDone && <div className="border-t border-line">{rows(done)}</div>}
+          </>
+        )}
       </div>
     </section>
   )

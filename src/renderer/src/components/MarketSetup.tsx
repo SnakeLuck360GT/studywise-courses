@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink, Store } from 'lucide-react'
-import { AUTO_PUBLISH_SETTING, AUTO_UPDATE_SETTING, COURSE_TESTS_SETTING, type MarketStatus } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, AUTO_TESTS_SETTING, AUTO_UPDATE_SETTING, COURSE_TESTS_SETTING, type MarketStatus } from '@shared/market'
 import { api, errorText } from '../lib/api'
 import { toast } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
@@ -24,12 +24,14 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [auto, setAuto] = useState(false)
   const [autoUpdate, setAutoUpdate] = useState(true)
+  const [autoTests, setAutoTests] = useState(true)
   const [courseTests, setCourseTests] = useState(true)
 
   useEffect(() => {
     void api.settings.all().then((s) => {
       setAuto(s[AUTO_PUBLISH_SETTING] === true)
       setAutoUpdate(s[AUTO_UPDATE_SETTING] !== false)
+      setAutoTests(s[AUTO_TESTS_SETTING] !== false)
       setCourseTests(s[COURSE_TESTS_SETTING] !== false)
     })
     api.market
@@ -146,6 +148,19 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
             label="Update weeks I added automatically"
           />
           <div className="text-[0.84rem] text-muted">When someone publishes a newer version of a week you added (a test, more topics, fixes), it comes into your course by itself. Your progress and flashcard reviews stay.</div>
+        </div>
+      )}
+      {status.hasKey && (
+        <div className="flex flex-col gap-1 rounded-lg bg-surface-2/60 px-3 py-2.5">
+          <Toggle
+            checked={autoTests}
+            onChange={(v) => {
+              setAutoTests(v)
+              void api.settings.set({ key: AUTO_TESTS_SETTING, value: v })
+            }}
+            label="Add new tests from courses I added automatically"
+          />
+          <div className="text-[0.84rem] text-muted">When someone puts an end-of-course test or cram paper on a course you’ve added weeks from, it comes into your course by itself, ready to take. One you delete isn’t added again.</div>
         </div>
       )}
       {error && <div className="rounded-lg bg-bad-soft px-3 py-2 text-[0.88rem] text-bad">{error}</div>}

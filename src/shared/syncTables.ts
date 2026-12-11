@@ -61,6 +61,9 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list' | 'value'> = {
   // Marketplace weeks you've seen (so course cards stop counting them on every device), and whether added weeks update themselves.
   'market.newsSeen': 'map',
   'market.autoUpdate': 'value',
+  // Whether new tests on courses you've added from come in by themselves, and which already have (so a deleted one stays deleted).
+  'market.autoTests': 'value',
+  'market.autoTestsDone': 'map',
   // Whether your end-of-course tests go up with your weeks, and which week of each course carries them.
   'market.courseTests': 'value',
   'market.testWeeks': 'map',

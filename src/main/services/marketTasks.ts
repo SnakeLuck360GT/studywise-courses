@@ -18,7 +18,8 @@ import { getDb } from '../db'
 import { getSetting, setSetting } from '../db/repo'
 import { addFiles, addWeek, createCourse, deleteWeek, getCourse, listCourses, planWeek, updateWeekFrom, writeTopic } from './course'
 import { importWeek, weekZip } from './weekShare'
-import { MarketError, contributeTo, copies, download, isWeekPrivate, json, linkedCourses, listCourses as listMarketCourses, marketAuth, publish, recordAdded, request, send, test, updateFromMarket } from './market'
+import { writeWalkthrough } from './walkthrough'
+import { MarketError, addWalkthroughTo, contributeTo, copies, download, isWeekPrivate, json, linkedCourses, listCourses as listMarketCourses, marketAuth, publish, recordAdded, request, send, test, updateFromMarket } from './market'
 import type { JobContext } from '../jobs'
 import { AUTO_REQUEST_SETTING, IMPORTED_WEEKS_SETTING, READING_WEEK, REQUESTS_DELIVERED_SETTING, TEACHING_WEEKS, WEEKS_PER_MODULE, requestTitle, sameCourse, weekNumber, type MarketTask, type MissingInfo, type MissingWeek, type SlidesWanted, type WeekRequest } from '@shared/market'
 
@@ -42,6 +43,17 @@ export async function askForWeek(input: { courseId?: string; course?: { name: st
   const why = weekNumberProblem(input.number)
   if (why) throw new Error(why)
   return (await request<{ request: WeekRequest }>('/api/requests', post({ kind: 'week', ...input }))).request
+}
+
+/** Ask for a coding walkthrough of a published week (or vote for it, if someone already has). */
+export async function askForWalkthrough(remoteWeekId: string): Promise<WeekRequest> {
+  try {
+    return (await request<{ request: WeekRequest }>('/api/requests', post({ kind: 'walk', weekId: remoteWeekId }))).request
+  } catch (e) {
+    // An older marketplace asks for the week itself instead, which it then says is there already.
+    if (e instanceof MarketError && e.status === 400 && /say which course|week/i.test(e.message)) throw new Error('The marketplace needs updating to the latest studywise-server to ask for coding walkthroughs.')
+    throw e
+  }
 }
 
 /** Ask for the rest of a published week to be written. */
@@ -203,7 +215,7 @@ function part(ctx: JobContext, from: number, to: number): JobContext {
 }
 
 /** The rest of a published week to write (asked for, or made partway by someone who ran out): written into that week, not a new one. */
-const finishing = (r: WeekRequest) => r.kind === 'write' || (r.kind === 'week' && r.status === 'open' && !!r.weekId)
+const finishing = (r: WeekRequest) => r.kind === 'write' || r.kind === 'walk' || (r.kind === 'week' && r.status === 'open' && !!r.weekId)
 
 /** Bring the request's material here: the week to make it in. */
 async function prepareWeek(r: WeekRequest, ctx: JobContext): Promise<string> {
@@ -281,6 +293,7 @@ export async function runTask(taskId: string, ctx: JobContext): Promise<{ week: 
   }
   const courseId = (getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(weekId) as { course_id: string }).course_id
   ctx.meta({ weekId, courseId })
+  if (r.kind === 'walk') return walkTask(taskId, r, weekId, courseId, ctx)
   const topics = () => getCourse(courseId).weeks.find((w) => w.id === weekId)!.topics
 
   if (!topics().length) {
@@ -333,6 +346,31 @@ export async function runTask(taskId: string, ctx: JobContext): Promise<{ week: 
   }
   ctx.progress(`Made ${requestTitle(r)} for ${r.votes === 1 ? 'the person' : `the ${r.votes} people`} who asked. Thanks!`)
   return { week: `${r.course} · ${r.label}`, topics: left.length, partial: false }
+}
+
+/**
+ * A coding walkthrough asked for: written for your copy of the week (unless it
+ * has one already, from a go that stopped after writing it), then added to the
+ * week on the marketplace, for everyone.
+ */
+async function walkTask(taskId: string, r: WeekRequest, weekId: string, courseId: string, ctx: JobContext): Promise<{ week: string; topics: number; partial: boolean }> {
+  const has = () => !!getCourse(courseId).weeks.find((w) => w.id === weekId)?.walkthrough
+  if (!has()) {
+    ctx.progress(`Writing a coding walkthrough for ${r.label}`)
+    await writeWalkthrough(weekId, part(ctx, 0.05, 0.9))
+  }
+  ctx.progress('Adding it to the week on the marketplace')
+  ctx.live?.({ stage: 'Adding it to the marketplace…', percent: 0.93 })
+  try {
+    await addWalkthroughTo(r.weekId!, weekId)
+  } catch (e) {
+    // Someone added one a moment before you: that one stands, and yours stays in your copy.
+    if (!(e instanceof MarketError && e.status === 409)) throw e
+  }
+  await request(`/api/tasks/${taskId}/done`, post())
+  setSetting(TASK_WEEKS_SETTING, Object.fromEntries(Object.entries(taskWeeks()).filter(([k]) => k !== taskId)))
+  ctx.progress(`Made ${requestTitle(r)} for ${r.votes === 1 ? 'the person' : `the ${r.votes} people`} who asked. Thanks!`)
+  return { week: `${r.course} · ${r.label}`, topics: 0, partial: false }
 }
 
 /** Make a wanted week now (yours or anyone's), instead of waiting to be given it: it becomes your task. */
@@ -462,9 +500,11 @@ async function deliverOne(r: WeekRequest, who: string): Promise<string | null> {
   const have = copies()[r.weekId!]
   if (have) {
     // A week that was finished for you: your copy gets the new topics, your progress kept.
-    if (r.kind === 'write') await updateFromMarket(r.weekId!, { mine: r.weekAuthor === who, marketCourseId: r.courseId ?? undefined })
+    // A walkthrough written for a week you have: it comes into your copy (unless an update brought it already).
+    const walkMissing = r.kind === 'walk' && !(getDb().prepare('SELECT walkthrough FROM weeks WHERE id = ?').get(have.weekId) as { walkthrough: string | null } | undefined)?.walkthrough
+    if (r.kind === 'write' || walkMissing) await updateFromMarket(r.weekId!, { mine: r.weekAuthor === who, marketCourseId: r.courseId ?? undefined })
     markDelivered(r)
-    return r.kind === 'write' ? have.weekId : null
+    return r.kind === 'write' || walkMissing ? have.weekId : null
   }
   if (r.kind === 'week' && r.doneBy.includes(who)) {
     markDelivered(r)

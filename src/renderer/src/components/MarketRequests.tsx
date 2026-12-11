@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarCheck, Check, FileText, HandHeart, Paperclip, Plus, Sparkles, ThumbsUp, Trash2, X } from 'lucide-react'
-import { MAKE_NUDGE_SETTING, READING_WEEK, WEEKS_PER_MODULE, requestTitle, usageText, weekNumber, weeksNotPublished, type MarketTask, type MarketWeek, type MissingInfo, type MissingWeek, type SlidesWanted, type UsageRate, type WeekRequest } from '@shared/market'
+import { MAKE_NUDGE_SETTING, READING_WEEK, WEEKS_PER_MODULE, requestTitle, requestWhat, usageText, weekNumber, weeksNotPublished, type MarketTask, type MarketWeek, type MissingInfo, type MissingWeek, type SlidesWanted, type UsageRate, type WeekRequest } from '@shared/market'
 import { api, errorText } from '../lib/api'
 import { addMarketWeek, downloadMarketCourse } from '../lib/market'
 import { chooseDialog, confirmDialog } from '../lib/dialogs'
@@ -16,8 +16,9 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`
 
 /** What making it will take of your 5-hour limit: what's left to write, or a typical week of yours when nobody has planned it yet. */
-export function requestEstimate(r: Pick<WeekRequest, 'toWrite'>, rate: UsageRate | null): string | null {
-  if (!rate) return null
+export function requestEstimate(r: Pick<WeekRequest, 'toWrite'> & { kind?: WeekRequest['kind'] }, rate: UsageRate | null): string | null {
+  // A coding walkthrough is one AI call, not topics: no estimate from writing.
+  if (!rate || r.kind === 'walk') return null
   const sections = r.toWrite?.sections ?? rate.typicalWeekSections
   if (!sections) return null
   return `${usageText(sections * rate.perSection)}${r.toWrite ? '' : ' for a typical week'}`
@@ -27,6 +28,7 @@ export function requestEstimate(r: Pick<WeekRequest, 'toWrite'>, rate: UsageRate
 function materialText(r: WeekRequest): string {
   if (r.partial && r.toWrite) return `Made partway by ${(r.partBy ?? []).join(', ')}: ${plural(r.toWrite.topics, 'topic')} left to write`
   if (r.kind === 'write') return r.toWrite ? `${plural(r.toWrite.topics, 'topic')} left to write` : 'Topics left to write'
+  if (r.kind === 'walk') return 'A coding walkthrough for this week, written from its notes and slides: one AI call'
   if (r.plan) return `Planned already (${plural(r.plan.topics, 'topic')}), nothing written`
   if (r.files.length) return `${plural(r.files.length, 'file')} to make it from`
   return 'No slides yet: add them if you have them'
@@ -53,7 +55,7 @@ const taskOpen = (t: MarketTask | null): t is MarketTask => !!t && (t.status ===
 async function startTask(t: MarketTask): Promise<boolean> {
   const r = t.request!
   try {
-    await api.market.startTask({ id: t.id, title: `${r.course} · ${r.kind === 'write' ? `the rest of ${r.label}` : r.label}` })
+    await api.market.startTask({ id: t.id, title: `${r.course} · ${requestWhat({ ...r, partial: false })}` })
     toast(`Making ${requestTitle(r)}. It goes on the marketplace when it’s done; you can follow it in Jobs.`, 'info')
     return true
   } catch (e) {
@@ -75,7 +77,7 @@ async function makeNow(r: WeekRequest, rate: UsageRate | null): Promise<boolean>
   )
   if (!ok) return false
   try {
-    await api.market.make({ id: r.id, title: `${r.course} · ${r.kind === 'write' || r.partial ? `the rest of ${r.label}` : r.label}` })
+    await api.market.make({ id: r.id, title: `${r.course} · ${requestWhat(r)}` })
     toast(`Making ${requestTitle(r)}. You can follow it in Jobs.`, 'info')
     return true
   } catch (e) {
@@ -373,8 +375,8 @@ function RequestRow({ r, rate, onChange }: { r: WeekRequest; rate: UsageRate | n
         </button>
         <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           <div className="font-semibold">
-            {r.kind === 'write' ? `The rest of ${r.label}` : r.label}
-            {r.kind === 'write' && r.weekAuthor && <span className="ml-2 text-[0.86rem] font-normal text-muted">by {r.weekAuthor}</span>}
+            {r.kind === 'write' ? `The rest of ${r.label}` : r.kind === 'walk' ? `Coding walkthrough for ${r.label}` : r.label}
+            {(r.kind === 'write' || r.kind === 'walk') && r.weekAuthor && <span className="ml-2 text-[0.86rem] font-normal text-muted">by {r.weekAuthor}</span>}
           </div>
           <div className="text-[0.86rem] text-muted">
             {materialText(r)}
