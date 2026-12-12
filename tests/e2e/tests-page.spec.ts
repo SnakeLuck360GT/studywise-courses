@@ -93,6 +93,13 @@ test('the Tests tab, a coding test, and designing the top bar', async () => {
   await win.getByRole('button', { name: 'Carry on' }).first().click()
   await expect(win.getByText(/^Question 4 of 5/)).toBeVisible({ timeout: 10000 })
   await expect(win.getByLabel('Blank 1')).toHaveValue('+=')
+  // Check if correct marks this one now; Help asks Claude about it in the side panel, knowing the question.
+  await win.getByRole('button', { name: 'Check if correct' }).click()
+  await expect(win.locator('[data-code-check]')).toContainText('Correct: 3 of 3 marks.')
+  await win.getByRole('button', { name: 'Help', exact: true }).click()
+  await expect(win.locator('blockquote', { hasText: 'Add up the list' })).toBeVisible()
+  await shot('3b-code-help')
+  await win.getByRole('button', { name: 'Close', exact: true }).click()
   await win.getByRole('button', { name: /^Next/ }).click()
   await win.getByPlaceholder('Type the output exactly').fill('3\n1')
   await win.getByRole('button', { name: 'Finish and mark' }).last().click()

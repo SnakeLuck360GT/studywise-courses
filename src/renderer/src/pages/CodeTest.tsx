@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock, CodeXml, Download, Flag, History, LogOut, Play, Plus, RotateCcw, ShieldCheck, Sparkles, Trophy, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, CircleHelp, Clock, ListChecks, CodeXml, Download, Flag, History, LogOut, Play, Plus, RotateCcw, ShieldCheck, Sparkles, Trophy, XCircle } from 'lucide-react'
 import { sortWeeks, type CourseFull } from '@shared/course'
 import { CODE_ADDONS, addonFor, type CodeAddonId, type RunResult } from '@shared/codeAddons'
 import { programFor, variantCount } from '@shared/codeMark'
@@ -13,6 +13,8 @@ import {
   blankAnswer,
   canRunLanguage,
   cleanCodeTestSetup,
+  codeAnswerText,
+  codeRightAnswer,
   kindCounts,
   markCodeAnswer,
   questionWalk,
@@ -227,7 +229,7 @@ function SetupView({ course, back }: { course: CourseFull; back: React.ReactNode
   return (
     <Shell>
       <PageTitle eyebrow={back} title={`Coding tests · ${course.name}`}>
-        Claude writes a new test from the weeks you pick, at the level you want. You sit it like an exam: against the clock, with no hints or answers until it’s marked. Your code is run to mark it when the add-on for the language is on this device.
+        Claude writes a new test from the weeks you pick, at the level you want. You sit it like an exam: against the clock, with no answers shown until it’s marked (you can check a question as you go, or ask Claude for help). Your code is run to mark it when the add-on for the language is on this device.
       </PageTitle>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -530,6 +532,9 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
   const [took, setTook] = useState(0)
   const [ranNow, setRanNow] = useState<Record<number, RunResult | null>>({})
   const [running, setRunning] = useState(false)
+  const [checked, setChecked] = useState<Record<number, CodeMarked | null>>({})
+  const [checking, setChecking] = useState(false)
+  const openExplain = useStore((s) => s.openExplain)
   const finishing = useRef(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -675,6 +680,40 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
   const setAnswer = (p: Partial<CodeAnswer>) => {
     setAnswers((as) => as.map((a, i) => (i === at ? { ...a, ...p } : a)))
     setRanNow((r) => ({ ...r, [at]: null }))
+    setChecked((c) => ({ ...c, [at]: null }))
+  }
+  /** Mark just this question now, the way finishing marks it (it's marked again at the end). */
+  const checkIt = async () => {
+    const q = qs[at]
+    const i = at
+    setChecking(true)
+    try {
+      const m = await markCodeAnswer(sourceOf(q), answers[i], canRun(q) ? (r) => api.code.run(r) : null, variants[i])
+      setChecked((c) => ({ ...c, [i]: m }))
+      if (m.got) setRanNow((x) => ({ ...x, [i]: m.got! }))
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    } finally {
+      setChecking(false)
+    }
+  }
+  /** Ask Claude about this question in the side panel, as on a course's topics: it knows the question, the answer and what you've put. */
+  const help = () => {
+    const q = qs[at]
+    const e = q.exercise
+    const m = checked[at]
+    const code = e.kind === 'fill' || e.kind === 'predict' ? `\n\n\`\`\`\n${e.code}\n\`\`\`` : e.kind === 'write' || e.kind === 'fix' ? (e.starter.trim() ? `\n\nIt starts from:\n\`\`\`\n${e.starter}\n\`\`\`` : '') : ''
+    const mine = codeAnswerText(q, answers[at])
+    openExplain({
+      ctx: {
+        question: `${q.language} coding question (${EXERCISE_INFO[e.kind].label}${q.topic ? `, on ${q.topic}` : ''}): ${e.task}${code}`,
+        expectedAnswer: [codeRightAnswer(q), e.hint ? `Hint: ${e.hint}` : ''].filter(Boolean).join('\n\n'),
+        userAnswer: mine ? [mine, m ? `When I checked it: ${m.check.message}${m.check.missing?.length ? ` (${m.check.missing.join('; ')})` : ''}` : ''].filter(Boolean).join('\n\n') : null,
+        selection: null
+      },
+      title: `Question ${at + 1}: ${e.task.split('\n')[0].slice(0, 80)}`,
+      mode: m && !m.check.ok ? 'why_wrong' : 'explain'
+    })
   }
   const tryIt = async () => {
     const q = qs[at]
@@ -815,6 +854,20 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
           </div>
         )}
         {ranNow[at] && <RanBox result={ranNow[at]!} label="What your code does" />}
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          <Button variant="outline" onClick={() => void checkIt()} disabled={checking || unanswered(e, a)} loading={checking} icon={!checking ? <ListChecks className="size-4" /> : undefined} title="Mark this question now (it’s marked again when you finish)">
+            Check if correct
+          </Button>
+          <Button variant="ghost" onClick={help} icon={<CircleHelp className="size-4" />} title="Ask Claude about this question in the side panel">
+            Help
+          </Button>
+        </div>
+        {checked[at] && (
+          <div className={cx('rounded-lg px-4 py-2.5 text-[0.9rem]', checked[at]!.check.ok ? 'bg-good-soft text-good' : 'bg-bad-soft text-bad')} data-code-check>
+            <span className="font-semibold">{checked[at]!.check.ok ? `Correct: ${q.marks} of ${q.marks} marks.` : `Not right yet: 0 of ${q.marks} marks.`}</span> {checked[at]!.check.message}
+            {!!checked[at]!.check.missing?.length && <span className="text-ink/70"> {checked[at]!.check.missing!.join(' · ')}</span>}
+          </div>
+        )}
       </Card>
 
       <div className="mt-5 flex items-center gap-2">
@@ -889,7 +942,7 @@ function Intro({ course, test, back, onStart, onResume }: { course: CourseFull; 
               <ShieldCheck className="size-4 text-accent" /> Exam conditions
             </div>
             <ul className="ml-5 list-disc text-[0.9rem] text-ink/85 marker:text-muted">
-              <li>No hints and no answers until it’s marked at the end.</li>
+              <li>No answers shown until it’s marked at the end. Check if correct marks a question as you go, and Help asks Claude about it in the side panel.</li>
               <li>{s.minutes ? `You have ${s.minutes} minutes. When the time’s up, it’s marked as it stands.` : 'There’s no time limit, but the clock still shows how long you take.'}</li>
               <li>You can run your own code on this device to see what it does (when the add-on for the language is here). Running doesn’t mark it.</li>
               <li>Leaving part way keeps your answers and stops the clock; carry on later from here or from Tests.</li>
