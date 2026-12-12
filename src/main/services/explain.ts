@@ -125,5 +125,5 @@ const NOTE_TASKS = { simplify: 'note_simplify', shorten: 'note_shorten', fix_for
 export async function noteAction(kind: keyof typeof NOTE_TASKS, text: string, noteId: string | null, onDelta: (t: string) => void): Promise<string> {
   const title = noteId ? repo.getNote(noteId).title : ''
   const r = await runAI<string>({ task: NOTE_TASKS[kind], vars: { source_text: text, title, instructions: '' }, onDelta })
-  return r.text.replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/, '$1')
+  return r.text.trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/, '$1')
 }

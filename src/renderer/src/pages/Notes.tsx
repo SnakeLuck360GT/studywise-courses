@@ -734,6 +734,8 @@ interface Suggestion {
   to: number
   text: string
   streaming: boolean
+  /** The whole note (nothing was selected). */
+  whole?: boolean
 }
 
 function NoteEditor({ id, writingJobId, folders, onChanged, onOpenFolder }: { id: string; writingJobId: string | null; folders: Folder[]; onChanged: () => void; onOpenFolder: (id: string | null) => void }) {
@@ -841,7 +843,7 @@ function NoteEditor({ id, writingJobId, folders, onChanged, onOpenFolder }: { id
     const s = selection() ?? (kind === 'fix_formatting' ? { from: 0, to: content.length, text: content } : null)
     if (!s || !s.text.trim()) return toast('Select some text first', 'info')
     setSel(null)
-    setSuggestion({ kind, from: s.from, to: s.to, text: '', streaming: true })
+    setSuggestion({ kind, from: s.from, to: s.to, text: '', streaming: true, whole: s.from === 0 && s.to === content.length })
     try {
       const out = await streamCall(
         (streamId) => api.notes.ai({ kind, text: s.text, noteId: id, streamId }),
@@ -854,10 +856,16 @@ function NoteEditor({ id, writingJobId, folders, onChanged, onOpenFolder }: { id
     }
   }
   const applySuggestion = (mode: 'replace' | 'below') => {
+    if (!suggestion) return
+    const out = suggestion.text.trim()
     const v = cm.current?.view
-    if (!v || !suggestion) return
-    if (mode === 'replace') v.dispatch({ changes: { from: suggestion.from, to: suggestion.to, insert: suggestion.text.trim() } })
-    else v.dispatch({ changes: { from: suggestion.to, insert: `\n\n${suggestion.text.trim()}\n` } })
+    // The editor isn't there in preview (where "Fix formatting" on the whole note is usually run): change the text itself.
+    const doc = v ? v.state.doc.toString() : latest.current.content
+    const to = Math.min(suggestion.to, doc.length)
+    const from = Math.min(suggestion.from, to)
+    const change = mode === 'replace' ? { from, to, insert: out } : { from: to, insert: `\n\n${out}\n` }
+    if (v) v.dispatch({ changes: change })
+    else onEdit(doc.slice(0, change.from) + change.insert + doc.slice(change.to ?? change.from))
     setSuggestion(null)
   }
   const explainSel = () => {
@@ -1099,7 +1107,7 @@ function NoteEditor({ id, writingJobId, folders, onChanged, onOpenFolder }: { id
           <div className="max-h-[42vh] overflow-y-auto px-5 py-3">{suggestion.text ? <Markdown streaming={suggestion.streaming}>{suggestion.text}</Markdown> : <Dots />}</div>
           <div className="flex flex-wrap gap-2 border-t border-line px-5 py-3">
             <Button size="sm" variant="primary" disabled={suggestion.streaming} onClick={() => applySuggestion('replace')}>
-              Replace selection
+              {suggestion.whole ? 'Replace the note' : 'Replace selection'}
             </Button>
             <Button size="sm" disabled={suggestion.streaming} onClick={() => applySuggestion('below')}>
               Insert below
