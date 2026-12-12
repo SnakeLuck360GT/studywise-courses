@@ -3,7 +3,7 @@ import { MonitorDown, Share, Smartphone, X } from 'lucide-react'
 import { onAPhone, promptInstall, useInstallWay, type InstallWay } from '../lib/install'
 import { IS_SITE } from '../lib/platform'
 import { toast } from '../lib/store'
-import { Button, Card, cx } from './ui'
+import { Blurb, Button, Card, HeadInfo, cx } from './ui'
 
 // "Add to home screen" on the website: the browser's own prompt where there is
 // one, otherwise where to find it in the browser's menus. Nothing once the site is
@@ -81,6 +81,7 @@ export function InstallCard({ dismissible, className }: { dismissible?: boolean;
   const way = useInstallWay()
   const [gone, setGone] = useState(() => dismissible === true && localStorage.getItem(DISMISSED) === '1')
   if (!IS_SITE || !way || gone) return null
+  const about = `${onAPhone ? 'Put it on your home screen and it opens like an app: its own icon, full screen' : 'Install it and it opens like an app: its own icon and window'}, no browser bars, and it opens with no connection too.`
   return (
     <Card className={cx('relative flex flex-col gap-3', className)}>
       {dismissible && (
@@ -100,10 +101,9 @@ export function InstallCard({ dismissible, className }: { dismissible?: boolean;
       )}
       <h3 className="flex items-center gap-2 pr-8 text-lg font-semibold">
         {onAPhone ? <Smartphone className="size-5" /> : <MonitorDown className="size-5" />} Studywise as an app
+        <HeadInfo>{about}</HeadInfo>
       </h3>
-      <p className="text-[0.9rem] text-muted">
-        {onAPhone ? 'Put it on your home screen and it opens like an app: its own icon, full screen' : 'Install it and it opens like an app: its own icon and window'}, no browser bars, and it opens with no connection too.
-      </p>
+      <Blurb>{about}</Blurb>
       <InstallButton />
     </Card>
   )

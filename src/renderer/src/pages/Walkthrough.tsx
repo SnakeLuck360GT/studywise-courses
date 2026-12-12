@@ -474,7 +474,7 @@ function ModeSwitch({ mode, onChange, hasDrills, compact = false }: { mode: Walk
   )
 }
 
-function OutputBox({ label, text, tone }: { label: string; text: string; tone?: 'good' | 'bad' }) {
+export function OutputBox({ label, text, tone }: { label: string; text: string; tone?: 'good' | 'bad' }) {
   return (
     <div className={cx('rounded-lg border px-4 py-3', tone === 'good' ? 'border-good/40 bg-good-soft/60' : tone === 'bad' ? 'border-bad/40 bg-bad-soft/60' : 'border-line bg-surface-2/60')}>
       <div className="mb-1 text-[0.72rem] font-semibold tracking-wide text-muted uppercase">{label}</div>
@@ -517,7 +517,7 @@ function ResultTable({ table }: { table: RunTable }) {
 }
 
 /** What some code did when it ran: its tables or output, or why it didn't work. */
-function RanBox({ result: r, label }: { result: RunResult; label: string }) {
+export function RanBox({ result: r, label }: { result: RunResult; label: string }) {
   return (
     <div className="flex flex-col gap-2" data-ran={r.ok ? 'ok' : 'error'}>
       {r.tables?.length ? (
@@ -570,7 +570,7 @@ function ExampleRun({ walk, uses, variant, code, output, canRun }: { walk: Walkt
 }
 
 /** The example database: what's in each table or collection, or the code that makes it. */
-function ExampleData({ walk, uses, variant, canRun }: { walk: Walkthrough; uses: { db?: string }; variant: number; canRun: boolean }) {
+export function ExampleData({ walk, uses, variant, canRun }: { walk: Walkthrough; uses: { db?: string }; variant: number; canRun: boolean }) {
   const [open, setOpen] = useState(false)
   const [tables, setTables] = useState<{ name: string; table: RunTable }[] | null>(null)
   const data = databaseFor(walk, uses)
@@ -967,7 +967,7 @@ function WalkHelp({ weekId, topicId, step, index, exercise: e, attempt: a, setAt
 }
 
 /** Code with gaps to type into. */
-function FillBlanks({ code, blanks, values, right, reveal, onChange }: { code: string; blanks: { answer: string; accept: string[] }[]; values: string[]; right?: boolean[]; reveal: boolean; onChange: (v: string[]) => void }) {
+export function FillBlanks({ code, blanks, values, right, reveal, onChange }: { code: string; blanks: { answer: string; accept: string[] }[]; values: string[]; right?: boolean[]; reveal: boolean; onChange: (v: string[]) => void }) {
   const parts = code.split(BLANK_RE)
   return (
     <pre className="overflow-x-auto rounded-lg border border-line bg-surface-2/60 px-4 py-3 font-mono text-[0.9rem] leading-[2.1]" data-fill-blanks>

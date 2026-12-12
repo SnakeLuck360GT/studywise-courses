@@ -4,7 +4,7 @@ import { Download, Loader2, Terminal, Trash2 } from 'lucide-react'
 import { CODE_ADDONS, CODE_ADDON_IDS, downloadBytes, sizeText, type AddonState, type CodeAddonId } from '@shared/codeAddons'
 import { api, errorText, onEvent } from '../lib/api'
 import { toast } from '../lib/store'
-import { Button, Card, Modal, Pill, ProgressBar } from './ui'
+import { Button, Card, InfoTip, Modal, Pill, ProgressBar } from './ui'
 
 // Code add-ons: what runs walkthrough code on this device. They're downloaded
 // only when you say so, and kept on this device only.
@@ -127,11 +127,11 @@ export function CodeAddonsCard() {
     }
   }
   return (
-    <Card className="flex flex-col gap-3 lg:col-span-2" data-code-addons>
+    <Card className="flex flex-col gap-3" data-code-addons>
       <h3 className="flex items-center gap-2 text-lg font-semibold">
         <Terminal className="size-5" /> Code add-ons
+        <InfoTip>These run the code in coding walkthroughs. They’re on this device only: they don’t sync and aren’t in your backups.</InfoTip>
       </h3>
-      <p className="text-[0.9rem] text-muted">These run the code in coding walkthroughs. They’re on this device only: they don’t sync and aren’t in your backups.</p>
       <ul className="flex flex-col divide-y divide-line">
         {CODE_ADDON_IDS.map((id) => {
           const st = states?.find((s) => s.id === id)

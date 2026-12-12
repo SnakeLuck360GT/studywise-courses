@@ -224,10 +224,12 @@ export async function mergeWeekZips(
     }
   })
 
+  const firstOf = (k: 'walkthrough' | 'test') => [base, ...sources.map((x) => x.json)].map((j) => (j.week as Record<string, unknown>)[k]).find((v) => typeof v === 'string' && v) ?? null
   const json: WeekJson = {
     ...base,
     exportedAt: now,
-    week: { ...base.week, status: topicRows.length ? 'ready' : base.week.status },
+    // Its coding walkthrough and end-of-week test: the base copy's, else the first copy that has one (they aren't merged, but none is lost).
+    week: { ...base.week, status: topicRows.length ? 'ready' : base.week.status, walkthrough: firstOf('walkthrough'), test: firstOf('test') },
     files,
     topics: topicRows,
     cards,

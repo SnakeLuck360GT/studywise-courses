@@ -70,6 +70,50 @@ describe('course weeks (mock AI)', () => {
     expect(svc.courseFilePath(file.id)).toBe(file.path)
     expect(() => svc.courseFilePath('nope')).toThrow(/no longer/)
   })
+
+  it('keeps notes in the week’s folder when a week is updated from a new version or merged, with no folder left for the copy', async () => {
+    const share = await import('../../src/main/services/weekShare')
+    const author = svc.createCourse({ name: 'Optics author', level: 'first-year physics' })
+    const w = svc.addWeek(author.id)
+    await svc.addFiles(w.id, [resolve('tests/fixtures/photoelectric-lecture.pdf')])
+    await svc.planWeek(w.id, ctx())
+    for (const t of svc.listTopics(author.id)) await svc.writeTopic(t.id, ctx())
+    const file = join(dir, 'optics.studyweek')
+    await share.exportWeek(w.id, file)
+
+    const course = svc.createCourse({ name: 'Optics', level: 'first-year physics' })
+    const db = (await import('../../src/main/db')).getDb()
+    const noteFolders = () => {
+      const all = repo.listFolders('note')
+      const top = (db.prepare('SELECT note_folder_id FROM courses WHERE id = ?').get(course.id) as { note_folder_id: string }).note_folder_id
+      return all.filter((f) => f.parent_id === top)
+    }
+    const folderOfNotes = (weekId: string) =>
+      new Set((db.prepare('SELECT n.folder_id FROM notes n JOIN topics t ON t.note_id = n.id WHERE t.week_id = ?').all(weekId) as { folder_id: string }[]).map((r) => r.folder_id))
+    const dropTopic = (weekId: string) => {
+      const t = db.prepare('SELECT id, note_id FROM topics WHERE week_id = ? ORDER BY position LIMIT 1').get(weekId) as { id: string; note_id: string }
+      db.prepare('DELETE FROM topics WHERE id = ?').run(t.id)
+      repo.deleteNote(t.note_id)
+    }
+
+    // A newer version with a topic your copy hasn't got: its note joins the others in Week 1.
+    const mine = await share.importWeek(file, { courseId: course.id })
+    dropTopic(mine.weekId)
+    const fresh = await share.importWeek(file, { courseId: course.id })
+    expect(noteFolders().map((f) => f.name).sort()).toEqual(['Week 1', 'Week 1 (2)'])
+    const r = await svc.updateWeekFrom(mine.weekId, fresh.weekId)
+    expect(r.added).toBe(1)
+    expect(noteFolders().map((f) => f.name)).toEqual(['Week 1'])
+    expect([...folderOfNotes(mine.weekId)]).toEqual([noteFolders()[0].id])
+
+    // The same when two copies of a week are merged.
+    dropTopic(mine.weekId)
+    const copy = await share.importWeek(file, { courseId: course.id })
+    const m = await svc.mergeWeeks(mine.weekId, [copy.weekId])
+    expect(m.added).toBe(1)
+    expect(noteFolders().map((f) => f.name)).toEqual(['Week 1'])
+    expect([...folderOfNotes(mine.weekId)]).toEqual([noteFolders()[0].id])
+  }, 60_000)
 })
 
 describe('nested folders', () => {

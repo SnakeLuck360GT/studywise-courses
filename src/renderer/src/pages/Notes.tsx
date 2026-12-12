@@ -766,6 +766,24 @@ function NoteEditor({ id, writingJobId, folders, onChanged, onOpenFolder }: { id
     void api.decks.list().then(setDecks)
   }, [load])
   useEffect(() => void (!IS_MOBILE && localStorage.setItem('sw.noteView', view)), [view])
+  // The note changed on another device (a sync came in): show that, unless you're in the middle of
+  // an edit, so typing afterwards doesn't save the old text over it.
+  const version = useStore((s) => s.version)
+  const seen = useRef(version)
+  useEffect(() => {
+    if (seen.current === version) return
+    seen.current = version
+    if (saveTimer.current || writingJobId) return
+    void api.notes
+      .get({ id })
+      .then((n) => {
+        if (saveTimer.current || n.content === latest.current.content) return
+        setContent(n.content)
+        latest.current.content = n.content
+        setNote((cur) => (cur ? { ...cur, content: n.content } : cur))
+      })
+      .catch(() => {})
+  }, [version, id, writingJobId])
 
   // Live text while AI writes this note.
   useEffect(() => {

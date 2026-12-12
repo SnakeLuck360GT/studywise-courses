@@ -47,7 +47,7 @@ export function ReadyCard() {
         <Download className="size-5" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-[0.85rem] text-muted">Ready to add · {r.kind === 'write' ? 'the rest of a week you asked for' : 'a week you asked for'}</div>
+        <div className="text-[0.85rem] text-muted">Ready to add · {r.kind === 'write' ? 'the rest of a week you asked for' : r.kind === 'walk' ? 'a coding walkthrough you asked for' : 'a week you asked for'}</div>
         <div className="truncate text-[1.1rem] font-semibold tracking-[-0.01em]">
           {r.label} · {r.course}
         </div>

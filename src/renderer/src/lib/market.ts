@@ -1,4 +1,4 @@
-import { AUTO_PUBLISH_SETTING, modelLabel, sameCourse, type AddMode, type MarketCopy, type MarketCourseTest, type MarketMatch, type MarketModel, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, authorsText, modelLabel, sameCourse, type AddMode, type MarketCopy, type MarketCourseTest, type MarketMatch, type MarketModel, type MarketWeek, type PublishableWeek } from '@shared/market'
 import { api, errorText } from './api'
 import { askLevels, chooseDialog, confirmDialog, confirmOrElse, pickDialog } from './dialogs'
 import { NOTE_LEVELS, WEEK_TEST_INFO, isNoteLevel, isWeekTestLevel, type NoteLevel } from '@shared/course'
@@ -194,6 +194,52 @@ export async function publishToMarket(week: { id: string; label: string }): Prom
     toast(`${r.replaced ? 'Updated' : 'Published'} ${week.label} on the marketplace`, 'good')
   } catch (e) {
     toast(errorText(e), 'bad')
+  }
+}
+
+/**
+ * Put a week's coding walkthrough on the marketplace, for everyone who has
+ * that week: into the marketplace week it's a copy of, else the same week
+ * someone else published (when that has none). True when it went up.
+ */
+export async function shareWalkthroughToMarket(week: { id: string; label: string }): Promise<boolean> {
+  try {
+    const status = await api.market.status()
+    if (!status.url || !status.hasKey) {
+      toast('Connect to a marketplace first: add its address and your API key here.', 'info')
+      useStore.getState().go({ name: 'settings', tab: 'market' })
+      return false
+    }
+    let remote: string | undefined
+    let target = `${week.label} on the marketplace`
+    if (!(await api.market.linkedWeek({ weekId: week.id }))) {
+      // Not a copy of one: the same week someone else published.
+      const same = (await marketMatches(week.id, true)).filter((m) => m.sameWeek || m.score >= 0.5)
+      if (!same.length) {
+        toast(`${week.label} isn’t on the marketplace yet. Publish it from its ⋯ menu: the walkthrough goes with it.`, 'info')
+        return false
+      }
+      const free = same.filter((m) => !m.week.walkthrough?.steps).sort((a, b) => Number(b.sameWeek) - Number(a.sameWeek) || b.score - a.score || b.week.writtenCount - a.week.writtenCount)
+      if (!free.length) {
+        toast(`${same[0].week.label} on the marketplace has a coding walkthrough already.`, 'info')
+        return false
+      }
+      remote = free[0].week.id
+      target = `${authorsText(free[0].week.authors ?? [free[0].week.author])}’s ${free[0].week.label} of ${free[0].course.name}`
+    }
+    const ok = await confirmDialog(
+      `Add your coding walkthrough to ${target}?`,
+      `It joins that week for everyone: whoever has the week gets it in an update. Where you’ve got to in it isn’t included. Only walkthroughs for weeks that have none can be added.`,
+      { confirmText: 'Add it' }
+    )
+    if (!ok) return false
+    toast('Adding your coding walkthrough…', 'info')
+    await api.market.shareWalkthrough({ weekId: week.id, remoteWeekId: remote })
+    toast(`Your coding walkthrough is on the marketplace with ${week.label}`, 'good')
+    return true
+  } catch (e) {
+    toast(errorText(e), 'bad')
+    return false
   }
 }
 
@@ -462,6 +508,26 @@ export async function downloadMyWeeks(mode: AddMode): Promise<boolean> {
   }
 }
 
+/** Which of your courses a marketplace course's tests go into: the one its weeks went into before, else the one you pick. Null when you have none or cancel. */
+async function courseForTests(course: { id: string; name: string; module?: string }, title: string, message: string): Promise<{ id: string; name: string } | null> {
+  const courses = await api.courses.list()
+  if (!courses.length) {
+    toast('A test goes into one of your courses: add a week of this course first.', 'info')
+    return null
+  }
+  let into = await linkedCourse(course.id)
+  if (!into || !courses.some((c) => c.id === into)) {
+    const choice = await chooseDialog(
+      title,
+      courses.map((c) => ({ value: c.id, label: `Add to ${c.name}` })),
+      { message, confirmText: 'Add', initial: matching(courses, course)?.id ?? courses[0].id }
+    )
+    if (!choice) return null
+    into = choice
+  }
+  return { id: into, name: courses.find((c) => c.id === into)?.name ?? 'your course' }
+}
+
 /**
  * Add a whole-course test from a marketplace course to one of your courses:
  * the one its weeks went into before, else the one you pick. Answers the
@@ -469,34 +535,46 @@ export async function downloadMyWeeks(mode: AddMode): Promise<boolean> {
  */
 export async function addMarketCourseTest(course: { id: string; name: string; module?: string }, test: MarketCourseTest): Promise<string | null> {
   try {
-    const courses = await api.courses.list()
-    if (!courses.length) {
-      toast('A test goes into one of your courses: add a week of this course first.', 'info')
-      return null
-    }
     const cram = test.kind === 'cram'
-    let into = await linkedCourse(course.id)
-    if (!into || !courses.some((c) => c.id === into)) {
-      const choice = await chooseDialog(
-        `Add ${test.name}`,
-        courses.map((c) => ({ value: c.id, label: `Add to ${c.name}` })),
-        {
-          message: cram ? 'Which of your courses is it for? It joins that course’s cram papers, ready to sit against the clock.' : 'Which of your courses is it for? It joins that course’s end-of-course tests, ready to take.',
-          confirmText: 'Add',
-          initial: matching(courses, course)?.id ?? courses[0].id
-        }
-      )
-      if (!choice) return null
-      into = choice
-    }
-    const n = await api.market.addCourseTest({ courseId: course.id, testId: test.id, into, author: test.author })
-    const name = courses.find((c) => c.id === into)?.name ?? 'your course'
-    const target = into
-    toast(n ? `Added ${test.name} to ${name}` : `${name} has that ${cram ? 'paper' : 'test'} already`, n ? 'good' : 'info', {
+    const into = await courseForTests(
+      course,
+      `Add ${test.name}`,
+      cram ? 'Which of your courses is it for? It joins that course’s cram papers, ready to sit against the clock.' : 'Which of your courses is it for? It joins that course’s end-of-course tests, ready to take.'
+    )
+    if (!into) return null
+    const n = await api.market.addCourseTest({ courseId: course.id, testId: test.id, into: into.id, author: test.author })
+    toast(n ? `Added ${test.name} to ${into.name}` : `${into.name} has that ${cram ? 'paper' : 'test'} already`, n ? 'good' : 'info', {
       label: 'Open',
-      run: () => useStore.getState().go(cram ? { name: 'cram', courseId: target } : { name: 'coursetest', courseId: target, tab: 'tests' })
+      run: () => useStore.getState().go({ name: 'coursetest', courseId: into.id, tab: cram ? 'cram' : 'tests' })
     })
-    return into
+    return into.id
+  } catch (e) {
+    toast(errorText(e), 'bad')
+    return null
+  }
+}
+
+/** Every one of these tests and cram papers you don't have yet, into one of your courses (picked once). Answers the course, or null. */
+export async function addAllMarketCourseTests(course: { id: string; name: string; module?: string }, tests: MarketCourseTest[]): Promise<string | null> {
+  if (!tests.length) return null
+  try {
+    const into = await courseForTests(course, `Add ${tests.length} tests and papers`, 'Which of your courses are they for? Tests join its end-of-course tests and cram papers its cram papers.')
+    if (!into) return null
+    let tested = 0
+    let papers = 0
+    let failed = 0
+    for (const t of tests) {
+      const n = await api.market.addCourseTest({ courseId: course.id, testId: t.id, into: into.id, author: t.author }).catch(() => -1)
+      if (n < 0) failed++
+      else if (n > 0 && t.kind === 'cram') papers++
+      else if (n > 0) tested++
+    }
+    const parts = [tested && `${tested} test${tested === 1 ? '' : 's'}`, papers && `${papers} cram paper${papers === 1 ? '' : 's'}`].filter(Boolean).join(' and ')
+    toast(parts ? `Added ${parts} to ${into.name}${failed ? ` (${failed} couldn’t be added)` : ''}` : failed ? 'Those couldn’t be added. Try again.' : `${into.name} has them all already`, failed && !parts ? 'bad' : parts ? 'good' : 'info', {
+      label: 'Open',
+      run: () => useStore.getState().go({ name: 'coursetest', courseId: into.id, tab: papers && !tested ? 'cram' : 'tests' })
+    })
+    return into.id
   } catch (e) {
     toast(errorText(e), 'bad')
     return null

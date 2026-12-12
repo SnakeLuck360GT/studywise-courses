@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import { Sparkles, X } from 'lucide-react'
-import { MAKE_NUDGE_SETTING, requestTitle, type MakeNudge, type UsageRate } from '@shared/market'
+import { MAKE_NUDGE_SETTING, requestTitle, requestWhat, type MakeNudge, type UsageRate } from '@shared/market'
 import { api, errorText, onEvent } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { requestEstimate } from './MarketRequests'
@@ -32,7 +32,7 @@ export function MakeNudgeCard() {
   const make = async () => {
     setBusy(true)
     try {
-      await api.market.make({ id: r.id, title: `${r.course} · ${r.kind === 'write' || r.partial ? `the rest of ${r.label}` : r.label}` })
+      await api.market.make({ id: r.id, title: `${r.course} · ${requestWhat(r)}` })
       toast(`Making ${requestTitle(r)}. It goes on the marketplace when it’s done; you can follow it in Jobs.`, 'info', { label: 'Jobs', run: () => go({ name: 'jobs' }) })
       setNudge(null)
     } catch (e) {
@@ -60,7 +60,7 @@ export function MakeNudgeCard() {
           Your Claude limit resets in {mins} min · {Math.round(nudge.used * 100)}% used
         </div>
         <div className="truncate text-[1.1rem] font-semibold tracking-[-0.01em]">
-          Make {r.kind === 'write' || r.partial ? `the rest of ${r.label}` : r.label} · {r.course}?
+          Make {requestWhat(r)} · {r.course}?
         </div>
         <div className="text-[0.88rem] text-muted">
           {wanted}

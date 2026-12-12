@@ -6,7 +6,7 @@ import { api, errorText, onEvent } from '../lib/api'
 import { mobile, IS_SITE } from '../lib/platform'
 import { toast, useStore } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
-import { Button, Card, Field, Input, Pill, Toggle, Spinner, cx } from './ui'
+import { Button, Card, Field, InfoTip, Input, Pill, Toggle, Spinner, cx } from './ui'
 import { checkTerms } from './TermsGate'
 
 export function timeAgo(iso: string | null): string {
@@ -74,19 +74,21 @@ export function DesktopPhoneTab() {
       <Card className="flex flex-col gap-4">
         <h3 className="flex items-center gap-2 text-lg font-semibold">
           <Smartphone className="size-5" /> {viaCloud ? 'Use this computer’s AI from your phone' : 'Sync with your phone or another computer'}
+          <InfoTip>
+            {viaCloud ? (
+              <p>
+                Your phone’s library syncs through the cloud, so it doesn’t need this computer for that. Pair it here so its AI features (Explain, marking written answers, writing topics) run on this computer, through your Claude login, when it’s on the same Wi‑Fi. Other computers don’t need pairing at all: turn on cloud sync on them.
+              </p>
+            ) : (
+              <>
+                <p>
+                  The Studywise phone app (Android or iPhone) keeps its own copy of your decks, notes and courses, so you can study offline. When it can reach this computer it syncs both ways: progress, reviews and edits made on either side. AI features on the phone (Explain, marking, writing topics) run here, through your Claude login.
+                </p>
+                <p>Another computer can link to this one the same way and gets everything, course files included, with no file to copy. (Or turn on cloud sync above, on both.)</p>
+              </>
+            )}
+          </InfoTip>
         </h3>
-        {viaCloud ? (
-          <p className="text-[0.92rem] text-muted">
-            Your phone’s library syncs through the cloud, so it doesn’t need this computer for that. Pair it here so its AI features (Explain, marking written answers, writing topics) run on this computer, through your Claude login, when it’s on the same Wi‑Fi. Other computers don’t need pairing at all: turn on cloud sync on them.
-          </p>
-        ) : (
-          <>
-            <p className="text-[0.92rem] text-muted">
-              The Studywise phone app (Android or iPhone) keeps its own copy of your decks, notes and courses, so you can study offline. When it can reach this computer it syncs both ways: progress, reviews and edits made on either side. AI features on the phone (Explain, marking, writing topics) run here, through your Claude login.
-            </p>
-            <p className="text-[0.92rem] text-muted">Another computer can link to this one the same way and gets everything, course files included, with no file to copy. (Or turn on cloud sync above, on both.)</p>
-          </>
-        )}
         <Toggle checked={s.enabled} disabled={busy} onChange={setEnabled} label={viaCloud ? 'Let paired phones on this network use this computer' : 'Let paired phones and computers on this network sync'} />
         {s.enabled && (
           <div className="rounded-lg bg-surface-2 px-4 py-3 text-[0.9rem]">
@@ -285,11 +287,14 @@ function LinkComputerCard({ onLinked }: { onLinked: (s: LinkStatus) => void }) {
     <Card className="flex flex-col gap-4 lg:col-span-2">
       <h3 className="flex items-center gap-2 text-lg font-semibold">
         <Laptop className="size-5" /> Link to another computer
+        <InfoTip>
+          <p>
+            Bring your courses, decks, notes and progress over from another computer, and keep both in sync from then on, with no file to export or copy. Course files (slides, transcripts) and pasted images are copied across too. Nothing on either
+            computer is replaced: the two libraries are merged, and after that a change on one shows up on the other.
+          </p>
+          <p>Both computers need to be on the same network (or the same Tailscale network), with the same version of Studywise. The first sync can take a minute for a big library.</p>
+        </InfoTip>
       </h3>
-      <p className="text-[0.92rem] text-muted">
-        Bring your courses, decks, notes and progress over from another computer, and keep both in sync from then on, with no file to export or copy. Course files (slides, transcripts) and pasted images are copied across too. Nothing on either
-        computer is replaced: the two libraries are merged, and after that a change on one shows up on the other.
-      </p>
       <ol className="list-decimal space-y-1 pl-5 text-[0.92rem] text-muted">
         <li>On the other computer, open Studywise → Settings → Devices.</li>
         <li>Turn on syncing and press Pair a device.</li>
@@ -314,7 +319,6 @@ function LinkComputerCard({ onLinked }: { onLinked: (s: LinkStatus) => void }) {
           <Laptop className="size-4" /> Link
         </Button>
       </div>
-      <p className="text-[0.85rem] text-muted">Both computers need to be on the same network (or the same Tailscale network), with the same version of Studywise. The first sync can take a minute for a big library.</p>
     </Card>
   )
 }
@@ -374,6 +378,12 @@ function CloudCard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="flex items-center gap-2 text-lg font-semibold">
           <Cloud className="size-5" /> Cloud sync & backup
+          <InfoTip>
+            <p>
+        Keep a copy of your whole library (courses, decks, notes, progress, and the slides and transcripts your courses are made from) on {s.ready ? host : 'your marketplace server'}, and sync your computers and phone through it. They don’t need to be on the same Wi‑Fi or switched on at the same time, and nothing is lost if a device is. A
+        new computer or phone gets everything by turning this on there.
+            </p>
+          </InfoTip>
         </h3>
         {s.on && (
           <div className="flex items-center gap-2 text-[0.9rem]">
@@ -396,10 +406,6 @@ function CloudCard() {
           </div>
         )}
       </div>
-      <p className="text-[0.92rem] text-muted">
-        Keep a copy of your whole library (courses, decks, notes, progress, and the slides and transcripts your courses are made from) on {s.ready ? host : 'your marketplace server'}, and sync your computers and phone through it. They don’t need to be on the same Wi‑Fi or switched on at the same time, and nothing is lost if a device is. A
-        new computer or phone gets everything by turning this on there.
-      </p>
       {!s.ready ? (
         <div className="flex flex-wrap items-center gap-3 rounded-lg bg-surface-2 px-4 py-3 text-[0.9rem]">
           <span className="min-w-0 flex-1 text-muted">Cloud sync uses your marketplace account. Connect to it first.</span>

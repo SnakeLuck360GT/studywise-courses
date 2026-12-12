@@ -88,7 +88,8 @@ export function ProfileStatsTab({ st }: { st: ProfileState }) {
               { label: 'Weeks completed', value: stats.xpBySource.week },
               { label: 'Flashcard reviews', value: stats.xpBySource.deck },
               { label: 'Cards learnt or reviewed', value: stats.xpBySource.cards },
-              { label: 'Weeks shared', value: stats.xpBySource.share }
+              { label: 'Weeks shared', value: stats.xpBySource.share },
+              { label: 'Mock exams', value: stats.xpBySource.test }
             ]}
             format={(v) => `${n(v)} XP`}
           />
@@ -103,7 +104,7 @@ export function ProfileStatsTab({ st }: { st: ProfileState }) {
               { label: 'Weeks completed', value: stats.coinsBySource.week },
               { label: 'Flashcard reviews', value: stats.coinsBySource.deck },
               { label: 'Cards rated', value: stats.coinsBySource.cards },
-              { label: 'Mock tests', value: stats.coinsBySource.test },
+              { label: 'Mock exams', value: stats.coinsBySource.test },
               { label: 'Daily logins', value: stats.coinsBySource.login },
               { label: 'Levelling up', value: stats.coinsBySource.level },
               { label: 'Achievements', value: stats.coinsBySource.achievement },

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb, closeDb } from '../../src/main/db'
+import { openDb, closeDb, getDb } from '../../src/main/db'
 import * as repo from '../../src/main/db/repo'
 import { seedPresets } from '../../src/main/ai/presets'
 import * as learn from '../../src/main/services/learn'
@@ -87,13 +87,22 @@ describe('learn sessions (AI_MOCK)', () => {
     const fb = await learn.feedbackFor(r.attemptId)
     expect(fb.kind).toBe('wrong')
     const wrongState = repo.getReviewState(mc.card_id)
+    const ratings = () => (getDb().prepare("SELECT rating FROM review_log WHERE card_id = ? AND source = 'learn' ORDER BY at").all(mc.card_id) as { rating: number }[]).map((x) => x.rating)
+    const marked = ratings()
+    expect(marked.at(-1)).toBe(1)
+    expect(repo.wrongCards([deckId]).map((c) => c.id)).toContain(mc.card_id)
     const o = learn.overrideAttempt(r.attemptId)
     expect(o.verdict).toBe('correct')
     expect(repo.getReviewState(mc.card_id)?.lapses).toBe(0)
+    // The wrong review is replaced by a right one: one review, and the card isn't one you got wrong.
+    expect(ratings()).toEqual([...marked.slice(0, -1), 3])
+    expect(repo.wrongCards([deckId]).map((c) => c.id)).not.toContain(mc.card_id)
     // "I was right" can be undone: the first mark and its schedule come back.
     const u = learn.undoOverride(r.attemptId)
     expect(u.verdict).toBe(r.mark.verdict)
     expect(repo.getReviewState(mc.card_id)).toEqual(wrongState)
+    expect(ratings()).toEqual(marked)
+    expect(repo.wrongCards([deckId]).map((c) => c.id)).toContain(mc.card_id)
     expect(() => learn.undoOverride(r.attemptId)).toThrow()
     expect(learn.overrideAttempt(r.attemptId).verdict).toBe('correct')
 
@@ -112,6 +121,24 @@ describe('learn sessions (AI_MOCK)', () => {
     const s = repo.deckStats(deckId)
     expect(s.activity).toHaveLength(7)
     expect(s.total).toBe(6)
+  })
+  it('deck stats count a review on the day it was made where you are, today last', () => {
+    // A time zone where it's already another day than in UTC right now.
+    const tz = process.env.TZ
+    process.env.TZ = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Pago_Pago'
+    try {
+      const now = new Date()
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      expect(today).not.toBe(now.toISOString().slice(0, 10))
+      const before = repo.deckStats(deckId).activity
+      repo.applyReview(repo.listCards(deckId)[5].id, 3, 'flashcard', now)
+      const after = repo.deckStats(deckId).activity
+      expect(after[6].date).toBe(today)
+      expect(after[6].count).toBe(before[6].count + 1)
+    } finally {
+      if (tz === undefined) delete process.env.TZ
+      else process.env.TZ = tz
+    }
   })
 })
 

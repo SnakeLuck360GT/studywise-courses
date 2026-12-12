@@ -4,7 +4,8 @@
 // sequence number, a timestamp and the device it came from. Syncing is then:
 //   push: send my rows changed since the peer last saw my log (only ones I made)
 //   pull: get the peer's rows changed since I last saw its log
-// and when both sides changed the same row, the later change wins.
+// and when both sides changed the same row, the change made by the device that
+// was more up to date wins, then the later one (see wins()).
 //
 // Only plain SQL goes through here, so the same code runs on better-sqlite3
 // (desktop) and sql.js (phone).
@@ -27,6 +28,8 @@ export interface Change {
   pk: string
   at: string
   origin: string
+  /** How up to date the device that made it was (see logRow in @shared/syncTables): empty or absent from versions before migration 27. */
+  seen?: string
   deleted: boolean
   /** The row as it is now (absent when deleted). */
   row?: Record<string, unknown>
@@ -98,13 +101,14 @@ export function ensureBackfill(db: SqlDb): number {
  */
 export function changesSince(db: SqlDb, since: number, opts: { onlyOrigin?: string; skipOrigin?: string; limit?: number } = {}): ChangePage {
   const limit = opts.limit ?? 400
-  const log = db.prepare('SELECT tbl, pk, seq, at, deleted, origin FROM sync_log WHERE seq > ? ORDER BY seq LIMIT ?').all(since, limit + 1) as {
+  const log = db.prepare('SELECT tbl, pk, seq, at, deleted, origin, seen FROM sync_log WHERE seq > ? ORDER BY seq LIMIT ?').all(since, limit + 1) as {
     tbl: string
     pk: string
     seq: number
     at: string
     deleted: number
     origin: string
+    seen: string
   }[]
   const more = log.length > limit
   const page = log.slice(0, limit)
@@ -119,20 +123,59 @@ export function changesSince(db: SqlDb, since: number, opts: { onlyOrigin?: stri
       row = db.prepare(`SELECT * FROM ${t.name} WHERE ${where(t)}`).get(...keyParts(l.pk)) as Record<string, unknown> | undefined
       if (row && t.localId) delete row[t.localId]
     }
-    changes.push({ tbl: l.tbl, pk: l.pk, at: l.at, origin: l.origin, deleted: !row, ...(row ? { row } : {}) })
+    changes.push({ tbl: l.tbl, pk: l.pk, at: l.at, origin: l.origin, seen: l.seen ?? '', deleted: !row, ...(row ? { row } : {}) })
   }
   return { changes, next: page.length ? page[page.length - 1].seq : since, more }
 }
 
-/** True when the incoming change should replace what this device has. */
-/** True when the incoming change should replace what this device has. */
-function wins(c: Change, local: { at: string; origin: string; deleted: number } | undefined, missing: () => boolean): boolean {
+/** A version of a row as the log has it. */
+export interface Logged {
+  at: string
+  origin: string
+  deleted: number
+  seen?: string
+}
+
+/** The device that made `a` had seen `b` (or something newer). */
+const saw = (a: { seen?: string }, b: { at: string }): boolean => !!a.seen && a.seen >= b.at
+
+/**
+ * True when the incoming change should replace what this device has.
+ * studywise-server's cloud (lib/cloud.js) decides the same way.
+ *
+ * Whole rows go across, and it used to be simply that the later change won.
+ * But a device that's been away (a phone, a browser) can write on top of its
+ * old copy, say when opening it touches a course, before it has caught up; its
+ * change is later, so it wiped out days of newer work done elsewhere. Now each
+ * change says how up to date its device was (`seen`):
+ *  - its device had seen the version here: it's the newer one, it wins
+ *  - the version here was made by a device that had seen it: it loses
+ *  - neither had seen the other: the one from the more up-to-date device wins,
+ *    then the later one. A version from before `seen` was kept counts as up to
+ *    date as its own time.
+ * Two versions that don't say (both from older app versions) go by time alone, as before.
+ */
+export function wins(c: Change, local: Logged | undefined, missing: () => boolean): boolean {
   if (!local) return true
+  if (c.at === local.at && c.origin === local.origin) {
+    // The version logged here, but the row isn't here: an older sync dropped it
+    // (a child applied before its parent arrived), so put it back.
+    return !c.deleted && !!c.row && !local.deleted && missing()
+  }
+  if (saw(c, local)) return true
+  if (saw(local, c)) return false
+  if (c.seen || local.seen) {
+    const knewC = c.seen || c.at
+    const knewLocal = local.seen || local.at
+    if (knewC !== knewLocal) return knewC > knewLocal
+  }
   if (c.at !== local.at) return c.at > local.at
-  if (c.origin !== local.origin) return c.origin > local.origin
-  // The version logged here, but the row isn't here: an older sync dropped it
-  // (a child applied before its parent arrived), so put it back.
-  return !c.deleted && !!c.row && !local.deleted && missing()
+  return c.origin > local.origin
+}
+
+/** Up to date with the device synced with as of `since` (see logRow in @shared/syncTables). */
+function caughtUp(db: SqlDb, since: string): void {
+  if ((meta(db, 'caught_up') ?? '') < since) setMeta(db, 'caught_up', since)
 }
 
 /**
@@ -159,19 +202,19 @@ export function applyChanges(db: SqlDb, changes: Change[], opts: { final?: boole
   try {
     db.transaction(() => {
       db.prepare("UPDATE sync_meta SET value = '1' WHERE key = 'applying'").run()
-      const getLog = db.prepare('SELECT at, origin, deleted FROM sync_log WHERE tbl = ? AND pk = ?')
-      const putLog = db.prepare('INSERT OR REPLACE INTO sync_log (tbl, pk, seq, at, deleted, origin) VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM sync_log), ?, ?, ?)')
+      const getLog = db.prepare('SELECT at, origin, deleted, seen FROM sync_log WHERE tbl = ? AND pk = ?')
+      const putLog = db.prepare('INSERT OR REPLACE INTO sync_log (tbl, pk, seq, at, deleted, origin, seen) VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM sync_log), ?, ?, ?, ?)')
       for (const c of changes) {
         const t = syncTable(c.tbl)
         const missing = () => !db.prepare(`SELECT 1 FROM ${t!.name} WHERE ${where(t!)}`).get(...keyParts(c.pk))
-        if (!t || !wins(c, getLog.get(c.tbl, c.pk) as { at: string; origin: string; deleted: number } | undefined, missing)) {
+        if (!t || !wins(c, getLog.get(c.tbl, c.pk) as Logged | undefined, missing)) {
           skipped++
           continue
         }
         // A deleted parent's children go after the last page (fixForeignKeys), as ON DELETE would have done.
         if (c.deleted || !c.row) db.prepare(`DELETE FROM ${t.name} WHERE ${where(t)}`).run(...keyParts(c.pk))
         else upsert(db, t, c.row)
-        putLog.run(c.tbl, c.pk, c.at, c.deleted || !c.row ? 1 : 0, c.origin)
+        putLog.run(c.tbl, c.pk, c.at, c.deleted || !c.row ? 1 : 0, c.origin, typeof c.seen === 'string' ? c.seen : '')
         applied++
       }
       if (final) fixForeignKeys(db)
@@ -270,12 +313,15 @@ export async function syncWith(db: SqlDb, peerId: string, transport: SyncTranspo
     peer = savePeer(db, { id: peerId, sent_seq: page.next })
     if (!page.more) break
   }
+  // Everything the peer had when the pull starts is here once it ends.
+  const pulling = new Date().toISOString()
   for (;;) {
     const page = await transport.pull(peer.got_seq)
     received += applyChanges(db, page.changes, { final: !page.more }).applied
     peer = savePeer(db, { id: peerId, got_seq: page.next })
     if (!page.more) break
   }
+  caughtUp(db, pulling)
   setMeta(db, resyncKey, String(RESYNC))
   savePeer(db, { id: peerId, last_sync: new Date().toISOString() })
   return { sent, received }
@@ -305,6 +351,7 @@ export async function syncWithCloud(db: SqlDb, transport: SyncTransport, opts: {
     peer = savePeer(db, { id: CLOUD_PEER, sent_seq: page.next })
     if (!page.more) break
   }
+  const pulling = new Date().toISOString()
   for (;;) {
     const page = await transport.pull(peer.got_seq)
     const before = maxSeq(db)
@@ -315,6 +362,7 @@ export async function syncWithCloud(db: SqlDb, transport: SyncTransport, opts: {
     if (applied) opts.onPage?.(applied)
     if (!page.more) break
   }
+  caughtUp(db, pulling)
   savePeer(db, { id: CLOUD_PEER, last_sync: new Date().toISOString() })
   return { sent, received }
 }

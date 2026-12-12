@@ -21,9 +21,10 @@ import * as explain from './services/explain'
 import * as course from './services/course'
 import * as dedupe from './services/dedupe'
 import * as cram from './services/cram'
+import * as mastery from './services/mastery'
 import * as courseTests from './services/courseTests'
 import * as examples from './services/examples'
-import { CRAM_DAYS_MAX, CRAM_MINUTES, MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT } from '@shared/cram'
+import { CRAM_DAYS_MAX, CRAM_MINUTES, CRAM_SURE, MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT } from '@shared/cram'
 import { EGG_KINDS } from '@shared/profile'
 import { COURSE_TESTS_SETTING } from '@shared/market'
 import * as noteOrder from './services/noteOrder'
@@ -89,9 +90,10 @@ const none = z.undefined().or(z.null()).or(z.object({}).strict()).optional()
 const id = z.string().min(1)
 /** What you pick for an end-of-course test, and Claude's plan for it (as you've changed it). */
 const courseTestSetup = z.object({
-  kinds: z.array(z.enum(COURSE_TEST_KINDS)).max(2),
+  kinds: z.array(z.enum(COURSE_TEST_KINDS)).max(3),
   mcqCount: z.number().int().min(0).max(COURSE_TEST_MAX.mcq),
   essayCount: z.number().int().min(0).max(COURSE_TEST_MAX.essay),
+  codeCount: z.number().int().min(0).max(COURSE_TEST_MAX.code).optional(),
   difficulty: z.enum(COURSE_TEST_LEVELS),
   weekIds: z.array(id).max(200),
   examples: z.string().max(200_000),
@@ -111,7 +113,7 @@ const testProgress = z
   .object({
     started_at: z.string().max(40),
     saved_at: z.string().max(40).default(''),
-    order: z.array(z.object({ i: z.number().int().min(0), options: z.array(z.number().int().min(0)).max(26).optional() })).max(COURSE_TEST_MAX.mcq + COURSE_TEST_MAX.essay),
+    order: z.array(z.object({ i: z.number().int().min(0), options: z.array(z.number().int().min(0)).max(26).optional() })).max(COURSE_TEST_MAX.mcq + COURSE_TEST_MAX.essay + COURSE_TEST_MAX.code),
     at: z.number().int().min(-1),
     slots: z.record(z.string(), z.object({ answer: z.any().nullable(), mark: z.any().nullable(), hint: z.boolean().default(false), guessed: z.boolean().default(false) }))
   })
@@ -124,7 +126,8 @@ const cramSetup = z.object({
   minutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max),
   days: z.number().int().min(1).max(CRAM_DAYS_MAX),
   dailyMinutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max),
-  kinds: z.array(z.enum(COURSE_TEST_KINDS)).min(1).max(2),
+  wholeClock: z.boolean().optional(),
+  kinds: z.array(z.enum(COURSE_TEST_KINDS)).min(1).max(3),
   difficulty: z.enum(COURSE_TEST_LEVELS),
   instructions: z.string().max(4000)
 })
@@ -133,7 +136,9 @@ const cramResult = z.object({
   total: z.number().min(0),
   at: z.string(),
   seconds: z.number().min(0),
-  answers: z.array(z.object({ got: z.number().min(0), of: z.number().min(0), answer: z.string().max(20_000), feedback: z.string().max(4000) })).max(COURSE_TEST_MAX.mcq + COURSE_TEST_MAX.essay)
+  answers: z
+    .array(z.object({ got: z.number().min(0), of: z.number().min(0), answer: z.string().max(20_000), feedback: z.string().max(4000), sure: z.enum(CRAM_SURE).optional() }))
+    .max(COURSE_TEST_MAX.mcq + COURSE_TEST_MAX.essay + COURSE_TEST_MAX.code)
 })
 /** Marketplace courses to download, each into one of your courses (null: a new one). */
 const addCourses = z.object({
@@ -638,18 +643,19 @@ export const handlers = {
     deleteRevisionGuide: h(z.object({ courseId: id, guideId: id }), (i) => courseTests.deleteRevisionGuide(i.courseId, i.guideId)),
     /** Example questions kept with the course (text, files and screenshots), for its test and cram papers. */
     examples: h(z.object({ courseId: id }), (i) => examples.listExamples(i.courseId)),
-    addExamples: h(z.object({ courseId: id, items: z.array(exampleItem).min(1).max(MAX_EXAMPLE_IMAGES + 30) }), (i) => examples.addExamples(i.courseId, i.items)),
+    addExamples: h(z.object({ courseId: id, items: z.array(exampleItem).min(1).max(MAX_EXAMPLE_IMAGES + 30), group: z.enum(['exam', 'code']).optional() }), (i) => examples.addExamples(i.courseId, i.items, i.group)),
     removeExample: h(z.object({ id }), (i) => examples.removeExample(i.id)),
-    setTypedExamples: h(z.object({ courseId: id, text: z.string().max(MAX_EXAMPLE_TEXT) }), (i) => examples.setTypedExamples(i.courseId, i.text)),
+    setTypedExamples: h(z.object({ courseId: id, text: z.string().max(MAX_EXAMPLE_TEXT), group: z.enum(['exam', 'code']).optional() }), (i) => examples.setTypedExamples(i.courseId, i.text, i.group)),
     /** Cram mode: timed past papers, one sitting or a paper a day until the exam. */
     cram: h(z.object({ courseId: id }), (i) => cram.getCram(i.courseId)),
+    topicMap: h(z.object({ courseId: id }), (i) => mastery.topicMap(i.courseId)),
     saveCramSetup: h(z.object({ courseId: id, setup: cramSetup }), (i) => cram.saveCramSetup(i.courseId, i.setup)),
     makeCramPlan: h(z.object({ courseId: id, setup: cramSetup }), (i) => cram.makeCramPlan(i.courseId, i.setup)),
     clearCramPlan: h(z.object({ courseId: id }), (i) => cram.clearCramPlan(i.courseId)),
-    writeCramPaper: h(z.object({ courseId: id, minutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() }), (i) => {
+    writeCramPaper: h(z.object({ courseId: id, minutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), diagnostic: z.boolean().optional() }), (i) => {
       const c = course.getCourse(i.courseId)
-      return startJob('course_cram', `Cram paper: ${c.name}`, async (ctx) => {
-        const r = await cram.writeCramPaper(i.courseId, { minutes: i.minutes, day: i.day }, ctx)
+      return startJob('course_cram', `${i.diagnostic ? 'Diagnostic' : 'Cram paper'}: ${c.name}`, async (ctx) => {
+        const r = await cram.writeCramPaper(i.courseId, { minutes: i.minutes, day: i.day, diagnostic: i.diagnostic }, ctx)
         // Up on the marketplace with the course's tests (Settings → Marketplace).
         market.queueCourseTests(i.courseId)
         return r
@@ -852,6 +858,7 @@ export const handlers = {
     copies: h(none, () => market.copies()),
     /** Which of your courses each marketplace course's weeks go into (remembered), by marketplace course id. */
     linkedCourses: h(z.object({ ids: z.array(id).max(500) }), (i) => market.linkedCourses(i.ids)),
+    addedCourseTests: h(z.object({ courseId: id }), (i) => market.addedCourseTests(i.courseId)),
     /** What's new on the marketplace for courses you've added from it (the Marketplace badge). */
     news: h(none, () => market.news()),
     /** You opened a marketplace course: what's on it stops counting as new. */
@@ -915,6 +922,9 @@ export const handlers = {
     ),
     /** Ask for the rest of a published week to be written. */
     askFinish: h(z.object({ weekId: id }), (i) => marketTasks.askToFinish(i.weekId)),
+    linkedWeek: h(z.object({ weekId: id }), (i) => market.linkedRemoteWeek(i.weekId)),
+    shareWalkthrough: h(z.object({ weekId: id, remoteWeekId: id.optional() }), (i) => market.shareWalkthrough(i.weekId, i.remoteWeekId)),
+    askWalk: h(z.object({ weekId: id }), (i) => marketTasks.askForWalkthrough(i.weekId)),
     /** Your weeks someone else could make or finish for you. */
     askable: h(none, () => marketTasks.askableWeeks()),
     /** Ask for help with one of your own weeks: its plan, files or published topics go up with the request. */
@@ -986,6 +996,8 @@ export const handlers = {
     }),
     /** Got through a whole flashcard review. */
     deckDone: h(z.object({ key: z.string().min(1).max(300), name: z.string().max(300), reviewed: z.number().int().min(0).max(100_000) }), (i) => profile.deckDone(i.key, i.name, i.reviewed)),
+    /** Finished a coding test. */
+    codeTestDone: h(z.object({ courseId: id, score: z.number().int().min(0).max(1000), total: z.number().int().min(1).max(1000) }), (i) => profile.codeTestDone(i.courseId, i.score, i.total)),
     setPrefs: h(
       z.object({
         enabled: z.boolean().optional(),

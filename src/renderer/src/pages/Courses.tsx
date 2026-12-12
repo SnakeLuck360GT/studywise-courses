@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { GraduationCap, Plus, FileText, X, Upload, Copy, Merge, CalendarDays, ChevronRight, ListChecks, Store } from 'lucide-react'
+import { GraduationCap, Plus, FileText, X, Upload, Copy, Merge, CalendarDays, ChevronRight, ListChecks, Store, ClipboardCheck } from 'lucide-react'
 import { confirmDialog } from '../lib/dialogs'
 import { IS_MOBILE, IS_SITE } from '../lib/platform'
 import { newsForCourse, useMarketNews } from '../lib/marketNews'
@@ -91,6 +91,12 @@ export function Courses() {
             <Button onClick={() => go({ name: 'tracker' })} title="Every week of every course: learnt, revised and how confident you are (g t)">
               <ListChecks className="size-4" /> Tracker
             </Button>
+            {/* The phone has no Tests tab: it's here. */}
+            {IS_MOBILE && (
+              <Button onClick={() => go({ name: 'tests' })}>
+                <ClipboardCheck className="size-4" /> Tests
+              </Button>
+            )}
             {IS_MOBILE && (
               <Button onClick={() => go({ name: 'market' })}>
                 <Store className="size-4" /> Marketplace

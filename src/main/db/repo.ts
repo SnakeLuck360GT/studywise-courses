@@ -113,12 +113,15 @@ function toDeck(r: DeckRow): Deck {
     thresholds: json<Thresholds | null>(r.thresholds, null)
   }
 }
-export function listDecks(): (Deck & { card_count: number; due_count: number })[] {
+/** Every deck with how many cards it has, how many are due, and how many have been reviewed at least once. */
+export function listDecks(): (Deck & { card_count: number; due_count: number; reviewed_count: number })[] {
   const decks = (getDb().prepare('SELECT * FROM decks ORDER BY name COLLATE NOCASE').all() as DeckRow[]).map(toDeck)
-  const counts = getDb().prepare('SELECT deck_id, COUNT(*) n FROM cards GROUP BY deck_id').all() as { deck_id: string; n: number }[]
-  const cm = new Map(counts.map((c) => [c.deck_id, c.n]))
+  const counts = getDb()
+    .prepare('SELECT c.deck_id, COUNT(*) n, COUNT(r.last_reviewed) seen FROM cards c LEFT JOIN review_state r ON r.card_id = c.id GROUP BY c.deck_id')
+    .all() as { deck_id: string; n: number; seen: number }[]
+  const cm = new Map(counts.map((c) => [c.deck_id, c]))
   const due = dueCountsByDeck()
-  return decks.map((d) => ({ ...d, card_count: cm.get(d.id) ?? 0, due_count: due.get(d.id) ?? 0 }))
+  return decks.map((d) => ({ ...d, card_count: cm.get(d.id)?.n ?? 0, due_count: due.get(d.id) ?? 0, reviewed_count: cm.get(d.id)?.seen ?? 0 }))
 }
 export function getDeck(id: string): Deck {
   const r = getDb().prepare('SELECT * FROM decks WHERE id = ?').get(id) as DeckRow | undefined
@@ -573,19 +576,19 @@ export function deckStats(deckId: string) {
   const exam = examDateOfDeck(deckId)
   const due = cards.filter((c) => !sleeping.has(c.id) && dueWithExam(states.get(c.id), exam, new Date())).length
   const mastery = cards.length ? cards.reduce((a, c) => a + masteryOf(states.get(c.id)), 0) / cards.length : 0
+  // The last 7 local days, today last (reviews are logged in UTC).
   const days: { date: string; count: number }[] = []
-  const today = new Date()
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(today)
-    d.setDate(d.getDate() - i)
-    const key = d.toISOString().slice(0, 10)
-    days.push({ date: key, count: 0 })
+  const start = new Date()
+  start.setHours(0, 0, 0, 0)
+  start.setDate(start.getDate() - 6)
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start)
+    d.setDate(start.getDate() + i)
+    days.push({ date: localDay(d), count: 0 })
   }
-  const since = days[0].date
-  const logs = getDb().prepare('SELECT at FROM review_log WHERE deck_id = ? AND at >= ?').all(deckId, since) as { at: string }[]
+  const logs = getDb().prepare('SELECT at FROM review_log WHERE deck_id = ? AND at >= ?').all(deckId, start.toISOString()) as { at: string }[]
   for (const l of logs) {
-    const local = new Date(l.at)
-    const key = new Date(local.getTime() - local.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+    const key = localDay(new Date(l.at))
     const day = days.find((d) => d.date === key)
     if (day) day.count++
   }

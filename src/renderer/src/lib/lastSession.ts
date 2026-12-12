@@ -32,7 +32,9 @@ export function useStudySession(route: StudyRoute | null, title: string, done: b
   const key = route ? JSON.stringify(route) : ''
   useEffect(() => {
     if (!route || !title) return
-    const value = done ? null : ({ route, title, at: new Date().toISOString() } satisfies LastSession)
+    // Done (or nothing to do, like a review with no cards due): forget this session, not one you left elsewhere.
+    if (done) return void forgetSession(route).catch(() => {})
+    const value: LastSession = { route, title, at: new Date().toISOString() }
     void api.settings.set({ key: LAST_SESSION_SETTING, value })
     if (isCourseSession(route)) void api.settings.set({ key: LAST_COURSE_SESSION_SETTING, value })
   }, [key, title, done])

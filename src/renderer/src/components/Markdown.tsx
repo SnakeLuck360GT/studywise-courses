@@ -10,6 +10,7 @@ import { parseFrontmatter } from '@shared/noteFormats'
 import { isPlainText, plainParagraphs } from '../lib/plainText'
 import { api } from '../lib/api'
 import { useStore, toast } from '../lib/store'
+import { IS_MOBILE, mobile } from '../lib/platform'
 
 let mermaidReady: Promise<typeof import('mermaid').default> | null = null
 function loadMermaid(dark: boolean) {
@@ -69,6 +70,25 @@ function SvgDiagram({ code }: { code: string }) {
       <img src={src} alt="Diagram" onError={() => setBroken(true)} className="h-auto max-h-[70vh] w-full max-w-[680px]" />
     </div>
   )
+}
+
+/** A picture in a note. On the phone (and the website) a studywise-file:// one can't load as it is: it comes from the phone's cache, or the computer or cloud. */
+function NoteImage({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
+  const file = IS_MOBILE && src?.startsWith('studywise-file://') ? src : null
+  const [shown, setShown] = useState<string | null>(null)
+  useEffect(() => {
+    if (!file) return
+    let live = true
+    void mobile()
+      .fileUrl(file)
+      .then((u) => live && setShown(u))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [file])
+  if (!file) return <img src={src} alt={alt} title={title} />
+  return shown ? <img src={shown} alt={alt} title={title} /> : null
 }
 
 /** Open the note a [[link]] points at, by title. */
@@ -164,6 +184,9 @@ export const Markdown = memo(function Markdown({ children, className, streaming 
                 {kids}
               </a>
             )
+          },
+          img({ src, alt, title }) {
+            return <NoteImage src={typeof src === 'string' ? src : undefined} alt={alt} title={title} />
           },
           table({ children: kids }) {
             return (

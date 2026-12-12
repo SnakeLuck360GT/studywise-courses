@@ -370,17 +370,20 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
         .map((l) => l.match(/^-\s*([^(]+?)\s*(\(|$)/)?.[1]?.trim())
         .filter((t): t is string => !!t)
       const essay = Number(v('counts').match(/(\d+) essay/)?.[1] ?? 0)
+      const code = Number(v('counts').match(/(\d+) coding/)?.[1] ?? 0)
       // Nothing asked for (a bare schema check): one multiple choice.
-      const mcq = Number(v('counts').match(/(\d+) multiple choice/)?.[1] ?? (essay ? 0 : 1))
+      const mcq = Number(v('counts').match(/(\d+) multiple choice/)?.[1] ?? (essay || code ? 0 : 1))
       const examples = !/^\(None/.test(v('examples'))
       const topic = (i: number) => topics[i % Math.max(1, topics.length)] ?? ''
       const out = {
         style: {
           mcq: mcq ? (examples ? 'Like your examples: short scenarios with four options.' : 'Exam-style, four options.') : '',
-          essay: essay ? (examples ? 'Like your examples: “Explain…” questions with the marks in brackets.' : 'Exam-style, marks in brackets.') : ''
+          essay: essay ? (examples ? 'Like your examples: “Explain…” questions with the marks in brackets.' : 'Exam-style, marks in brackets.') : '',
+          code: code ? 'Short Python tasks: write a function, or predict what code prints.' : ''
         },
         questions: [
           ...Array.from({ length: mcq }, (_, i) => ({ kind: 'mcq', topic: topic(i), focus: `What frees an electron (${i + 1})`, marks: 1 })),
+          ...Array.from({ length: code }, (_, i) => ({ kind: 'code', topic: topic(i), focus: `${i % 2 ? 'Predict' : 'Write'}: doubling a number (${i + 1})`, marks: 3 })),
           ...Array.from({ length: essay }, (_, i) => ({ kind: 'essay', topic: topic(i), focus: `Explain the photoelectric effect (${i + 1})`, marks: 4 }))
         ]
       }
@@ -388,12 +391,32 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
     }
     case 'course_test_write': {
       // One question per line of the plan, of the kind it says, with as many mark-scheme points as its marks.
-      const planned = [...v('plan').matchAll(/^\d+\. (Multiple choice|Essay, (\d+) marks?) · (.*?) · (.*)$/gm)]
+      const planned = [...v('plan').matchAll(/^\d+\. (Multiple choice|(?:Essay|Coding), (\d+) marks?) · (.*?) · (.*)$/gm)]
       // No plan sent (a bare schema check): one multiple choice.
       const lines = planned.length ? planned : [['', 'Multiple choice', '', '', 'A question']]
       const out = {
-        questions: lines.map((m) =>
-          m[1] === 'Multiple choice'
+        questions: lines.map((m, i) =>
+          m[1].startsWith('Coding')
+            ? {
+                type: 'code',
+                language: 'Python',
+                marks: Number(m[2]),
+                topic: m[3],
+                exercise:
+                  i % 2
+                    ? { kind: 'predict', task: `${m[4]}: what does this print?`, hint: 'Work it out line by line.', code: 'x = 4\nprint(x * 2)', output: '8' }
+                    : {
+                        kind: 'write',
+                        task: `${m[4]}: write a function \`double(n)\` that returns n times two.`,
+                        hint: 'Multiply by two.',
+                        starter: 'def double(n):\n    # your code here',
+                        solution: 'def double(n):\n    return n * 2',
+                        run: '{{code}}\nprint(double(2))\nprint(double(-3))',
+                        must: [{ any: ['return'], why: 'returns the answer' }],
+                        must_not: []
+                      }
+              }
+            : m[1] === 'Multiple choice'
             ? {
                 type: 'mcq',
                 q: `${m[4]}: what frees an electron from a metal?`,

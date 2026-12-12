@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
-import { asLearnQuestion, tokenIs, wordTokens, type CourseAnswer, type CourseQuestion } from '@shared/course'
+import { ArrowDown, ArrowUp, Check, GripVertical, X as XIcon } from 'lucide-react'
+import { asLearnQuestion, isMultiSelect, mcqAnswers, tokenIs, wordTokens, type CourseAnswer, type CourseQuestion } from '@shared/course'
 import type { LearnAnswer, Mark } from '@shared/questions'
 import { Markdown } from '../components/Markdown'
 import { Button, Kbd, cx } from '../components/ui'
@@ -148,9 +148,93 @@ export function Order({ q, qid, mark, answer, onAnswer, disabled }: Props<'order
   )
 }
 
+/**
+ * Select all that apply: tick every right option (1–9 or A–I toggle one), then
+ * Check. Once marked, the right options are green, wrong ticks red and right
+ * ones you missed outlined.
+ */
+export function MultiSelect({ q, mark, answer, onAnswer, disabled }: Props<'mcq'>) {
+  const given = answer?.type === 'multi_select' ? answer.indices : []
+  const [picked, setPicked] = useState<number[]>(given)
+  const right = mcqAnswers(q)
+  const toggle = (i: number) => setPicked((p) => (p.includes(i) ? p.filter((k) => k !== i) : [...p, i]))
+  const check = () => picked.length > 0 && onAnswer({ type: 'multi_select', indices: [...picked].sort((a, b) => a - b) })
+  useSubmit(check, !disabled)
+  useEffect(() => {
+    if (disabled) return
+    const fn = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || document.querySelector('[data-modal]')) return
+      const k = e.key.toLowerCase()
+      const idx = /^[1-9]$/.test(k) ? Number(k) - 1 : 'abcdefghi'.indexOf(k)
+      if (k.length === 1 && idx >= 0 && idx < q.options.length) {
+        e.preventDefault()
+        toggle(idx)
+      }
+    }
+    window.addEventListener('keydown', fn)
+    return () => window.removeEventListener('keydown', fn)
+  }, [disabled, q.options.length])
+  const shown = mark ? given : picked
+  return (
+    <div className="flex flex-col gap-5">
+      <Markdown className="text-[clamp(1.2rem,2.4vw,1.6rem)] leading-snug font-semibold">{q.q}</Markdown>
+      <div className="text-[0.85rem] font-medium text-muted">Select all that apply</div>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        {q.options.map((o, i) => {
+          const on = shown.includes(i)
+          const isRight = right.includes(i)
+          const good = mark && on && isRight
+          const bad = mark && on && !isRight
+          const missed = mark && !on && isRight
+          return (
+            <button
+              key={i}
+              disabled={disabled}
+              role="checkbox"
+              aria-checked={on}
+              onClick={() => toggle(i)}
+              className={cx(
+                'group flex items-start gap-3 rounded-xl border-2 p-4 text-left transition-[transform,border-color,background] duration-300 ease-out-soft',
+                !mark && (on ? 'border-accent bg-accent-soft/50 active:scale-[0.98]' : 'border-line bg-surface hover:border-accent active:scale-[0.98]'),
+                good && 'celebrate border-good bg-good-soft',
+                bad && 'shake border-bad bg-bad-soft',
+                missed && 'border-dashed border-good bg-surface',
+                mark && !on && !isRight && 'border-line bg-surface opacity-55'
+              )}
+            >
+              <span
+                className={cx(
+                  'grid size-7 shrink-0 place-items-center rounded-md border-2 text-[0.8rem] font-semibold',
+                  good ? 'border-good bg-good text-white' : bad ? 'border-bad bg-bad text-white' : missed ? 'border-good text-good' : on ? 'border-accent bg-accent text-white' : 'border-line bg-surface-2 text-muted'
+                )}
+              >
+                {good || (!mark && on) ? <Check className="size-4" /> : bad ? <XIcon className="size-4" /> : String.fromCharCode(65 + i)}
+              </span>
+              <Markdown className="min-w-0 flex-1 pt-0.5">{o}</Markdown>
+            </button>
+          )
+        })}
+      </div>
+      {mark && mark.verdict !== 'correct' && <div className="text-[0.88rem] text-muted">The dashed ones are right answers you didn’t tick.</div>}
+      {!disabled && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="primary" size="lg" disabled={!picked.length} onClick={check}>
+            Check <Kbd className="ml-1 border-current/30">↩</Kbd>
+          </Button>
+          <span className="desktop-only text-[0.82rem] text-muted">
+            Press <Kbd>1</Kbd>–<Kbd>{Math.min(9, q.options.length)}</Kbd> to tick
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function CourseQuestionView({ q, qid, mark, answer, onAnswer, disabled }: { q: CourseQuestion; qid: string; mark: Mark | null; answer: CourseAnswer | null; onAnswer: (a: CourseAnswer) => void; disabled: boolean }) {
   if (q.type === 'wrong_word') return <WrongWord q={q} qid={qid} mark={mark} answer={answer} onAnswer={onAnswer} disabled={disabled} />
   if (q.type === 'order') return <Order q={q} qid={qid} mark={mark} answer={answer} onAnswer={onAnswer} disabled={disabled} />
+  if (q.type === 'mcq' && isMultiSelect(q)) return <MultiSelect key={qid} q={q} qid={qid} mark={mark} answer={answer} onAnswer={onAnswer} disabled={disabled} />
   const lq = asLearnQuestion(q, qid)!
   return (
     <div className="flex flex-col gap-4">

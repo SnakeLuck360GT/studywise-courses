@@ -43,7 +43,7 @@ import { estimateText, guessNote, topicSections, useUsageRate } from '../lib/usa
 import { looksLikeCoding, mergeWeekWith, offerPlan, switchLevel, switchWeekLevel, writeQuickReview, topicWalk, writeTopics, writeWalkthrough, writeWeekTest, type WalkFor } from '../lib/courseFlows'
 import { planUsageText, type JobInfo } from '@shared/types'
 import { shareWeek, addSharedToWeek } from '../lib/weekShare'
-import { chooseMarketWeek, declinedMarketWeek, findMarketWeek, marketMatches, modelsText, publishToMarket, setWeekVisibility } from '../lib/market'
+import { chooseMarketWeek, declinedMarketWeek, findMarketWeek, marketMatches, modelsText, publishToMarket, setWeekVisibility, shareWalkthroughToMarket } from '../lib/market'
 import type { MarketMatch } from '@shared/market'
 import { weekTestId, weekTestToRevise } from '@shared/courseTests'
 import { useStore, toast } from '../lib/store'
@@ -289,6 +289,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 <Zap className="size-4" /> Quick review{noQuick.length < written.length ? ` of ${noQuick.length} more` : ''}
               </Button>
             )}
+            {coding && canWriteWalk && !w.walkthrough && (
+              <Button onClick={() => setWalkAsk(true)} title="Step by step through the week’s code: each step explains and shows some, then you write some yourself. One AI call.">
+                <CodeXml className="size-4" /> Coding walkthrough
+              </Button>
+            )}
             <Menu
               trigger={(open) => (
                 <Button variant="ghost" size="icon" onClick={open} aria-label={`${w.label} options`}>
@@ -357,6 +362,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                     {w.topics.some((t) => t.status === 'ready') && !w.private && !c.private && (
                       <MenuItem icon={<Store className="size-4" />} onClick={() => (close(), void publishToMarket(w))}>
                         Publish to marketplace…
+                      </MenuItem>
+                    )}
+                    {w.walkthrough && !w.private && !c.private && (
+                      <MenuItem icon={<CodeXml className="size-4" />} onClick={() => (close(), void shareWalkthroughToMarket(w))}>
+                        Put coding walkthrough on marketplace…
                       </MenuItem>
                     )}
                     {!c.private && (
@@ -651,6 +661,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 {canWriteWalk && (
                   <Button size="sm" variant="ghost" onClick={() => setWalkAsk(true)} title="New steps and exercises">
                     <RefreshCw className="size-4" /> Write again
+                  </Button>
+                )}
+                {!w.private && !c.private && (
+                  <Button size="sm" variant="ghost" onClick={() => void shareWalkthroughToMarket(w)} title="Add it to this week on the marketplace, for everyone who has the week (when it has no walkthrough there yet)">
+                    <Store className="size-4" /> Put on marketplace
                   </Button>
                 )}
               </div>

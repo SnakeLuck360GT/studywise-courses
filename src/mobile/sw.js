@@ -56,8 +56,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return
 
   if (req.mode === 'navigate') {
-    // The code add-ons' frame (/coderun.html) is a page of its own: kept under its own name, not as the app.
-    const key = url.pathname === '/coderun.html' ? '/coderun.html' : '/'
+    // The code add-ons' frame (/coderun.html) and the study timer (/timer) are pages of
+    // their own: kept under their own names, not as the app.
+    const own = { '/coderun.html': '/coderun.html', '/timer': '/timer', '/timer/': '/timer', '/timer.html': '/timer' }
+    const key = own[url.pathname] ?? '/'
     event.respondWith(
       fetch(req)
         .then((res) => {

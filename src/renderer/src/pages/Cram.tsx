@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, Clock, Flame, GraduationCap, ListChecks, RotateCcw, Sparkles, Timer, Trash2, X, XCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Compass, CheckCircle2, Clock, Flame, GraduationCap, ListChecks, RotateCcw, Sparkles, Timer, Trash2, X, XCircle } from 'lucide-react'
 import {
   COURSE_TEST_KINDS,
   COURSE_TEST_KIND_INFO,
   COURSE_TEST_LEVELS,
   COURSE_TEST_LEVEL_INFO,
   courseTestMarks,
+  isMultiSelect,
+  mcqAnswers,
   sortWeeks,
   type CourseFull,
   type CourseTestKind,
@@ -21,11 +23,16 @@ import {
   shapeText,
   today,
   topicScores,
+  diagnosticShape,
+  testResults,
+  type Scored,
   type Cram,
   type CramAnswer,
   type CramPaper,
   type CramSetup
 } from '@shared/cram'
+import type { SavedCourseTest } from '@shared/courseTests'
+import { TopicMap, useTopicMap } from '../components/TopicMap'
 import type { Mark } from '@shared/questions'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
@@ -35,6 +42,10 @@ import { Markdown } from '../components/Markdown'
 import { Shell, PageTitle } from '../components/Shell'
 import { JobLive } from '../components/JobLive'
 import { ExampleBank } from '../components/ExampleBank'
+import { CodeAnswerCompare, CodeQuestionInput, markHere, useCanRun } from '../components/CodeQuestion'
+import { codeAnswerText, unanswered } from '@shared/codeTest'
+import { SURE_INFO, SURE_LEVELS, type Sure } from '@shared/mastery'
+import type { CodeQuestionAnswer } from '@shared/course'
 import { Button, Dots, Field, Input, Kbd, Pill, Segmented, Select, Textarea, cx } from '../components/ui'
 import { runningJob } from './Week'
 
@@ -56,14 +67,18 @@ type View = { name: 'home' } | { name: 'take'; paperId: string } | { name: 'revi
  * examples' style; you do it against the clock from memory, hand it in, and go
  * over every mistake. Each new paper leans on what you got wrong.
  */
-export function CramPage({ courseId }: { courseId: string }) {
+export function CramPage({ courseId, paperId, open, from }: { courseId: string; paperId?: string; open?: 'take' | 'review'; from?: 'tests' }) {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
   const jobs = useStore((s) => s.jobs)
   const [c, setC] = useState<CourseFull | null>(null)
   const [cram, setCram] = useState<Cram | null>(null)
+  // Your latest go at each test, which says (with your papers) which topics you're weak on.
+  const [tested, setTested] = useState<Scored[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<View>({ name: 'home' })
+  // Opened at a paper (from the end-of-course tests list): start it or go over it, and leaving goes back there.
+  const [view, setView] = useState<View>(paperId && open ? (open === 'take' ? { name: 'take', paperId } : { name: 'review', paperId }) : { name: 'home' })
+  const home = () => (from === 'tests' ? go({ name: 'coursetest', courseId, tab: 'cram' }) : setView({ name: 'home' }))
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const writing = runningJob(jobs, 'course_cram', 'courseId', courseId)
 
@@ -82,6 +97,9 @@ export function CramPage({ courseId }: { courseId: string }) {
         })
       })
       .catch((e) => setError(errorText(e)))
+    Promise.all([api.courses.tests({ courseId }).catch((): SavedCourseTest[] => []), api.courses.weekTests({ courseId }).catch((): SavedCourseTest[] => [])])
+      .then(([a, b]) => setTested(testResults([...a, ...b])))
+      .catch(() => {})
   }, [courseId, version])
   useEffect(() => () => void (saveTimer.current && clearTimeout(saveTimer.current)), [])
 
@@ -108,10 +126,10 @@ export function CramPage({ courseId }: { courseId: string }) {
     saveTimer.current = null
     setCram(await api.courses.saveCramSetup({ courseId, setup: cram.setup }))
   }
-  const write = async (minutes: number, day: string | null) => {
+  const write = async (minutes: number, day: string | null, diagnostic?: boolean) => {
     try {
       await flush()
-      await api.courses.writeCramPaper({ courseId, minutes, day })
+      await api.courses.writeCramPaper({ courseId, minutes, day, ...(diagnostic ? { diagnostic: true } : {}) })
     } catch (e) {
       toast(errorText(e), 'bad')
     }
@@ -124,7 +142,7 @@ export function CramPage({ courseId }: { courseId: string }) {
         key={paper.id}
         c={c}
         paper={paper}
-        onLeave={() => setView({ name: 'home' })}
+        onLeave={home}
         onDone={(next) => {
           setCram(next)
           useStore.getState().bump()
@@ -137,15 +155,15 @@ export function CramPage({ courseId }: { courseId: string }) {
       <Shell>
         <PageTitle
           eyebrow={
-            <button className="hover:text-ink" onClick={() => setView({ name: 'home' })}>
-              {c.name} · cram
+            <button className="hover:text-ink" onClick={home}>
+              {c.name} · {from === 'tests' ? 'end-of-course tests' : 'cram'}
             </button>
           }
           title="Go over it"
         >
           The past-paper method: for each mistake, read the right answer, then cover it and say or write it yourself from memory. That’s where the marks come from next time.
         </PageTitle>
-        <PaperReview paper={paper} onBack={() => setView({ name: 'home' })} onAgain={() => setView({ name: 'take', paperId: paper.id })} />
+        <PaperReview paper={paper} onBack={home} onAgain={() => setView({ name: 'take', paperId: paper.id })} />
       </Shell>
     )
 
@@ -164,10 +182,11 @@ export function CramPage({ courseId }: { courseId: string }) {
       <CramHome
         c={c}
         cram={cram}
+        tested={tested}
         writing={writing ? <WritingCard job={writing} /> : null}
         busy={!!writing}
         onSetup={setSetup}
-        onWrite={(m, d) => void write(m, d)}
+        onWrite={(m, d, diag) => void write(m, d, diag)}
         onTake={(id) => setView({ name: 'take', paperId: id })}
         onReview={(id) => setView({ name: 'review', paperId: id })}
         onPlan={async () => {
@@ -208,6 +227,7 @@ function WritingCard({ job }: { job: Parameters<typeof JobLive>[0]['job'] }) {
 function CramHome({
   c,
   cram,
+  tested,
   writing,
   busy,
   onSetup,
@@ -220,10 +240,12 @@ function CramHome({
 }: {
   c: CourseFull
   cram: Cram
+  /** Your latest go at each test (testResults): weak topics count them too. */
+  tested: Scored[]
   writing: ReactNode
   busy: boolean
   onSetup: (p: Partial<CramSetup>) => void
-  onWrite: (minutes: number, day: string | null) => void
+  onWrite: (minutes: number, day: string | null, diagnostic?: boolean) => void
   onTake: (paperId: string) => void
   onReview: (paperId: string) => void
   onPlan: () => void
@@ -248,20 +270,41 @@ function CramHome({
   // Other people's papers, added from the marketplace and not taken yet.
   const fromMarket = cram.papers.filter((p) => !p.result && p.shared)
   const done = cram.papers.filter((p) => p.result)
-  const weak = useMemo(() => topicScores(done), [done])
+  const map = useTopicMap(c.id)
+  const topicCount = new Set(weeks.filter((w) => all || s.weekIds.includes(w.id)).flatMap((w) => w.topics.map((t) => t.content?.title ?? t.plan.title))).size
+  const diagMinutes = diagnosticShape(topicCount).answerMinutes
+  // Nothing marked yet: start with a diagnostic, to map what you know.
+  const firstDiagnostic = !!map && !map.marked && !ready && weeksOk
   const left = daysUntil(c.exam_date)
 
   return (
     <div className="flex flex-col gap-7 pb-10">
       {writing}
+      {!writing && firstDiagnostic && (
+        <div className="pop-in flex flex-wrap items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft/40 px-5 py-4">
+          <Compass className="size-5 text-accent" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold">Start with a quick diagnostic</div>
+            <div className="text-[0.88rem] text-muted">
+              One question on each topic ({Math.min(20, topicCount)} question{Math.min(20, topicCount) === 1 ? '' : 's'}, about {diagMinutes} minutes), so your papers know where to start.
+            </div>
+          </div>
+          <Button variant="primary" disabled={busy} onClick={() => onWrite(diagMinutes, null, true)}>
+            <Compass className="size-4" /> Run the diagnostic
+          </Button>
+        </div>
+      )}
       {!writing && ready && (
         <div className="pop-in flex flex-wrap items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft/40 px-5 py-4">
-          <Timer className="size-5 text-accent" />
+          {ready.diagnostic ? <Compass className="size-5 text-accent" /> : <Timer className="size-5 text-accent" />}
           <div className="min-w-0 flex-1">
-            <div className="font-semibold">Your paper is ready{ready.day && ready.day !== today() ? ` (for ${fmtDay(ready.day)})` : ''}</div>
+            <div className="font-semibold">
+              Your {ready.diagnostic ? 'diagnostic' : 'paper'} is ready{ready.day && ready.day !== today() ? ` (for ${fmtDay(ready.day)})` : ''}
+            </div>
             <div className="text-[0.88rem] text-muted">
               {ready.questions.length} questions · {ready.questions.reduce((n, q) => n + courseTestMarks(q), 0)} marks · {ready.answerMinutes} minutes on the clock
             </div>
+            {ready.why && <div className="mt-1 text-[0.86rem]">Why these questions: {ready.why}</div>}
           </div>
           <Button variant="ghost" size="sm" onClick={() => onDelete(ready.id)}>
             Throw it away
@@ -285,7 +328,7 @@ function CramHome({
         {s.mode === 'now' ? (
           <div className="mt-4 flex flex-col gap-3">
             <MinutesPicker value={s.minutes} onChange={(minutes) => onSetup({ minutes })} />
-            <ShapeLine minutes={s.minutes} kinds={s.kinds} />
+            <ShapeLine minutes={s.minutes} kinds={s.kinds} wholeClock={s.wholeClock} />
           </div>
         ) : (
           <div className="mt-4 flex flex-col gap-3">
@@ -315,9 +358,20 @@ function CramHome({
             </div>
             <div className="text-[0.92rem]">Minutes a day</div>
             <MinutesPicker value={s.dailyMinutes} onChange={(dailyMinutes) => onSetup({ dailyMinutes })} />
-            <ShapeLine minutes={s.dailyMinutes} kinds={s.kinds} each />
+            <ShapeLine minutes={s.dailyMinutes} kinds={s.kinds} wholeClock={s.wholeClock} each />
           </div>
         )}
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-[0.92rem]">
+          <span>On the clock</span>
+          <Segmented
+            value={s.wholeClock ? 'whole' : 'split'}
+            onChange={(v) => onSetup({ wholeClock: v === 'whole' })}
+            options={[
+              { value: 'whole', label: 'The whole time' },
+              { value: 'split', label: 'Leave time to go over it' }
+            ]}
+          />
+        </div>
       </section>
 
       {s.mode === 'plan' && cram.plan && (
@@ -377,6 +431,16 @@ function CramHome({
         <ExampleBank courseId={c.id} onCount={setExamples} />
       </section>
 
+      {s.kinds.includes('code') && (
+        <section>
+          <h2 className="mb-1 text-[1.05rem] font-semibold tracking-tight">Coding questions to copy</h2>
+          <p className="mb-3 text-[0.88rem] text-muted">
+            Coding questions from past papers or labs (paste them, or add screenshots or files). The coding questions copy how they’re set and how long the code is. Shared with the end-of-course test.
+          </p>
+          <ExampleBank courseId={c.id} group="code" />
+        </section>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="How hard">
           <Select value={s.difficulty} onChange={(e) => onSetup({ difficulty: e.target.value as CramSetup['difficulty'] })}>
@@ -399,6 +463,9 @@ function CramHome({
             <Button variant="primary" size="lg" disabled={!weeksOk || busy} onClick={() => onWrite(s.minutes, null)}>
               <Sparkles className="size-4" /> Write a {clampMinutes(s.minutes)}-minute paper
             </Button>
+            <Button variant="outline" disabled={!weeksOk || busy} onClick={() => onWrite(diagMinutes, null, true)} title="One multiple choice question on each topic, to map what you know">
+              <Compass className="size-4" /> Run a diagnostic
+            </Button>
             <span className="text-[0.86rem] text-muted">One AI call with the course’s notes{examples ? ' and your examples' : ''}. Then the clock starts when you’re ready.</span>
           </>
         ) : (
@@ -413,28 +480,7 @@ function CramHome({
         )}
       </div>
 
-      {weak.length > 0 && (
-        <section>
-          <h2 className="mb-3 text-[1.05rem] font-semibold tracking-tight">Your topics, weakest first</h2>
-          <ul className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface p-4">
-            {weak.slice(0, 12).map((t) => {
-              const p = pct(t.got, t.of)
-              return (
-                <li key={t.topic} className="flex items-center gap-3 text-[0.92rem]">
-                  <span className="min-w-0 flex-1 truncate">{t.topic}</span>
-                  <span className="h-1.5 w-24 overflow-hidden rounded-full bg-surface-2">
-                    <span className={cx('block h-full rounded-full', p >= 70 ? 'bg-good' : p >= 40 ? 'bg-warn' : 'bg-bad')} style={{ width: `${p}%` }} />
-                  </span>
-                  <span className="w-20 text-right tabular text-muted">
-                    {t.got}/{t.of}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-          <p className="mt-2 text-[0.82rem] text-muted">The next paper asks most about the ones at the top.</p>
-        </section>
-      )}
+      <TopicMap courseId={c.id} map={map} note="From every cram paper, test and coding test on this course. About half of each paper goes on shaky and untested topics, a quarter re-checks earlier questions that are due (guesses straight away, right answers after a gap), and a quarter on topics not tested lately." />
 
       {fromMarket.length > 0 && (
         <section>
@@ -471,7 +517,10 @@ function CramHome({
                   {pct(p.result!.score, p.result!.total)}%
                 </span>
                 <span className="min-w-0 flex-1 text-[0.9rem]">
-                  <span className="font-medium">{new Date(p.result!.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+                  <span className="font-medium">
+                    {p.diagnostic ? 'Diagnostic, ' : ''}
+                    {new Date(p.result!.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
+                  </span>
                   <span className="text-muted">
                     {' '}
                     {p.shared ? `· ${p.shared.name}${p.shared.author ? ` by ${p.shared.author}` : ''} ` : ''}· {p.result!.score}/{p.result!.total} marks · {p.minutes} min sitting · took {fmtTook(p.result!.seconds)}
@@ -526,14 +575,15 @@ function MinutesPicker({ value, onChange }: { value: number; onChange: (m: numbe
   )
 }
 
-function ShapeLine({ minutes, kinds, each }: { minutes: number; kinds: CourseTestKind[]; each?: boolean }) {
-  const s = paperShape(minutes, kinds)
+function ShapeLine({ minutes, kinds, wholeClock, each }: { minutes: number; kinds: CourseTestKind[]; wholeClock: boolean; each?: boolean }) {
+  const s = paperShape(minutes, kinds, wholeClock)
   return (
     <p className="flex items-start gap-2 text-[0.88rem] text-muted">
       <Clock className="mt-0.5 size-4 shrink-0" />
       <span>
         {each ? 'Each day: ' : ''}
-        <span className="font-medium text-ink">{shapeText(s)}</span>, {s.answerMinutes} minutes on the clock (about a mark a minute), then {s.reviewMinutes} minutes to mark it and go over your mistakes.
+        <span className="font-medium text-ink">{shapeText(s)}</span>, {s.answerMinutes} minutes on the clock (about a mark a minute)
+        {s.reviewMinutes ? `, then ${s.reviewMinutes} minutes to mark it and go over your mistakes.` : ', like the real exam.'}
       </span>
     </p>
   )
@@ -629,7 +679,10 @@ function PlanDays({
 // ---------------------------------------------------------------------------
 // Taking a paper: exam conditions, nothing marked until you hand it in
 
-type Given = number | string
+/** What you've put: an option, the options you ticked (select all that apply), or what you wrote. */
+type Given = number | number[] | string | CodeQuestionAnswer
+const isGiven = (g: Given | undefined, q?: CourseTestQuestion) =>
+  g !== undefined && g !== '' && !(Array.isArray(g) && g.length === 0) && !(typeof g === 'object' && !Array.isArray(g) && (q?.type !== 'code' || unanswered(q.exercise, g)))
 
 function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: CramPaper; onLeave: () => void; onDone: (cram: Cram) => void }) {
   useEffect(() => {
@@ -642,11 +695,22 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
   const [given, setGiven] = useState<Record<number, Given>>({})
   const [now, setNow] = useState(Date.now())
   const [marking, setMarking] = useState<{ done: number; of: number } | null>(null)
+  const [sure, setSure] = useState<Record<number, Sure>>({})
+  const canRun = useCanRun()
   const limit = paper.answerMinutes * 60
   const elapsed = started ? Math.floor((now - started) / 1000) : 0
   const remaining = limit - elapsed
   const outOf = qs.reduce((n, q) => n + courseTestMarks(q), 0)
-  const answered = qs.filter((_, i) => given[i] !== undefined && given[i] !== '').length
+  const answered = qs.filter((q, i) => isGiven(given[i], q)).length
+  // Pick an option: for select all that apply, tick or untick it.
+  const choose = (qi: number, k: number) =>
+    setGiven((g) => {
+      const q = qs[qi]
+      if (!q || q.type !== 'mcq' || !isMultiSelect(q)) return { ...g, [qi]: k }
+      const cur = Array.isArray(g[qi]) ? (g[qi] as number[]) : []
+      return { ...g, [qi]: cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k].sort((a, b) => a - b) }
+    })
+  const chosen = (qi: number, k: number) => (Array.isArray(given[qi]) ? (given[qi] as number[]).includes(k) : given[qi] === k)
   const handedIn = useRef(false)
 
   useEffect(() => {
@@ -658,12 +722,24 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
   const handIn = async (timeUp = false) => {
     if (handedIn.current) return
     if (!timeUp && answered < qs.length && !(await confirmDialog('Hand it in?', `You’ve answered ${answered} of ${qs.length}. Ones you’ve left get no marks.`, { confirmText: 'Hand it in' }))) return
+    // The clock ran out (and handed it in) while you were deciding.
+    if (handedIn.current) return
     handedIn.current = true
     if (timeUp) toast('Time’s up. Handing it in.', 'info')
     const seconds = Math.min(limit, Math.floor((Date.now() - (started ?? Date.now())) / 1000))
-    const essays = qs.map((q, i) => ({ q, i })).filter((x) => x.q.type === 'explain' && typeof given[x.i] === 'string' && (given[x.i] as string).trim())
-    setMarking({ done: 0, of: essays.length })
+    const essays = qs.flatMap((q, i) => (q.type === 'explain' && typeof given[i] === 'string' && (given[i] as string).trim() ? [{ q, i }] : []))
+    const code = qs.flatMap((q, i) => (q.type === 'code' && isGiven(given[i], q) ? [{ q, i }] : []))
+    setMarking({ done: 0, of: essays.length + code.length })
     const marks: Record<number, Mark | null> = {}
+    // Coding questions are marked here (run when the add-on is installed), one at a time.
+    for (const { q, i } of code) {
+      try {
+        marks[i] = await markHere(q, given[i] as CodeQuestionAnswer, canRun(q.language))
+      } catch {
+        marks[i] = null
+      }
+      setMarking((m) => (m ? { ...m, done: m.done + 1 } : m))
+    }
     // Essays are marked two at a time.
     let next = 0
     const worker = async () => {
@@ -679,9 +755,21 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
       }
     }
     await Promise.all([worker(), worker()])
-    const answers: CramAnswer[] = qs.map((q, i) => {
+    const answers: CramAnswer[] = qs.map((q, i) => ({ ...answerFor(q, i), ...(sure[i] && sure[i] !== 'sure' ? { sure: sure[i] } : {}) }))
+    function answerFor(q: CourseTestQuestion, i: number): CramAnswer {
       const of = courseTestMarks(q)
       const g = given[i]
+      if (q.type === 'code') {
+        const m = marks[i]
+        const a = typeof g === 'object' && !Array.isArray(g) ? g : null
+        return { got: m?.verdict === 'correct' ? of : 0, of, answer: codeAnswerText(q, a), feedback: m?.detail?.short_feedback ?? (a && !m ? 'Couldn’t be marked.' : '') }
+      }
+      if (q.type === 'mcq' && isMultiSelect(q)) {
+        const picks = Array.isArray(g) ? g : []
+        const right = mcqAnswers(q)
+        const ok = picks.length === right.length && right.every((k) => picks.includes(k))
+        return { got: ok ? 1 : 0, of, answer: picks.map((k) => q.options[k]).join('; '), feedback: '' }
+      }
       if (q.type === 'mcq') {
         const pick = typeof g === 'number' ? g : -1
         return { got: pick === q.answer ? 1 : 0, of, answer: pick >= 0 ? q.options[pick] : '', feedback: '' }
@@ -691,7 +779,7 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
       const got = m ? (m.detail?.marks?.got ?? Math.round((m.score / 10) * of)) : 0
       const missing = m?.detail?.points_missing?.length ? `Missed: ${m.detail.points_missing.join('; ')}` : ''
       return { got, of, answer: text, feedback: [m?.detail?.short_feedback ?? '', missing].filter(Boolean).join('\n\n') || (text.trim() && !m ? 'Couldn’t be marked.' : '') }
-    })
+    }
     try {
       const next = await api.courses.cramResult({
         courseId: c.id,
@@ -721,10 +809,11 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
       else if (!started && e.key === 'Enter') setStarted(Date.now())
       else if (started && e.key === 'ArrowRight') setAt((i) => Math.min(qs.length - 1, i + 1))
       else if (started && e.key === 'ArrowLeft') setAt((i) => Math.max(0, i - 1))
+      else if (started && /^[sng]$/i.test(e.key)) setSure((m) => ({ ...m, [at]: e.key.toLowerCase() === 's' ? 'sure' : e.key.toLowerCase() === 'n' ? 'unsure' : 'guess' }))
       else if (started && qs[at]?.type === 'mcq' && /^[1-9]$/.test(e.key)) {
         const n = Number(e.key) - 1
         const q = qs[at] as Extract<CourseTestQuestion, { type: 'mcq' }>
-        if (n < q.options.length) setGiven((g) => ({ ...g, [at]: n }))
+        if (n < q.options.length) choose(at, n)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -740,7 +829,7 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
           <X className={IS_MOBILE ? 'size-5' : 'size-4'} /> {!IS_MOBILE && 'Exit'}
         </Button>
         <div className="min-w-0 flex-1 truncate text-[0.85rem] font-semibold text-muted">
-          {c.name} · {paper.minutes}-minute paper
+          {c.name} · {paper.diagnostic ? 'Diagnostic' : `${paper.minutes}-minute paper`}
         </div>
         {started && (
           <div
@@ -760,12 +849,13 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
             <h2 className="text-[1.5rem] font-semibold tracking-tight">
               Marking it <Dots />
             </h2>
-            <p className="text-muted">{marking.of ? `Claude is marking your essays against their mark schemes (${marking.done} of ${marking.of}).` : 'Adding it up.'}</p>
+            <p className="text-muted">{marking.of ? `Marking your code and essays (${marking.done} of ${marking.of}). Essays are marked by Claude against their mark schemes.` : 'Adding it up.'}</p>
           </div>
         ) : !started ? (
           <div className="pop-in flex flex-col items-start gap-4 rounded-xl border border-line bg-surface p-[clamp(18px,3.4vw,36px)]">
             <Timer className="size-8 text-accent" strokeWidth={1.6} />
-            <h2 className="text-[clamp(1.4rem,2.6vw,1.9rem)] leading-tight font-semibold tracking-tight">Exam conditions</h2>
+            <h2 className="text-[clamp(1.4rem,2.6vw,1.9rem)] leading-tight font-semibold tracking-tight">{paper.diagnostic ? 'A quick diagnostic' : 'Exam conditions'}</h2>
+            {paper.why && <p className="text-[0.92rem]">{paper.why}</p>}
             <ul className="flex list-disc flex-col gap-1 pl-5 text-muted">
               <li>
                 {qs.length} questions, {outOf} marks. You have <span className="font-semibold text-ink">{paper.answerMinutes} minutes</span>.
@@ -776,6 +866,9 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
                 </li>
               ) : null}
               <li>No notes, no hints. Nothing is marked until you hand it in, like the real thing.</li>
+              <li>
+                Not sure of an answer? Tap <span className="font-semibold text-ink">Not sure</span> (N) or <span className="font-semibold text-ink">Guessed</span> (G) under it. A lucky guess then doesn’t count as knowing it, and the question comes back.
+              </li>
               <li>Move between questions freely. When the time runs out it’s handed in for you.</li>
               <li>Afterwards, go over every mistake. That’s the part that gets you the marks.</li>
             </ul>
@@ -787,8 +880,8 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
           q && (
             <div key={at} className="flex flex-col gap-4">
               <div className="flex flex-wrap gap-1.5" aria-label="Questions">
-                {qs.map((_, i) => {
-                  const has = given[i] !== undefined && given[i] !== ''
+                {qs.map((x, i) => {
+                  const has = isGiven(given[i], x)
                   return (
                     <button
                       key={i}
@@ -814,23 +907,38 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
                 </div>
                 {q.type === 'mcq' ? (
                   <div className="flex flex-col gap-2">
+                    {isMultiSelect(q) && <div className="text-[0.85rem] font-medium text-muted">Select all that apply</div>}
                     {q.options.map((o, i) => (
                       <button
                         key={i}
-                        onClick={() => setGiven((g) => ({ ...g, [at]: i }))}
-                        aria-pressed={given[at] === i}
+                        onClick={() => choose(at, i)}
+                        aria-pressed={chosen(at, i)}
                         className={cx(
                           'flex items-start gap-3 rounded-lg border px-4 py-3 text-left transition-colors',
-                          given[at] === i ? 'border-accent bg-accent-soft/50' : 'border-line hover:border-ink/30'
+                          chosen(at, i) ? 'border-accent bg-accent-soft/50' : 'border-line hover:border-ink/30'
                         )}
                       >
-                        <span className={cx('mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border text-[0.78rem] font-semibold', given[at] === i ? 'border-accent bg-accent text-white' : 'border-line text-muted')}>
+                        <span
+                          className={cx(
+                            'mt-0.5 flex size-6 shrink-0 items-center justify-center border text-[0.78rem] font-semibold',
+                            isMultiSelect(q) ? 'rounded-md' : 'rounded-full',
+                            chosen(at, i) ? 'border-accent bg-accent text-white' : 'border-line text-muted'
+                          )}
+                        >
                           {String.fromCharCode(65 + i)}
                         </span>
                         <Markdown className="min-w-0 flex-1">{o}</Markdown>
                       </button>
                     ))}
                   </div>
+                ) : q.type === 'code' ? (
+                  <CodeQuestionInput
+                    q={q}
+                    showTask={false}
+                    value={typeof given[at] === 'object' && !Array.isArray(given[at]) ? (given[at] as CodeQuestionAnswer) : null}
+                    onChange={(a) => setGiven((g) => ({ ...g, [at]: a }))}
+                    canRun={canRun(q.language)}
+                  />
                 ) : (
                   <Textarea
                     rows={12}
@@ -842,6 +950,7 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
                   />
                 )}
               </div>
+              <SurePicker value={sure[at] ?? 'sure'} onChange={(v) => setSure((m) => ({ ...m, [at]: v }))} />
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="ghost" disabled={at === 0} onClick={() => setAt((i) => i - 1)}>
                   <ArrowLeft className="size-4" /> Back
@@ -862,6 +971,30 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
             </div>
           )
         )}
+      </div>
+    </div>
+  )
+}
+
+/** How sure you are of an answer: a right answer you weren't sure of counts for less, and comes back sooner. */
+function SurePicker({ value, onChange }: { value: Sure; onChange: (v: Sure) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[0.85rem] text-muted">
+      <span>How sure are you?</span>
+      <div className="inline-flex rounded-lg border border-line bg-surface p-0.5" role="radiogroup" aria-label="How sure are you?">
+        {SURE_LEVELS.map((k) => (
+          <button
+            key={k}
+            role="radio"
+            aria-checked={value === k}
+            title={`${SURE_INFO[k].about} (${SURE_INFO[k].key})`}
+            onClick={() => onChange(k)}
+            className={cx('rounded-md px-2.5 py-1 font-medium transition-colors', value === k ? (k === 'sure' ? 'bg-accent text-white' : 'bg-warn-soft text-warn') : 'hover:text-ink')}
+          >
+            {SURE_INFO[k].label}
+            {!IS_MOBILE && <span className="ml-1 text-[0.72rem] opacity-60">{SURE_INFO[k].key}</span>}
+          </button>
+        ))}
       </div>
     </div>
   )
@@ -955,11 +1088,22 @@ function ReviewItem({ n, q, a, open }: { n: number; q: CourseTestQuestion; a: Cr
           {a.got}/{a.of}
         </span>
       </div>
-      {q.topic && <div className="mb-2 text-[0.8rem] text-muted">{q.topic}</div>}
-      {q.type === 'mcq' ? (
+      {(q.topic || (a.sure && a.sure !== 'sure')) && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-[0.8rem] text-muted">
+          {q.topic}
+          {a.sure && a.sure !== 'sure' && <Pill tone="warn">{SURE_INFO[a.sure].label}</Pill>}
+        </div>
+      )}
+      {q.type === 'code' ? (
+        <CodeAnswerCompare q={q} answer={a.answer} feedback={a.feedback} />
+      ) : q.type === 'mcq' ? (
         <div className="flex flex-col gap-1 text-[0.92rem]">
           {!full && <div className="text-bad">✗ {a.answer ? `You picked: ${a.answer}` : 'Left blank'}</div>}
-          <div className="text-good">✓ {q.options[q.answer]}</div>
+          {mcqAnswers(q).map((k) => (
+            <div key={k} className="text-good">
+              ✓ {q.options[k]}
+            </div>
+          ))}
           {q.why && <Markdown className="mt-1 text-[0.88rem] text-muted">{q.why}</Markdown>}
         </div>
       ) : (

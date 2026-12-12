@@ -55,6 +55,8 @@ export interface MarketWeek {
   files: { name: string; size: number }[]
   /** Its end-of-week test, which comes with the week when it's added. Null when it has none; missing from older marketplaces. */
   test?: { questions: number; difficulty: string | null } | null
+  /** Its coding walkthroughs, which come with the week: the week's own (steps, 0 if only topics have one; language) and how many topics have one of their own. Null when it has none; missing from older marketplaces. */
+  walkthrough?: { steps: number; language: string | null; topics: number } | null
   /** End-of-course tests that come with this week: ones written for this week (or weeks including it), and a whole-course test on a marketplace that can't keep tests with the course. Missing from older marketplaces. */
   courseTests?: MarketCourseTest[]
   /** Size of the download in bytes. */
@@ -75,6 +77,16 @@ export const NEWS_SEEN_SETTING = 'market.newsSeen'
 
 /** Weeks you added from the marketplace update themselves when a newer version is published (on unless turned off). */
 export const AUTO_UPDATE_SETTING = 'market.autoUpdate'
+
+/** Your coding walkthroughs go on the marketplace by themselves: into the marketplace week each week of yours is (a copy of), when it has none (on unless turned off). */
+export const AUTO_WALKTHROUGHS_SETTING = 'market.autoWalkthroughs'
+/** Weeks whose coding walkthrough has gone on the marketplace (or whose marketplace week had one already), by week: the marketplace week. Synced, so it's tried once. */
+export const WALKTHROUGHS_SHARED_SETTING = 'market.walkthroughsShared'
+
+/** New end-of-course tests and cram papers on courses you've added from come into your course by themselves (on unless turned off). */
+export const AUTO_TESTS_SETTING = 'market.autoTests'
+/** Marketplace tests already added automatically (or that you had), by `${marketCourseId}:${testId}:${author}`, so one you delete isn't added again. Synced. */
+export const AUTO_TESTS_DONE_SETTING = 'market.autoTestsDone'
 
 /**
  * What's new on the marketplace for courses you've added from it: weeks your
@@ -389,11 +401,12 @@ export function weekRanges(ns: number[]): string {
  * A week someone asked for. "week": a week of a course that isn't on the
  * marketplace yet, made from slides people upload (or a week they planned in
  * Studywise but haven't written). "write": the unwritten topics of a week
- * that's on the marketplace.
+ * that's on the marketplace. "walk": a coding walkthrough for a week that's on
+ * the marketplace (written by someone with usage to spare, and added to it).
  */
 export interface WeekRequest {
   id: string
-  kind: 'week' | 'write'
+  kind: 'week' | 'write' | 'walk'
   /** The marketplace course, once there is one. */
   courseId: string | null
   course: string
@@ -401,13 +414,13 @@ export interface WeekRequest {
   level: string
   number: number | null
   label: string
-  /** open: still wanted. done: on the marketplace (for "write", fully written). gone: the week to finish was taken down. */
+  /** open: still wanted. done: on the marketplace (for "write", fully written; for "walk", with a coding walkthrough). gone: the week to finish was taken down. */
   status: 'open' | 'done' | 'gone'
-  /** "write": the week to finish. "week": the week made for it, once done. */
+  /** "write": the week to finish. "walk": the week the walkthrough is for. "week": the week made for it, once done. */
   weekId: string | null
   /** Who made it (for a merged week, everyone whose work is in it). */
   doneBy: string[]
-  /** "write": who published the week being finished. */
+  /** "write" and "walk": who published the week. */
   weekAuthor: string | null
   /** Made partway (someone ran out of limit): weekId is that week, toWrite what's left. Missing from older marketplaces. */
   partial?: boolean
@@ -458,9 +471,14 @@ export interface MarketTask {
 /** Settings: requests you asked for or voted for that were added to your library already: {requestId: "weekId|when"}. */
 export const REQUESTS_DELIVERED_SETTING = 'market.requestsDelivered'
 
-/** "Week 4 of COMP23311", "the rest of Week 2 of Optics 301". */
+/** "Week 4 of COMP23311", "the rest of Week 2 of Optics 301", "a coding walkthrough for Week 3 of Python 101". */
 export function requestTitle(r: Pick<WeekRequest, 'kind' | 'label' | 'course'>): string {
-  return r.kind === 'write' ? `the rest of ${r.label} of ${r.course}` : `${r.label} of ${r.course}`
+  return r.kind === 'write' ? `the rest of ${r.label} of ${r.course}` : r.kind === 'walk' ? `a coding walkthrough for ${r.label} of ${r.course}` : `${r.label} of ${r.course}`
+}
+
+/** What a request makes, short: "Week 4", "the rest of Week 2", "a coding walkthrough for Week 3". partial: made partway, so the rest. */
+export function requestWhat(r: Pick<WeekRequest, 'kind' | 'label' | 'partial'>): string {
+  return r.kind === 'walk' ? `a coding walkthrough for ${r.label}` : r.kind === 'write' || r.partial ? `the rest of ${r.label}` : r.label
 }
 
 // ---------------------------------------------------------------------------

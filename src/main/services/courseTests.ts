@@ -58,7 +58,8 @@ export function finishCourseTest(testId: string, progress: CourseTestProgress): 
   if (!attempt.answers.length) throw new Error('That go has no questions.')
   const saved = updateTest(testId, { attempts: [...t.attempts, attempt].slice(-TEST_ATTEMPTS_KEPT), progress: null })
   if (t.weekId) testDone('week', t.weekId, attempt.score, Math.max(1, attempt.total))
-  else testDone('course', t.course_id, attempt.score, Math.max(1, attempt.total))
+  // A retake has questions you've seen the answers to: it pays only the base coins.
+  else testDone('course', t.course_id, attempt.score, Math.max(1, attempt.total), undefined, { retake: t.attempts.length > 0 })
   return saved
 }
 

@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import { SYNC_SCHEMA_SQL, SYNC_TABLES, syncTriggersSql } from '@shared/syncTables'
+import { SYNC_SCHEMA_SQL, SYNC_TABLES, dropSyncTriggersSql, syncTriggersSql } from '@shared/syncTables'
 
 /** The synced tables that existed when migration 11 rebuilt the triggers (later tables get theirs in their own migration). */
 const UP_TO_11 = SYNC_TABLES.filter((t) => !t.since || t.since <= 11)
@@ -389,6 +389,12 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX course_tests_course ON course_tests(course_id, written_at);
   ALTER TABLE courses ADD COLUMN revision_guides TEXT;
   ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 26))}
+  `,
+  /* 27: each change records how up to date its device was, so a device that was
+     behind can't overwrite newer work just by writing later (see wins() in src/main/sync/engine.ts) */ `
+  ALTER TABLE sync_log ADD COLUMN seen TEXT NOT NULL DEFAULT '';
+  ${dropSyncTriggersSql(SYNC_TABLES)}
+  ${syncTriggersSql(SYNC_TABLES, { seen: true })}
   `
 ]
 

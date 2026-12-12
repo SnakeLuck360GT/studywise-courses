@@ -9,12 +9,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getDb, uid, now } from '../db'
 import { COURSE_TEST_EXAMPLE_CHARS, courseTestExamples, type CourseTestDraft, type CourseTestSetup } from '@shared/course'
-import { MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT, typedExampleId, type CourseExample } from '@shared/cram'
+import { MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT, codeExampleId, exampleGroup, typedExampleId, type CourseExample, type ExampleGroup } from '@shared/cram'
 
 const IMAGE_DATA = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/
 
-function rows(courseId: string): CourseExample[] {
-  return getDb().prepare('SELECT * FROM course_examples WHERE course_id = ? ORDER BY position, created_at').all(courseId) as CourseExample[]
+function rows(courseId: string, group?: ExampleGroup): CourseExample[] {
+  const all = getDb().prepare('SELECT * FROM course_examples WHERE course_id = ? ORDER BY position, created_at').all(courseId) as CourseExample[]
+  return group ? all.filter((e) => exampleGroup(e) === group) : all
 }
 
 /**
@@ -60,18 +61,18 @@ export function adoptSetupExamples<T extends Pick<CourseTestSetup, 'examples' | 
 }
 
 /** Add files or screenshots (one with the same name takes the old one's place). */
-export function addExamples(courseId: string, items: { kind: 'text' | 'image'; name: string; data: string }[]): CourseExample[] {
+export function addExamples(courseId: string, items: { kind: 'text' | 'image'; name: string; data: string }[], group: ExampleGroup = 'exam'): CourseExample[] {
   const d = getDb()
-  const have = rows(courseId)
+  const have = rows(courseId, group)
+  const typedId = typedExampleId(courseId, group)
   let images = have.filter((e) => e.kind === 'image').length
   let text = have.filter((e) => e.kind === 'text').reduce((n, e) => n + e.data.length, 0)
   let pos = have.reduce((n, e) => Math.max(n, e.position + 1), 0)
-  const del = d.prepare('DELETE FROM course_examples WHERE course_id = ? AND name = ? AND id != ?')
   const ins = d.prepare('INSERT INTO course_examples (id, course_id, kind, name, data, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
   d.transaction(() => {
     for (const it of items) {
       const name = it.name.trim().slice(0, 300) || (it.kind === 'image' ? 'Screenshot' : 'Examples')
-      const same = have.find((e) => e.name === name && e.id !== typedExampleId(courseId))
+      const same = have.find((e) => e.name === name && e.id !== typedId)
       if (it.kind === 'image') {
         if (!IMAGE_DATA.test(it.data) || it.data.length > MAX_EXAMPLE_IMAGE_CHARS) throw new Error(`${name} isn’t a picture that can be used (PNG, JPEG or WebP).`)
         if (!same && images >= MAX_EXAMPLE_IMAGES) throw new Error(`At most ${MAX_EXAMPLE_IMAGES} screenshots. Remove some first.`)
@@ -81,8 +82,8 @@ export function addExamples(courseId: string, items: { kind: 'text' | 'image'; n
         text += it.data.length - (same?.data.length ?? 0)
         if (text > MAX_EXAMPLE_TEXT) throw new Error('That’s more example text than can be used. Remove some first.')
       }
-      if (same) del.run(courseId, name, typedExampleId(courseId))
-      ins.run(uid(), courseId, it.kind, name, it.data, same ? same.position : pos++, now())
+      if (same) d.prepare('DELETE FROM course_examples WHERE id = ?').run(same.id)
+      ins.run(group === 'code' ? codeExampleId(uid()) : uid(), courseId, it.kind, name, it.data, same ? same.position : pos++, now())
     }
   })()
   return rows(courseId)
@@ -93,8 +94,8 @@ export function removeExample(id: string): void {
 }
 
 /** The pasted-in examples (one row per course; empty text removes it). */
-export function setTypedExamples(courseId: string, text: string): void {
-  const id = typedExampleId(courseId)
+export function setTypedExamples(courseId: string, text: string, group: ExampleGroup = 'exam'): void {
+  const id = typedExampleId(courseId, group)
   if (!text.trim()) {
     getDb().prepare('DELETE FROM course_examples WHERE id = ?').run(id)
     return
@@ -120,9 +121,9 @@ export interface ExamplesForAI {
  * screenshots as files (Claude reads them; a local model needs vision). Call
  * done() afterwards to remove the files.
  */
-export function examplesForAI(courseId: string, setup?: Pick<CourseTestSetup, 'examples' | 'exampleFiles'>): ExamplesForAI {
-  const all = listExamples(courseId)
-  const typed = all.find((e) => e.id === typedExampleId(courseId))
+export function examplesForAI(courseId: string, setup?: Pick<CourseTestSetup, 'examples' | 'exampleFiles'>, group: ExampleGroup = 'exam'): ExamplesForAI {
+  const all = listExamples(courseId).filter((e) => exampleGroup(e) === group)
+  const typed = all.find((e) => e.id === typedExampleId(courseId, group))
   // Anything still in the setup (an older device) counts too.
   const text = courseTestExamples(
     {
@@ -137,7 +138,7 @@ export function examplesForAI(courseId: string, setup?: Pick<CourseTestSetup, 'e
   const files = images.flatMap((e, i) => {
     const m = e.data.match(IMAGE_DATA)
     if (!m) return []
-    const f = join(dir, `example-${i + 1}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`)
+    const f = join(dir, `${group === 'code' ? 'code-' : ''}example-${i + 1}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`)
     writeFileSync(f, Buffer.from(m[2], 'base64'))
     return [f]
   })
@@ -147,5 +148,20 @@ export function examplesForAI(courseId: string, setup?: Pick<CourseTestSetup, 'e
   return { text: [note, text].filter(Boolean).join('\n\n'), files, done: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
+/** A test's examples: the exam questions, and with `withCode` the coding examples too (for its coding questions). */
+export function testExamplesForAI(courseId: string, setup: Pick<CourseTestSetup, 'examples' | 'exampleFiles'> | undefined, withCode: boolean): ExamplesForAI {
+  const exam = examplesForAI(courseId, setup)
+  if (!withCode) return exam
+  const code = examplesForAI(courseId, undefined, 'code')
+  return {
+    text: [exam.text, code.text ? `== CODING EXAMPLE QUESTIONS (copy their style for the coding questions only) ==\n${code.text}` : ''].filter(Boolean).join('\n\n'),
+    files: [...exam.files, ...code.files],
+    done: () => {
+      exam.done()
+      code.done()
+    }
+  }
+}
+
 export const hasExamples = (courseId: string, setup?: Pick<CourseTestSetup, 'examples' | 'exampleFiles'>) =>
-  listExamples(courseId).length > 0 || !!setup?.examples?.trim() || !!setup?.exampleFiles?.length
+  listExamples(courseId).some((e) => exampleGroup(e) === 'exam') || !!setup?.examples?.trim() || !!setup?.exampleFiles?.length

@@ -13,7 +13,7 @@ studywise.davidxie.dev {
 		-Server
 	}
 	# The app: nothing else may frame it.
-	@app not path /coderun.html
+	@app not path /coderun.html /timer /timer/ /timer.html
 	header @app {
 		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self' blob:; frame-src https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		X-Frame-Options DENY
@@ -24,6 +24,17 @@ studywise.davidxie.dev {
 	header @coderun {
 		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 	}
+
+	# The study timer (src/timer): one file with its own style and script inside,
+	# nothing else loaded but the site's icons. Not linked from the app.
+	@timer path /timer /timer/ /timer.html
+	header @timer {
+		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Frame-Options DENY
+	}
+	redir /timer/ /timer 308
+	redir /timer.html /timer 308
+	rewrite /timer /timer.html
 
 	handle /api/* {
 		# Course files and pictures going up with cloud sync.

@@ -36,6 +36,7 @@
   --muted: #667085;
   --line: #0e14201a;
   --accent: #2f5bea;
+  --accent-fill: #2f5bea;
   --accent-soft: #edf2ff;
   --accent-ink: #ffffff;
   --nav: #ffffffd9;
@@ -59,6 +60,8 @@
   --muted: #8b95a7;
   --line: #e8ecf31a;
   --accent: #5b84ff;
+  /* Filled in the accent (buttons, badges): a deeper blue, so white on it is readable (4.6:1); --accent stays light for text. */
+  --accent-fill: #3f6bf0;
   --accent-soft: #17213a;
   --accent-ink: #ffffff;
   --nav: #0b0e14d9;
@@ -210,6 +213,95 @@ button {
   transform: scale(1);
 }
 
+/* ---------- Buttons of your own in the top bar (Settings → Top bar) ---------- */
+.tb-btn {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 220ms var(--ease),
+    filter 220ms,
+    box-shadow 220ms;
+}
+.tb-btn:active {
+  transform: scale(0.96);
+}
+.tb-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tb-hover-brighten:hover {
+  filter: brightness(1.1) saturate(1.05);
+}
+.tb-hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px -6px rgb(0 0 0 / 0.35) !important;
+}
+.tb-hover-grow:hover {
+  transform: scale(1.06);
+}
+.tb-hover-glow:hover {
+  box-shadow: 0 0 18px var(--glow) !important;
+  filter: brightness(1.06);
+}
+.tb-hover-shine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 0.45) 50%, transparent 70%);
+  transform: translateX(-130%);
+  transition: transform 650ms var(--ease);
+  pointer-events: none;
+}
+.tb-hover-shine:hover::after {
+  transform: translateX(130%);
+}
+.tb-btn.tb-active {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--glow) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-btn,
+  .tb-hover-shine::after {
+    transition: none;
+  }
+  .tb-hover-lift:hover,
+  .tb-hover-grow:hover {
+    transform: none;
+  }
+}
+
+/* The page links' other looks (the gooey blobs are the usual). */
+.goo-links[data-look='pill'] > button[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.goo-links[data-look='pill'] > button:hover:not([aria-current='page']) {
+  background: var(--surface-2);
+}
+.goo-links[data-look='underline'] > button::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform 300ms var(--ease);
+}
+.goo-links[data-look='underline'] > button:hover::after {
+  transform: scaleX(0.5);
+}
+.goo-links[data-look='underline'] > button[aria-current='page']::after {
+  transform: scaleX(1);
+}
+.goo-links[data-look='plain'] > button[aria-current='page'] {
+  font-weight: 650;
+}
+.goo-links > .tb-btn {
+  margin: 0 4px;
+}
+
 .menu-btn {
   width: 38px;
   height: 38px;
@@ -257,15 +349,20 @@ button {
   gap: 2px;
   border-radius: 14px;
   box-shadow: 0 24px 40px -24px #0006;
+  /* Hidden (not just see-through) once it's closed, so its links are out of the Tab order. */
   transition:
     opacity 500ms var(--ease),
-    transform 600ms var(--ease);
+    transform 600ms var(--ease),
+    visibility 0s linear 600ms;
   opacity: 0;
+  visibility: hidden;
   transform: translateY(-12px) scale(0.98);
   pointer-events: none;
   z-index: 40;
 }
 .is-open .menu-panel {
+  visibility: visible;
+  transition-delay: 0s;
   opacity: 1;
   transform: none;
   pointer-events: auto;
@@ -289,6 +386,10 @@ button {
 .menu-panel > button:hover {
   background: var(--blob);
   transform: translateX(4px);
+}
+.menu-panel > button[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* ---------- motion ---------- */
@@ -759,9 +860,22 @@ h1, h2, h3 {
   padding-left: 18px;
 }
 /* Windows: no traffic lights on the left, caption buttons on the right. */
+/* Anything filled in the accent or red uses the fill shade, which white reads well on in dark too. */
+:root.dark .bg-accent {
+  background-color: var(--accent-fill);
+}
+:root.dark .hover\:bg-bad:hover {
+  background-color: #c9343b;
+}
 :root.is-win .nav-inset {
   padding-left: 10px;
   padding-right: 150px;
+}
+/* The website (and phone) have neither: the browser draws its own window. */
+:root.is-site .nav-inset,
+:root.is-mobile .nav-inset {
+  padding-left: 16px;
+  padding-right: 16px;
 }
 
 /* Progress bar with no known percent: a slow sweep. */
@@ -1236,4 +1350,16 @@ h1, h2, h3 {
 @media (prefers-reduced-motion: reduce) {
   .ach-in, .ach-out, .ach-pop, .ach-shine { animation: none !important; }
   .ach-out { opacity: 0; }
+}
+
+/* Settings → General: each group's cards in two columns that pack together (no gaps beside short cards). */
+.settings-cols > * {
+  break-inside: avoid;
+  margin-bottom: 1rem;
+}
+@media (min-width: 1024px) {
+  .settings-cols {
+    columns: 2;
+    column-gap: 1rem;
+  }
 }

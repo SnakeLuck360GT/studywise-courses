@@ -3,10 +3,11 @@
 // their own tokens. You give the app the site's address and an API key made
 // on the site's account page; the key is kept encrypted, like the Ollama key.
 
+import JSZip from 'jszip'
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { getSetting, setSetting } from '../db/repo'
+import { deleteNote, getSetting, setSetting } from '../db/repo'
 import { getSecret, setSecret } from '../secrets'
 import { getDb } from '../db'
 import { deleteWeek, getCourse as localCourse, setCoursePrivate, setWeekPrivate, updateWeekFrom, weekFingerprint } from './course'
@@ -15,8 +16,8 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
-import { addSharedTests, courseTestsOn, setTestsKeptOnCourse, testsForWeek, testsHash, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
-import { AUTO_PUBLISH_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { addSharedTests, addedCourseTests, courseTestsOn, recordTestCopy, setTestsKeptOnCourse, testsForWeek, testsHash, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
+import { AUTO_PUBLISH_SETTING, AUTO_TESTS_DONE_SETTING, AUTO_TESTS_SETTING, AUTO_WALKTHROUGHS_SETTING, WALKTHROUGHS_SHARED_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
 const KEY_SETTING = 'secret.marketKey' as const
@@ -612,6 +613,88 @@ export async function contributeTo(remoteWeekId: string, weekId: string, ctx?: J
   return (await mergeInto([remoteWeekId], [bytes], ctx)).week
 }
 
+/** The marketplace week a week of yours is a copy of (you added it, or published it), or null. */
+export function linkedRemoteWeek(weekId: string): string | null {
+  return Object.entries(copies()).find(([, c]) => c.weekId === weekId)?.[0] ?? null
+}
+
+/**
+ * Put your week's coding walkthrough on the marketplace: into the marketplace
+ * week it's a copy of (or the one given, for a week that isn't linked), when
+ * that week has none. A week merged since is followed by the marketplace.
+ */
+export async function shareWalkthrough(weekId: string, remoteWeekId?: string): Promise<MarketWeek> {
+  const remote = remoteWeekId ?? linkedRemoteWeek(weekId)
+  if (!remote) throw new Error('This week isn’t on the marketplace. Publish it: its walkthrough goes with it.')
+  return addWalkthroughTo(remote, weekId)
+}
+
+export const autoWalkthroughsOn = () => getSetting<boolean>(AUTO_WALKTHROUGHS_SETTING, true) !== false
+const walksShared = () => getSetting<Record<string, string>>(WALKTHROUGHS_SHARED_SETTING, {})
+/** Weeks looked for this session that aren't on the marketplace: not looked for again until the app restarts. */
+const walkNoTarget = new Set<string>()
+let sharingWalks = false
+
+/**
+ * Your public weeks with a coding walkthrough of their own go on the
+ * marketplace by themselves: into the marketplace week each is a copy of
+ * (added or published), else the same week someone else published, when that
+ * week has none. Each week once: one whose marketplace week had a walkthrough
+ * already is noted too. Weeks that aren't on the marketplace are left alone.
+ */
+async function autoShareWalkthroughs(): Promise<number> {
+  if (sharingWalks || !autoWalkthroughsOn() || !isReady()) return 0
+  const done = walksShared()
+  const rows = getDb()
+    .prepare('SELECT w.id, w.label, c.name course FROM weeks w JOIN courses c ON c.id = w.course_id WHERE w.walkthrough IS NOT NULL AND w.private = 0 AND c.private = 0')
+    .all() as { id: string; label: string; course: string }[]
+  const todo = rows.filter((r) => !done[r.id] && !walkNoTarget.has(r.id))
+  if (!todo.length) return 0
+  sharingWalks = true
+  let shared = 0
+  try {
+    for (const r of todo) {
+      let remote = linkedRemoteWeek(r.id)
+      if (!remote) {
+        // The same week someone else published, without a walkthrough (the closest, same week number first).
+        const same = (await similar(r.id)).filter((m) => m.sameWeek || m.score >= 0.5)
+        const free = same.filter((m) => !m.week.walkthrough?.steps).sort((a, b) => Number(b.sameWeek) - Number(a.sameWeek) || b.score - a.score || b.week.writtenCount - a.week.writtenCount)[0]
+        if (!free) {
+          if (same.length) setSetting(WALKTHROUGHS_SHARED_SETTING, { ...walksShared(), [r.id]: same[0].week.id })
+          else walkNoTarget.add(r.id)
+          continue
+        }
+        remote = free.week.id
+      }
+      try {
+        const w = await addWalkthroughTo(remote, r.id)
+        shared++
+        console.log(`Put the coding walkthrough of ${r.course} · ${r.label} on the marketplace`)
+        setSetting(WALKTHROUGHS_SHARED_SETTING, { ...walksShared(), [r.id]: w.id })
+      } catch (e) {
+        // Has one already (or the week's gone): noted, so it isn't tried again. Anything else: tried next time.
+        if (e instanceof MarketError && (e.status === 409 || e.status === 404)) setSetting(WALKTHROUGHS_SHARED_SETTING, { ...walksShared(), [r.id]: remote })
+        else console.warn(`Couldn’t put the coding walkthrough of ${r.course} · ${r.label} on the marketplace: ${(e as Error).message}`)
+      }
+    }
+  } finally {
+    sharingWalks = false
+  }
+  return shared
+}
+
+/** Add the coding walkthrough of your copy of a published week to that week on the marketplace (one asked for, or your own week's). */
+export async function addWalkthroughTo(remoteWeekId: string, weekId: string): Promise<MarketWeek> {
+  const row = getDb().prepare('SELECT walkthrough FROM weeks WHERE id = ?').get(weekId) as { walkthrough: string | null } | undefined
+  if (!row?.walkthrough) throw new Error('That week has no coding walkthrough to add.')
+  try {
+    return (await request<{ week: MarketWeek }>(`/api/weeks/${encodeURIComponent(remoteWeekId)}/walkthrough`, { ...json({ walkthrough: row.walkthrough }), timeoutMs: 5 * 60_000 })).week
+  } catch (e) {
+    if (e instanceof MarketError && e.status === 404 && /^not found$/i.test(e.message)) throw new Error(`${new URL(marketUrl()).host} can’t take coding walkthroughs yet: it needs updating to the latest studywise-server.`)
+    throw e
+  }
+}
+
 /** Download a published week to a temporary .studyweek file, to import like a shared week. */
 export async function download(remoteWeekId: string): Promise<string> {
   const res = await send(`/api/weeks/${encodeURIComponent(remoteWeekId)}/file`, { timeoutMs: 10 * 60_000 })
@@ -658,8 +741,11 @@ export async function updateFromMarket(
     try {
       r = await updateWeekFrom(copy.weekId, fresh.weekId)
     } catch (e) {
-      // Nothing was changed (it checks first): the downloaded copy goes again.
-      if (getDb().prepare('SELECT 1 FROM weeks WHERE id = ?').get(fresh.weekId)) deleteWeek(fresh.weekId)
+      // Nothing was changed (it checks first): the downloaded copy goes again, with the notes importing it made.
+      if (getDb().prepare('SELECT 1 FROM weeks WHERE id = ?').get(fresh.weekId)) {
+        for (const n of getDb().prepare('SELECT note_id FROM topics WHERE week_id = ? AND note_id IS NOT NULL').all(fresh.weekId) as { note_id: string }[]) deleteNote(n.note_id)
+        deleteWeek(fresh.weekId)
+      }
       throw e
     } finally {
       setSetting(IMPORTED_WEEKS_SETTING, getSetting<string[]>(IMPORTED_WEEKS_SETTING, []).filter((id) => id !== fresh.weekId))
@@ -770,10 +856,15 @@ export async function news(): Promise<MarketNews> {
   const exists = getDb().prepare('SELECT 1 FROM courses WHERE id = ?')
   const out: MarketNews['courses'] = []
   const toUpdate: { w: MarketWeek; copy: MarketCopy }[] = []
+  const testsToAdd: NewTest[] = []
+  const walksToPull: WalkToPull[] = []
+  const seenCourses = new Set<string>()
   for (const [marketCourseId, courseId] of Object.entries(links())) {
     if (!exists.get(courseId)) continue
     const remote = await getCourse(marketCourseId).catch(() => null)
     if (!remote) continue
+    seenCourses.add(marketCourseId)
+    walksToPull.push(...walksFor(remote, have))
     if (autoUpdateOn())
       for (const w of remote.weeks) {
         const copy = have[w.id]
@@ -781,8 +872,19 @@ export async function news(): Promise<MarketNews> {
       }
     const n = newsFor(remote, courseId, have, seen, new Set(toUpdate.map((u) => u.w.id)))
     if (n) out.push(n)
+    if (autoTestsOn()) testsToAdd.push(...newTestsOf(remote, courseId))
+  }
+  // Courses you publish to but haven't added from: only your own weeks' walkthroughs to look for.
+  for (const [courseId, marketCourseId] of Object.entries(getSetting<Record<string, string>>(PUBLISHED_COURSES_SETTING, {}))) {
+    if (seenCourses.has(marketCourseId) || !exists.get(courseId)) continue
+    seenCourses.add(marketCourseId)
+    const remote = await getCourse(marketCourseId).catch(() => null)
+    if (remote) walksToPull.push(...walksFor(remote, have))
   }
   autoUpdate(toUpdate)
+  autoAddTests(testsToAdd)
+  pullWalkthroughs(walksToPull)
+  void autoShareWalkthroughs().catch((e) => console.warn(`Couldn’t put coding walkthroughs on the marketplace: ${(e as Error).message}`))
   return { courses: out, count: out.reduce((k, c) => k + c.newWeeks.length + c.updated.length, 0) }
 }
 
@@ -841,6 +943,114 @@ function autoUpdate(items: { w: MarketWeek; copy: MarketCopy }[]): void {
     if (!updated && failed.length) throw new Error(`Couldn’t update ${failed.join('; ')}`)
     return { updated, failed }
   })
+}
+
+export const autoTestsOn = () => getSetting<boolean>(AUTO_TESTS_SETTING, true) !== false
+const autoTestsDone = () => getSetting<Record<string, string>>(AUTO_TESTS_DONE_SETTING, {})
+const testKey = (marketCourseId: string, testId: string, author: string | null | undefined) => `${marketCourseId}:${testId}:${author ?? ''}`
+type NewTest = { marketCourseId: string; courseId: string; id: string; author?: string; name: string; cram: boolean }
+let autoAddingTests = false
+
+/**
+ * The tests and cram papers kept with a marketplace course that haven't come
+ * into your course yet: not added (by hand or automatically) before. One you
+ * had already is noted, so deleting it later doesn't bring it back.
+ */
+function newTestsOf(remote: MarketCourseFull, courseId: string): NewTest[] {
+  const tests = remote.tests ?? []
+  if (!tests.length) return []
+  const done = autoTestsDone()
+  const have = addedCourseTests(remote.id)
+  const had: Record<string, string> = {}
+  const out: NewTest[] = []
+  for (const t of tests) {
+    const key = testKey(remote.id, t.id, t.author)
+    if (done[key]) continue
+    if (have[`${t.id}:${t.author ?? ''}`]) had[key] = new Date().toISOString()
+    else out.push({ marketCourseId: remote.id, courseId, id: t.id, author: t.author, name: t.name, cram: t.kind === 'cram' })
+  }
+  if (Object.keys(had).length) setSetting(AUTO_TESTS_DONE_SETTING, { ...done, ...had })
+  return out
+}
+
+/** New tests and cram papers from courses you've added from, into your courses, as a job. Each is tried once: one that can't be added isn't tried again. */
+function autoAddTests(items: NewTest[]): void {
+  if (autoAddingTests || !items.length) return
+  autoAddingTests = true
+  const title = items.length === 1 ? `Add ${items[0].name} from the marketplace` : `Add ${items.length} new tests from the marketplace`
+  startJob('other', title, async (ctx) => {
+    let added = 0
+    const failed: string[] = []
+    try {
+      for (const t of items) {
+        if (ctx.signal.aborted) break
+        ctx.progress(`Adding ${t.name}…`)
+        try {
+          added += await addCourseTest(t.marketCourseId, t.id, t.courseId, t.author)
+        } catch (e) {
+          failed.push(`${t.name}: ${(e as Error).message}`)
+        }
+        setSetting(AUTO_TESTS_DONE_SETTING, { ...autoTestsDone(), [testKey(t.marketCourseId, t.id, t.author)]: new Date().toISOString() })
+      }
+    } finally {
+      autoAddingTests = false
+    }
+    if (!added && failed.length) throw new Error(`Couldn’t add ${failed.join('; ')}`)
+    return { added, failed }
+  })
+}
+
+type WalkToPull = { remoteId: string; weekId: string; label: string; version: string }
+/** Versions already looked at this session (by marketplace week), so one that can't be brought in isn't fetched every check. */
+const walksTried = new Map<string, string>()
+let pullingWalks = false
+
+/**
+ * Your own published weeks that someone wrote a coding walkthrough for (asked
+ * for on the marketplace) while yours has none. Weeks you added come up to
+ * date by updating instead.
+ */
+function walksFor(remote: MarketCourseFull, have: Record<string, MarketCopy>): WalkToPull[] {
+  const has = getDb().prepare('SELECT walkthrough FROM weeks WHERE id = ?')
+  return remote.weeks
+    .filter((w) => have[w.id]?.how === 'published' && w.walkthrough?.steps && walksTried.get(w.id) !== w.updatedAt)
+    .filter((w) => !(has.get(have[w.id].weekId) as { walkthrough: string | null } | undefined)?.walkthrough)
+    .map((w) => ({ remoteId: w.id, weekId: have[w.id].weekId, label: `${have[w.id].course} · ${have[w.id].week}`, version: w.updatedAt }))
+}
+
+/** Bring those walkthroughs into your weeks (just the walkthrough: your notes and progress aren't touched), as a job. */
+function pullWalkthroughs(items: WalkToPull[]): void {
+  if (pullingWalks || !items.length) return
+  pullingWalks = true
+  startJob('other', items.length === 1 ? `Add the coding walkthrough written for ${items[0].label}` : `Add ${items.length} coding walkthroughs written for your weeks`, async (ctx) => {
+    let added = 0
+    try {
+      for (const it of items) {
+        if (ctx.signal.aborted) break
+        walksTried.set(it.remoteId, it.version)
+        ctx.progress(`Adding the coding walkthrough for ${it.label}…`)
+        const zip = await JSZip.loadAsync(await downloadBytes(it.remoteId))
+        const week = (JSON.parse((await zip.file('week.json')?.async('string')) ?? '{}') as { week?: { walkthrough?: unknown } }).week
+        const text = walkthroughFromShared(week?.walkthrough)
+        if (!text) continue
+        added += getDb().prepare('UPDATE weeks SET walkthrough = COALESCE(walkthrough, ?) WHERE id = ?').run(text, it.weekId).changes
+      }
+    } finally {
+      pullingWalks = false
+    }
+    return { added }
+  })
+}
+
+/** A shared week's coding walkthrough (JSON text), starting from the beginning; null when it has none. */
+function walkthroughFromShared(v: unknown): string | null {
+  if (typeof v !== 'string' || !v) return null
+  try {
+    const w = JSON.parse(v) as { steps?: unknown[] }
+    return Array.isArray(w.steps) && w.steps.length ? JSON.stringify({ ...w, progress: { step: 0, done: [] } }) : null
+  } catch {
+    return null
+  }
 }
 
 /** You've opened this marketplace course: what's on it now stops counting as new. */
@@ -1146,8 +1356,12 @@ export function sendExistingCourseTests(): void {
 export async function addCourseTest(marketCourseId: string, testId: string, courseId: string, author?: string): Promise<number> {
   localCourse(courseId)
   const r = await request<{ test: SharedCourseTest }>(`/api/courses/${encodeURIComponent(marketCourseId)}/tests/${encodeURIComponent(testId)}`)
-  return addSharedTests(courseId, [r.test], author ?? null)
+  const n = addSharedTests(courseId, [r.test], author ?? null)
+  recordTestCopy(marketCourseId, testId, author, courseId, r.test.questions)
+  return n
 }
+
+export { addedCourseTests }
 
 /** A downloaded course's whole-course tests join the course they went into (never stops the download). */
 async function addCourseTestsOf(marketCourseId: string, courseId: string): Promise<number> {

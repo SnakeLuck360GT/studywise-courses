@@ -2,8 +2,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { daysUntil, essayTopics, makePlan, paperShape, shareOut, topicScores, topicWeights, cleanCramSetup, typedExampleId, type CramPaper } from '../../src/shared/cram'
+import { daysUntil, essayTopics, makePlan, paperShape, shareOut, topicScores, topicWeights, testResults, cleanCramSetup, typedExampleId, type CramPaper } from '../../src/shared/cram'
 import type { CourseTestQuestion } from '../../src/shared/course'
+import type { SavedCourseTest } from '../../src/shared/courseTests'
 
 let dir: string
 let svc: typeof import('../../src/main/services/course')
@@ -59,6 +60,8 @@ describe('sizing a paper', () => {
     expect(paperShape(45, ['essay']).mcq).toBe(0)
     // Out-of-range times are clamped.
     expect(paperShape(5000, ['mcq']).answerMinutes).toBe(126)
+    // Or all of it on the clock, like the real exam.
+    expect(paperShape(60, ['mcq', 'essay'], true)).toMatchObject({ answerMinutes: 60, reviewMinutes: 0, marks: 60 })
   })
 })
 
@@ -76,6 +79,24 @@ describe('leaning on weak topics', () => {
     expect(w.get('B')!).toBeGreaterThan(w.get('C')!)
     expect(w.get('C')!).toBeGreaterThan(w.get('A')!)
     expect(w.get('A')!).toBeGreaterThan(0)
+  })
+  it('counts the latest go at each end-of-course or end-of-week test', () => {
+    const answer = (i: number, got: number) => ({ i, got, of: 1, answer: '', feedback: '', guessed: false })
+    const go = (answers: ReturnType<typeof answer>[]) => ({ id: 'g', started_at: '', at: '', score: 0, total: 0, answers })
+    const t = {
+      questions: [mcq('A'), mcq('B')],
+      // An old go got B wrong; the latest got it right. Answers to questions it no longer has are skipped.
+      attempts: [go([answer(0, 1), answer(1, 0)]), go([answer(1, 1), answer(0, 0), answer(7, 1)])]
+    } as unknown as SavedCourseTest
+    const untaken = { questions: [mcq('C')], attempts: [] } as unknown as SavedCourseTest
+    expect(topicScores(testResults([t, untaken]))).toEqual([
+      { topic: 'A', got: 0, of: 1 },
+      { topic: 'B', got: 1, of: 1 }
+    ])
+    // So a cram paper leans on A, and C (never tested) over B.
+    const w = topicWeights(['A', 'B', 'C'], testResults([t, untaken]))
+    expect(w.get('A')!).toBeGreaterThan(w.get('C')!)
+    expect(w.get('C')!).toBeGreaterThan(w.get('B')!)
   })
   it('shares questions out by weight, in course order, and gives essays to the heaviest', () => {
     const w = new Map([
@@ -142,7 +163,9 @@ describe('cram mode and examples kept with the course (mock AI)', () => {
     const first = await cram.writeCramPaper(course.id, { minutes: 30, day: null }, ctx())
     const c1 = cram.getCram(course.id)
     const p1 = c1.papers.find((p) => p.id === first.paperId)!
-    const shape = paperShape(30, ['mcq', 'essay'])
+    // The whole sitting is on the clock unless you leave time to go over it.
+    const shape = paperShape(30, ['mcq', 'essay'], true)
+    expect(p1.answerMinutes).toBe(30)
     expect(p1.answerMinutes).toBe(shape.answerMinutes)
     expect(p1.questions.filter((q) => q.type === 'mcq')).toHaveLength(shape.mcq)
     expect(p1.questions.filter((q) => q.type === 'explain')).toHaveLength(shape.essays.length)

@@ -64,6 +64,7 @@ export const COMMANDS: Command[] = [
   // Go
   { id: 'go.home', label: 'Home', accelerator: 'CmdOrCtrl+1', keys: ['g h'], menu: 'Go', group: 'Go to' },
   { id: 'go.courses', label: 'Courses', keys: ['g c'], menu: 'Go', group: 'Go to' },
+  { id: 'go.tests', label: 'Tests', keys: ['g e'], menu: 'Go', group: 'Go to' },
   { id: 'go.tracker', label: 'Tracker', keys: ['g t'], menu: 'Go', group: 'Go to' },
   { id: 'go.market', label: 'Marketplace', keys: ['g k'], menu: 'Go', group: 'Go to' },
   { id: 'go.profile', label: 'Profile', keys: ['g o'], menu: 'Go', group: 'Go to' },

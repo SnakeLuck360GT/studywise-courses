@@ -22,10 +22,31 @@ export const CARD_COINS_DAILY_MAX = 500
 /** A card turning dark green (green twice while learning it, or green when reviewing a learnt one): CARD_XP, once a card a day, up to CARD_XP_DAILY_MAX cards a day. */
 export const CARD_XP = 1
 export const CARD_XP_DAILY_MAX = 500
-/** Finishing a mock test: a base plus more for the score, once a day per test. A course's test covers more, so pays more. */
-export const TEST_COINS = { week: { base: 10, score: 30 }, course: { base: 25, score: 75 } } as const
-export const testCoins = (kind: 'week' | 'course', score: number, total: number) =>
-  TEST_COINS[kind].base + Math.round(TEST_COINS[kind].score * Math.min(1, Math.max(0, score / Math.max(1, total))))
+/**
+ * Finishing a mock exam (a week's test, a course's test, a cram paper, or a coding test, once a day per course):
+ * coins and experience, a base plus more for the score, once a day per test
+ * (per paper for cram). A course's test covers more, so pays more, but its
+ * score coins are only for your first go at it (a retake has answers you've
+ * seen) and grow with its size up to COURSE_TEST_FULL_MARKS (so a tiny test
+ * pays little). Cram papers can be written on demand, so each pays less, and
+ * only the first CRAM_COIN_PAPERS_PER_DAY of a day pay coins (the rest still
+ * give experience).
+ */
+export type MockKind = 'week' | 'course' | 'cram' | 'code'
+export const TEST_COINS = { week: { base: 10, score: 30 }, course: { base: 15, score: 45 }, cram: { base: 5, score: 20 }, code: { base: 10, score: 30 } } as const
+/** A course's test this many marks or more gets all its score coins. */
+export const COURSE_TEST_FULL_MARKS = 20
+export const TEST_XP = { week: { base: 5, score: 25 }, course: { base: 15, score: 60 }, cram: { base: 10, score: 40 }, code: { base: 10, score: 40 } } as const
+export const CRAM_COIN_PAPERS_PER_DAY = 3
+const byScore = (r: { base: number; score: number }, score: number, total: number) => r.base + Math.round(r.score * Math.min(1, Math.max(0, score / Math.max(1, total))))
+export function testCoins(kind: MockKind, score: number, total: number, o: { retake?: boolean } = {}): number {
+  if (kind !== 'course') return byScore(TEST_COINS[kind], score, total)
+  const r = TEST_COINS.course
+  if (o.retake) return r.base
+  const size = Math.min(1, Math.max(0, total) / COURSE_TEST_FULL_MARKS)
+  return r.base + Math.round(r.score * size * Math.min(1, Math.max(0, score / Math.max(1, total))))
+}
+export const testXp = (kind: MockKind, score: number, total: number) => byScore(TEST_XP[kind], score, total)
 /** Fewer cards than this and finishing a deck review doesn't count (no farming a one-card deck). */
 export const DECK_MIN_REVIEWS = 15
 /** At most this many deck rewards a day, across every deck. */
@@ -515,6 +536,8 @@ export interface ProfileGain {
   pet?: Pet
   achievement?: string
   /** For a daily login: the days in a row, today included. */
+  /** The first day you've ever opened it. */
+  first?: boolean
   streak?: number
 }
 
@@ -548,7 +571,7 @@ export interface Leaderboard {
 export interface ProfileStatsView {
   /** The last 12 weeks, oldest first (ISO weeks, UTC, like the leaderboard). */
   weeks: { week: string; start: string; xp: number; reviews: number; seconds: number }[]
-  xpBySource: { topic: number; week: number; deck: number; cards: number; share: number }
+  xpBySource: { topic: number; week: number; deck: number; cards: number; share: number; test: number }
   coinsBySource: { week: number; deck: number; cards: number; test: number; login: number; level: number; achievement: number; weekly: number; share: number; download: number }
   coinsSpent: number
   eggsBought: number

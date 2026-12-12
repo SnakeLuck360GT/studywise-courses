@@ -20,6 +20,7 @@ import {
   COINS,
   DECK_MIN_REVIEWS,
   DECK_REWARDS_PER_DAY,
+  CRAM_COIN_PAPERS_PER_DAY,
   DEFAULT_PREFS,
   EGGS,
   HATCH_REVIEWS,
@@ -37,6 +38,8 @@ import {
   loginCoins,
   speciesOf,
   testCoins,
+  testXp,
+  type MockKind,
   weekKey,
   weekStart,
   type Egg,
@@ -386,15 +389,29 @@ function reviewed(at: Date, rated: Rated): void {
   tell([...cardCoins(at), ...cardXp(at, rated), ...settle({ nightOwl: h < 4, earlyBird: h >= 5 && h < 7 })])
 }
 
-/** Finished a mock test (a week's or a course's): coins for it, more for a better score, once a day per test. */
-export function testDone(kind: 'week' | 'course', id: string, score: number, total: number): ProfileGain[] {
+/**
+ * Finished a mock exam: a week's test, a course's test, or a cram paper (id is
+ * the course's, and paperId the paper's). Coins and experience for it, more
+ * for a better score, once a day per test (per paper for cram).
+ */
+export function testDone(kind: MockKind, id: string, score: number, total: number, paperId?: string, o: { retake?: boolean } = {}): ProfileGain[] {
   if (!on()) return []
   const pct = Math.round((score / Math.max(1, total)) * 100)
   const name = kind === 'week' ? weekName(id) : ((getDb().prepare('SELECT name FROM courses WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? 'Course')
-  const g = award(`${kind}test:${id}:${localDay(new Date())}`, 'test', `${name} test · ${pct}%`, 0, testCoins(kind, score, total), true)
+  const key = kind === 'cram' ? `cramtest:${paperId ?? id}` : `${kind}test:${id}`
+  const what = kind === 'cram' ? 'cram paper' : kind === 'code' ? 'coding test' : 'test'
+  const today = localDay(new Date())
+  // Past the day's paying cram papers, a paper still gives experience but no coins.
+  const paid = kind !== 'cram' || sum("SELECT COUNT(*) n FROM profile_events WHERE id LIKE ? AND coins > 0", `cramtest:%:${today}`) < CRAM_COIN_PAPERS_PER_DAY
+  const g = award(`${key}:${today}`, 'test', `${name} ${what} · ${pct}%`, testXp(kind, score, total), paid ? testCoins(kind, score, total, o) : 0, true)
   return g ? tell([g, ...settle()]) : []
 }
 onReview(reviewed)
+
+/** Finished a coding test for a course (marked on your device; see @shared/codeTest). */
+export function codeTestDone(courseId: string, score: number, total: number): ProfileGain[] {
+  return testDone('code', courseId, Math.max(0, Math.min(score, total)), total)
+}
 
 /** Found the secret on Home. */
 export function found(): ProfileGain[] {
@@ -522,7 +539,8 @@ export function checkIn(): { gains: ProfileGain[]; caughtUp: { xp: number; coins
   const run = loginDays().includes(dayBefore(today)) ? streak + 1 : 1
   const gains: ProfileGain[] = []
   const g = award(`login:${today}`, 'login', run > 1 ? `Day ${run} in a row` : 'Daily login', 0, loginCoins(run), true)
-  if (g) gains.push({ ...g, streak: run })
+  // The very first day you open it (no login before today): a welcome, not a welcome back.
+  if (g) gains.push({ ...g, streak: run, ...(loginDays().length <= 1 ? { first: true } : {}) })
   // Topics finished on another device and synced here, weeks shared before profiles existed, and walkthroughs done before they paid.
   gains.push(...topicRewards(), ...shareRewards(), ...walkRewards(), ...settle())
   return { gains: tell(gains), caughtUp }
@@ -699,7 +717,7 @@ export function getStats(now = new Date()): ProfileStatsView {
 
   return {
     weeks,
-    xpBySource: { topic: bySource('topic', 'xp'), week: bySource('week', 'xp'), deck: bySource('deck', 'xp'), cards: bySource('learnt', 'xp'), share: bySource('share', 'xp') },
+    xpBySource: { topic: bySource('topic', 'xp'), week: bySource('week', 'xp'), deck: bySource('deck', 'xp'), cards: bySource('learnt', 'xp'), share: bySource('share', 'xp'), test: bySource('test', 'xp') },
     coinsBySource: {
       week: bySource('week', 'coins'),
       deck: bySource('deck', 'coins'),

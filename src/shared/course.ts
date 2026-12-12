@@ -4,7 +4,7 @@ import { normalizeAnswer, blankMatches, markInCode, verdictFor } from './marking
 import type { BlankSegment } from './blanks'
 import type { LearnQuestion, LearnAnswer, Mark } from './questions'
 import type { Thresholds } from './types'
-import type { Walkthrough } from './walkthrough'
+import { AiExercise, ExampleDb, type Exercise, type Walkthrough } from './walkthrough'
 import type { Cram } from './cram'
 
 // Courses: an outline of topics, each topic a run of short sections
@@ -34,7 +34,15 @@ const extra = { hint: z.string().default(''), why: z.string().default('') }
 // Kept loose on purpose: one bad question shouldn't throw away a whole topic.
 // sanitizeQuestion() drops the ones that can't be used.
 export const CourseQuestion = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('mcq'), q: z.string(), options: z.array(z.string()), answer: z.number().int(), ...extra }),
+  z.object({
+    type: z.literal('mcq'),
+    q: z.string(),
+    options: z.array(z.string()),
+    answer: z.number().int(),
+    /** Select all that apply: every right option (two or more), with answer the first of them. Missing for one right answer. */
+    answers: z.array(z.number().int()).optional(),
+    ...extra
+  }),
   z.object({ type: z.literal('true_false'), q: z.string(), answer: z.boolean(), ...extra }),
   z.object({ type: z.literal('fill_blank'), text: z.string(), ...extra }),
   z.object({
@@ -128,6 +136,8 @@ export const AiWeekTest = z.object({
         q: z.string(),
         options: z.array(z.string()),
         answer: z.number().int(),
+        /** Select all that apply: the indexes of every right option. Empty when just one is right. */
+        answers: z.array(z.number().int()).default([]),
         hint: z.string().default(''),
         why: z.string().default(''),
         /** The topic it tests, by title. */
@@ -145,16 +155,16 @@ export type AiWeekTest = z.infer<typeof AiWeekTest>
  * questions are written.
  */
 export const AiCourseTestPlan = z.object({
-  style: z.object({ mcq: z.string().default(''), essay: z.string().default('') }).default({ mcq: '', essay: '' }),
+  style: z.object({ mcq: z.string().default(''), essay: z.string().default(''), code: z.string().default('') }).default({ mcq: '', essay: '', code: '' }),
   questions: z
     .array(
       z.object({
-        kind: z.enum(['mcq', 'essay']),
+        kind: z.enum(['mcq', 'essay', 'code']),
         /** The topic it tests, by title (or several, for a question that links topics). */
         topic: z.string().default(''),
         /** What it'll ask about, in a line. */
         focus: z.string(),
-        /** Marks it's worth: 1 for multiple choice, the mark scheme's points for an essay. */
+        /** Marks it's worth: 1 for multiple choice, the mark scheme's points for an essay, 1–10 for code. */
         marks: z.number().int().default(1)
       })
     )
@@ -172,6 +182,8 @@ export const AiCourseTest = z.object({
           q: z.string(),
           options: z.array(z.string()),
           answer: z.number().int(),
+          /** Select all that apply: the indexes of every right option. Empty when just one is right. */
+          answers: z.array(z.number().int()).default([]),
           hint: z.string().default(''),
           why: z.string().default(''),
           topic: z.string().default('')
@@ -185,10 +197,21 @@ export const AiCourseTest = z.object({
           points: z.array(z.string()),
           hint: z.string().default(''),
           topic: z.string().default('')
+        }),
+        z.object({
+          type: z.literal('code'),
+          /** The language it's in, as the course's code is. */
+          language: z.string().default(''),
+          /** Write, fix, fill in or predict: as in a coding walkthrough. */
+          exercise: AiExercise,
+          marks: z.number().int().default(2),
+          topic: z.string().default('')
         })
       ])
     )
-    .min(1)
+    .min(1),
+  /** The example databases the coding questions use (SQL, MongoDB and the like). */
+  databases: z.array(ExampleDb).optional()
 })
 export type AiCourseTest = z.infer<typeof AiCourseTest>
 
@@ -367,11 +390,12 @@ export interface WeekTest {
 // course, written to look like example questions you give. Claude plans the
 // test first; you change the plan; then the questions are written.
 
-export const COURSE_TEST_KINDS = ['mcq', 'essay'] as const
+export const COURSE_TEST_KINDS = ['mcq', 'essay', 'code'] as const
 export type CourseTestKind = (typeof COURSE_TEST_KINDS)[number]
 export const COURSE_TEST_KIND_INFO: Record<CourseTestKind, { label: string; short: string; about: string }> = {
   mcq: { label: 'Multiple choice', short: 'MCQ', about: 'Marked straight away, one mark each.' },
-  essay: { label: 'Essay questions', short: 'Essay', about: 'Written answers, marked by Claude against a mark scheme.' }
+  essay: { label: 'Essay questions', short: 'Essay', about: 'Written answers, marked by Claude against a mark scheme.' },
+  code: { label: 'Coding questions', short: 'Code', about: 'Write, fix, fill in or predict code. Marked by running it when the code add-on is installed.' }
 }
 export const isCourseTestKind = (v: unknown): v is CourseTestKind => typeof v === 'string' && (COURSE_TEST_KINDS as readonly string[]).includes(v)
 
@@ -383,7 +407,9 @@ export const COURSE_TEST_LEVEL_INFO: Record<CourseTestLevel, { label: string; ab
   ...WEEK_TEST_INFO
 }
 
-export const COURSE_TEST_MAX = { mcq: 60, essay: 10, marks: 25 } as const
+export const COURSE_TEST_MAX = { mcq: 60, essay: 10, code: 20, marks: 25 } as const
+/** What a coding question can be worth. */
+export const CODE_MARKS = { min: 1, max: 10, usual: 3 } as const
 /** Example questions sent with the plan and the writing, at most (they're for style, not content). */
 export const COURSE_TEST_EXAMPLE_CHARS = 60_000
 
@@ -392,6 +418,8 @@ export interface CourseTestSetup {
   kinds: CourseTestKind[]
   mcqCount: number
   essayCount: number
+  /** Coding questions (missing on setups from before they could be asked). */
+  codeCount?: number
   difficulty: CourseTestLevel
   /** The weeks it covers; empty for every week with topics. */
   weekIds: string[]
@@ -410,6 +438,7 @@ export const defaultCourseTestSetup = (): CourseTestSetup => ({
   kinds: ['mcq'],
   mcqCount: 20,
   essayCount: 2,
+  codeCount: 4,
   difficulty: 'medium',
   weekIds: [],
   examples: '',
@@ -424,7 +453,7 @@ export interface CourseTestPlanItem {
   marks: number
 }
 export interface CourseTestPlan {
-  style: { mcq: string; essay: string }
+  style: { mcq: string; essay: string; code?: string }
   questions: CourseTestPlanItem[]
   planned_at: string
 }
@@ -436,7 +465,25 @@ export interface CourseTestDraft {
 }
 
 export type CourseTestEssay = Extract<CourseQuestion, { type: 'explain' }> & { topic?: string }
-export type CourseTestQuestion = WeekTestQuestion | CourseTestEssay
+/**
+ * A coding question: an exercise like a walkthrough's (write, fix, fill in,
+ * predict or from scratch), in a language, with any example databases it
+ * runs on. Marked on the device: run and compared with the answer when the
+ * add-on for the language is there, otherwise checked for its key parts.
+ */
+export interface CourseTestCode {
+  type: 'code'
+  /** The task, for lists and the mistake log. */
+  q: string
+  language: string
+  exercise: Exercise
+  databases?: ExampleDb[]
+  marks: number
+  hint?: string
+  topic?: string
+}
+export type CourseTestQuestion = WeekTestQuestion | CourseTestEssay | CourseTestCode
+export const isCodeQuestion = (q: { type: string }): q is CourseTestCode => q.type === 'code'
 
 /** A course's one test, as kept before every test was (courses.test): now the first of its kept tests (see courseTests.ts). */
 export interface CourseTest {
@@ -448,28 +495,37 @@ export interface CourseTest {
 }
 
 /** What a question in the test is worth. */
-export const courseTestMarks = (q: CourseTestQuestion): number => (q.type === 'explain' ? explainMarks(q) : 1)
+export const courseTestMarks = (q: CourseTestQuestion): number =>
+  q.type === 'explain' ? explainMarks(q) : q.type === 'code' ? Math.max(CODE_MARKS.min, Math.min(CODE_MARKS.max, Math.round(q.marks) || 1)) : 1
 
-/** "20 multiple choice and 2 essays · 28 marks" */
+/** "a, b and c" */
+export const listWords = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? ''))
+
+/** "20 multiple choice, 3 coding and 2 essays · 28 marks" */
 export function courseTestSummary(t: Pick<CourseTest, 'questions'>): string {
   const mcq = t.questions.filter((q) => q.type === 'mcq').length
-  const essay = t.questions.length - mcq
+  const code = t.questions.filter((q) => q.type === 'code').length
+  const essay = t.questions.length - mcq - code
   const marks = t.questions.reduce((n, q) => n + courseTestMarks(q), 0)
-  const kinds = [mcq ? `${mcq} multiple choice` : '', essay ? `${essay} essay${essay === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')
+  const kinds = listWords([mcq ? `${mcq} multiple choice` : '', code ? `${code} coding` : '', essay ? `${essay} essay${essay === 1 ? '' : 's'}` : ''].filter(Boolean))
   return `${kinds} · ${marks} mark${marks === 1 ? '' : 's'}`
 }
 
 /** The plan's count of each kind, and its marks in total. */
-export function planTotals(plan: Pick<CourseTestPlan, 'questions'>): { mcq: number; essay: number; marks: number } {
+export function planTotals(plan: Pick<CourseTestPlan, 'questions'>): { mcq: number; essay: number; code: number; marks: number } {
   const mcq = plan.questions.filter((q) => q.kind === 'mcq').length
-  const essays = plan.questions.filter((q) => q.kind === 'essay')
-  return { mcq, essay: essays.length, marks: mcq + essays.reduce((n, q) => n + Math.max(1, q.marks), 0) }
+  const rest = plan.questions.filter((q) => q.kind !== 'mcq')
+  return { mcq, essay: rest.filter((q) => q.kind === 'essay').length, code: rest.filter((q) => q.kind === 'code').length, marks: mcq + rest.reduce((n, q) => n + Math.max(1, q.marks), 0) }
 }
 
 /** The kinds picked, and how many of each are asked for (zero for a kind not picked). */
-export function courseTestCounts(s: Pick<CourseTestSetup, 'kinds' | 'mcqCount' | 'essayCount'>): { mcq: number; essay: number } {
+export function courseTestCounts(s: Pick<CourseTestSetup, 'kinds' | 'mcqCount' | 'essayCount' | 'codeCount'>): { mcq: number; essay: number; code: number } {
   const clamp = (n: number, max: number) => Math.max(0, Math.min(max, Math.round(Number(n) || 0)))
-  return { mcq: s.kinds.includes('mcq') ? clamp(s.mcqCount, COURSE_TEST_MAX.mcq) : 0, essay: s.kinds.includes('essay') ? clamp(s.essayCount, COURSE_TEST_MAX.essay) : 0 }
+  return {
+    mcq: s.kinds.includes('mcq') ? clamp(s.mcqCount, COURSE_TEST_MAX.mcq) : 0,
+    essay: s.kinds.includes('essay') ? clamp(s.essayCount, COURSE_TEST_MAX.essay) : 0,
+    code: s.kinds.includes('code') ? clamp(s.codeCount ?? 4, COURSE_TEST_MAX.code) : 0
+  }
 }
 
 /** Every example question you gave, typed and from files, as one block for the prompts ('' for none). */
@@ -870,8 +926,15 @@ export function sanitizeQuestion(q: CourseQuestion): CourseQuestion | null {
   switch (q.type) {
     case 'mcq': {
       const options = q.options.map(t).filter(Boolean)
-      if (!t(q.q) || options.length < 2 || options.length !== q.options.length || q.answer < 0 || q.answer >= options.length) return null
-      return { ...q, options }
+      if (!t(q.q) || options.length < 2 || options.length !== q.options.length) return null
+      // Select all that apply: two or more right options, kept in order with answer the first.
+      const many = [...new Set((q.answers ?? []).filter((k) => Number.isInteger(k) && k >= 0 && k < options.length))].sort((a, b) => a - b)
+      if (many.length >= 2) return { ...q, options, answer: many[0], answers: many }
+      const answer = many.length === 1 ? many[0] : q.answer
+      if (answer < 0 || answer >= options.length) return null
+      const one = { ...q, options, answer }
+      delete one.answers
+      return one
     }
     case 'true_false':
       return t(q.q) ? q : null
@@ -930,9 +993,32 @@ export function shuffleOptions(options: string[], answer: number, rand: () => nu
   return { options: order.map((i) => options[i]), answer: order.indexOf(answer) }
 }
 
+type McqQuestion = Extract<CourseQuestion, { type: 'mcq' }>
+
+/** A multiple choice question's right options: one, or every one for select all that apply. */
+export const mcqAnswers = (q: Pick<McqQuestion, 'answer' | 'answers'>): number[] => (q.answers && q.answers.length > 1 ? q.answers : [q.answer])
+/** A select-all-that-apply question (more than one right option). */
+export const isMultiSelect = (q: { type: string; answers?: number[] }): boolean => q.type === 'mcq' && (q.answers?.length ?? 0) > 1
+
+/** The question with its options shown in `order` (order[k] is the original option shown k-th), right answers following them. */
+export function reorderMcq<T extends Pick<McqQuestion, 'options' | 'answer' | 'answers'>>(q: T, order: number[]): T {
+  if (order.length !== q.options.length) return q
+  const answers = q.answers && q.answers.length > 1 ? q.answers.map((k) => order.indexOf(k)).sort((a, b) => a - b) : undefined
+  return { ...q, options: order.map((k) => q.options[k]), answer: answers ? answers[0] : order.indexOf(q.answer), ...(answers ? { answers } : {}) }
+}
+
+function shuffled(n: number, rand: () => number): number[] {
+  const order = Array.from({ length: n }, (_, i) => i)
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  return order
+}
+
 /** Every multiple-choice question with its options shuffled, and each spot-the-wrong-word question at one of its versions. */
 export function shuffleMcqs(qs: CourseQuestion[], rand: () => number = Math.random): CourseQuestion[] {
-  return qs.map((q) => (q.type === 'mcq' ? { ...q, ...shuffleOptions(q.options, q.answer, rand) } : q.type === 'wrong_word' ? pickWrongWord(q, rand) : q))
+  return qs.map((q) => (q.type === 'mcq' ? reorderMcq(q, shuffled(q.options.length, rand)) : q.type === 'wrong_word' ? pickWrongWord(q, rand) : q))
 }
 
 export type WrongWordVersion = { text: string; wrong: string; correct: string }
@@ -972,6 +1058,7 @@ export function moveAnswer(options: string[], answer: number, rand: () => number
 
 /** The same course question with its answers in new places, for when it comes back. */
 export function reshuffleQuestion(q: CourseQuestion, rand: () => number = Math.random): CourseQuestion {
+  if (q.type === 'mcq' && isMultiSelect(q)) return reorderMcq(q, shuffled(q.options.length, rand))
   return q.type === 'mcq' ? { ...q, ...moveAnswer(q.options, q.answer, rand) } : q.type === 'wrong_word' ? pickWrongWord(q, rand, true) : q
 }
 
@@ -1009,7 +1096,14 @@ export function tokenIs(token: string, word: string): boolean {
 // ---------------------------------------------------------------------------
 // Rendering with the Learn components
 
-export type CourseAnswer = LearnAnswer | { type: 'wrong_word'; index: number } | { type: 'order'; order: number[] }
+/** What you put for a coding question: your code, the blanks you filled in, or the output you predicted. */
+export interface CodeQuestionAnswer {
+  type: 'code'
+  code: string
+  blanks: string[]
+  output: string
+}
+export type CourseAnswer = LearnAnswer | { type: 'wrong_word'; index: number } | { type: 'order'; order: number[] } | { type: 'multi_select'; indices: number[] } | CodeQuestionAnswer
 
 /** The six types that map straight onto an existing Learn question component. */
 export function asLearnQuestion(q: CourseQuestion, id: string): LearnQuestion | null {
@@ -1055,6 +1149,13 @@ export function questionHints(q: CourseQuestion): string[] {
 
 /** Mark everything except explain (which goes to Claude). */
 export function markCourseAnswer(q: CourseQuestion, a: CourseAnswer, t?: Thresholds): Mark | null {
+  if (q.type === 'mcq' && isMultiSelect(q)) {
+    // Right only when you pick every right option and nothing else.
+    const picked = a.type === 'multi_select' ? [...new Set(a.indices)] : a.type === 'multiple_choice' ? [a.index] : []
+    const right = mcqAnswers(q)
+    const ok = picked.length === right.length && right.every((k) => picked.includes(k))
+    return { score: ok ? 10 : 0, verdict: ok ? 'correct' : 'wrong', by: 'code' }
+  }
   switch (q.type) {
     case 'wrong_word': {
       if (a.type !== 'wrong_word') throw new Error('Answer does not match the question')
@@ -1111,7 +1212,7 @@ export function questionText(q: CourseQuestion): string {
 export function expectedText(q: CourseQuestion): string {
   switch (q.type) {
     case 'mcq':
-      return q.options[q.answer] ?? ''
+      return mcqAnswers(q).map((k) => q.options[k] ?? '').join('; ')
     case 'true_false':
       return q.answer ? 'True' : 'False'
     case 'fill_blank':

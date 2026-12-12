@@ -365,4 +365,19 @@ describe('end-of-course tests on the marketplace', () => {
     expect(t.setup.weekIds).toEqual([w3.id])
     expect(mct.addSharedTests(course.id, undefined)).toBe(0)
   })
+
+  it('remembers which marketplace tests and papers you added, until you delete them', () => {
+    const course = svc.createCourse({ name: 'Added into', level: '' })
+    const test = { id: 't1', name: 'Test 1', written_at: '2026-01-01T00:00:00.000Z', questions: [mcq('Added', 1)] }
+    const paper = { id: 'p1', name: '30-minute paper', kind: 'cram', cram: { minutes: 30, answerMinutes: 30 }, written_at: '2026-01-01T00:00:00.000Z', questions: [mcq('Paper', 2)] }
+    expect(mct.addedCourseTests('market-1')).toEqual({})
+    mct.addSharedTests(course.id, [test, paper], 'alex')
+    mct.recordTestCopy('market-1', 't1', 'alex', course.id, test.questions)
+    mct.recordTestCopy('market-1', 'p1', 'alex', course.id, paper.questions)
+    mct.recordTestCopy('market-2', 't9', 'sam', course.id, [mcq('Never added', 1)])
+    expect(mct.addedCourseTests('market-1')).toEqual({ 't1:alex': course.id, 'p1:alex': course.id })
+    expect(mct.addedCourseTests('market-2')).toEqual({})
+    store.deleteTest(store.listTests(course.id).find((t) => t.name === 'Test 1')!.id)
+    expect(mct.addedCourseTests('market-1')).toEqual({ 'p1:alex': course.id })
+  })
 })

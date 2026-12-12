@@ -11,8 +11,11 @@ import { api } from './api'
 export const useMarketNews = create<{ news: MarketNews | null }>(() => ({ news: null }))
 
 let running: Promise<void> | null = null
+let queued: Promise<void> | null = null
 export function refreshMarketNews(): Promise<void> {
-  running ??= api.market
+  // One already going may have started before what changed (a week added, a course seen): another follows it.
+  if (running) return (queued ??= running.then(() => ((queued = null), refreshMarketNews())))
+  running = api.market
     .news()
     .then((news) => useMarketNews.setState({ news }))
     // No marketplace, or it can't be reached: no badge rather than an error.

@@ -36,6 +36,8 @@ import { Notes } from './pages/Notes'
 import { Jobs } from './pages/Jobs'
 import { Courses, NewCourseModal } from './pages/Courses'
 import { Tracker } from './pages/Tracker'
+import { TestsPage } from './pages/Tests'
+import { CodeTestPage } from './pages/CodeTest'
 import { Market } from './pages/Market'
 import { MarketMatchesHost } from './components/MarketMatches'
 import { JobDock } from './components/JobLive'
@@ -45,6 +47,7 @@ import { CoursePage } from './pages/Course'
 import { WeekPage } from './pages/Week'
 import { IS_MOBILE, PHONE_UI } from './lib/platform'
 import { PERFORMANCE_SETTING, PET_IN_BAR_SETTING, applyPerformance, isPerformanceMode } from './lib/performance'
+import { TOP_BAR_SETTING, cleanTopBar } from '@shared/topBar'
 import { AWAY_REMINDER_SETTING } from './lib/awayReminder'
 import { offerCloudSync } from './components/PhoneSync'
 import { MobileTopBar, MobileTabBar, MobileOnboarding, STUDY_ROUTES } from './components/MobileShell'
@@ -108,7 +111,7 @@ export function App() {
       const s = await api.settings.all()
       if (s[OFFLINE_SETTING] === true) useStore.getState().setOffline(true, { save: false, quiet: true })
       applyPerformance(isPerformanceMode(s[PERFORMANCE_SETTING]) ? s[PERFORMANCE_SETTING] : 'off')
-      useStore.setState({ petInBar: s[PET_IN_BAR_SETTING] !== false, awayReminder: s[AWAY_REMINDER_SETTING] !== false })
+      useStore.setState({ petInBar: s[PET_IN_BAR_SETTING] !== false, awayReminder: s[AWAY_REMINDER_SETTING] !== false, topBar: cleanTopBar(s[TOP_BAR_SETTING]) })
       const t = (s['ui.theme'] as Theme) ?? 'system'
       setTheme(t)
       applyTheme(t)
@@ -315,6 +318,7 @@ export function App() {
       'go.home': () => go({ name: 'home' }),
       'go.decks': () => go({ name: 'decks' }),
       'go.courses': () => go({ name: 'courses' }),
+      'go.tests': () => go({ name: 'tests' }),
       'go.tracker': () => go({ name: 'tracker' }),
       'go.market': () => go({ name: 'market' }),
       'go.profile': () => go({ name: 'profile' }),
@@ -491,7 +495,7 @@ export function App() {
       {!studying && <UpdateBanner />}
       {!studying && <AnnouncementBanner />}
       <main className="relative min-h-0 flex-1">
-        <div key={pageKey} className={cx('page-in absolute inset-0 overflow-y-auto', !PHONE_UI && '[scrollbar-gutter:stable_both-edges]')}>
+        <div key={pageKey} className={cx('page-in absolute inset-0 overflow-y-auto', PHONE_UI ? 'overflow-x-hidden overscroll-x-none' : '[scrollbar-gutter:stable_both-edges]')}>
           {!ready ? (
             <div className="grid h-full place-items-center">
               <Spinner className="size-6 text-muted" />
@@ -574,6 +578,10 @@ function Page({ route }: { route: Route }) {
       return <Courses />
     case 'tracker':
       return <Tracker />
+    case 'tests':
+      return <TestsPage key={route.courseId ?? ''} courseId={route.courseId} />
+    case 'codetest':
+      return <CodeTestPage key={route.courseId} courseId={route.courseId} />
     case 'market':
       return <Market key={route.courseId ?? ''} courseId={route.courseId} />
     case 'course':
@@ -585,7 +593,7 @@ function Page({ route }: { route: Route }) {
     case 'coursetest':
       return <CourseTestPage key={`${route.courseId}:${route.tab ?? ''}:${route.testId ?? ''}`} courseId={route.courseId} tab={route.tab} testId={route.testId} />
     case 'cram':
-      return <CramPage key={route.courseId} courseId={route.courseId} />
+      return <CramPage key={`${route.courseId}:${route.paperId ?? ''}:${route.view ?? ''}`} courseId={route.courseId} paperId={route.paperId} open={route.view} from={route.from} />
     case 'walkthrough':
       return <WalkthroughPage key={route.topicId ?? route.weekId} courseId={route.courseId} weekId={route.weekId} topicId={route.topicId} />
     case 'topic':
