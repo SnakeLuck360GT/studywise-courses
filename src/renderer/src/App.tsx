@@ -236,6 +236,14 @@ export function App() {
             const topicId = j.meta?.topicId ? String(j.meta.topicId) : undefined
             if (first) toast(`${j.title.replace(/^Walkthrough: /, '')}: coding walkthrough ready${n ? ` (${n} steps)` : ''}`, 'good', st.route.name === 'walkthrough' || !weekId ? undefined : { label: 'Open', run: () => st.go({ name: 'walkthrough', courseId, weekId, ...(topicId ? { topicId } : {}) }) })
           }
+          if (j.kind === 'course_code_test') {
+            if (j.status !== 'done' || first) st.bump()
+            const r = j.result as { testId?: string; questions?: number } | null
+            const courseId = String(j.meta?.courseId ?? '')
+            const testId = r?.testId ?? (typeof j.meta?.testId === 'string' ? j.meta.testId : '')
+            const here = st.route.name === 'codetest' && st.route.courseId === courseId
+            if (first) toast(`${j.title.replace(/^Coding test: /, '')}: coding test ready${r?.questions ? ` (${r.questions} question${r.questions === 1 ? '' : 's'})` : ''}`, 'good', here || !testId ? undefined : { label: 'Open', run: () => st.go({ name: 'codetest', courseId, testId }) })
+          }
           if (j.kind === 'course_week_test') {
             if (j.status !== 'done' || first) st.bump()
             const n = (j.result as { questions?: number } | null)?.questions
@@ -581,7 +589,7 @@ function Page({ route }: { route: Route }) {
     case 'tests':
       return <TestsPage key={route.courseId ?? ''} courseId={route.courseId} />
     case 'codetest':
-      return <CodeTestPage key={route.courseId} courseId={route.courseId} />
+      return <CodeTestPage key={`${route.courseId}:${route.testId ?? ''}:${route.attemptId ?? ''}`} courseId={route.courseId} testId={route.testId} attemptId={route.attemptId} />
     case 'market':
       return <Market key={route.courseId ?? ''} courseId={route.courseId} />
     case 'course':

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, ClipboardCheck, CodeXml, FileText, Flame, GraduationCap, ListChecks, Play, Plus, RotateCcw } from 'lucide-react'
+import { ArrowRight, ClipboardCheck, CodeXml, FileText, Flame, GraduationCap, History, ListChecks, Play, Plus, RotateCcw } from 'lucide-react'
 import type { CourseFull } from '@shared/course'
 import { TopicMap } from '../components/TopicMap'
-import { CODE_TESTS_SETTING, cleanCodeTests, codeSources, codeTestSummary, type CodeTestGo } from '@shared/codeTest'
+import { CODE_TESTS_SETTING, CODE_TEST_LEVEL_INFO, cleanCodeTests, codeTestSummary, savedCodeTestSummary, type CodeTestGo, type SavedCodeTest } from '@shared/codeTest'
 import { api, errorText } from '../lib/api'
 import { useStore } from '../lib/store'
-import { IS_SITE } from '../lib/platform'
+import { IS_MOBILE, IS_SITE } from '../lib/platform'
 import { Shell, PageTitle } from '../components/Shell'
+import { CodeTestHistory, openCodeTest } from '../components/CodeTestHistory'
 import { Button, Card, Empty, Select, cx } from '../components/ui'
 
 // Every course's tests in one place: end-of-course tests, end-of-week tests,
@@ -65,6 +66,8 @@ export function TestsPage({ courseId }: { courseId?: string }) {
   const version = useStore((s) => s.version)
   const [courses, setCourses] = useState<CourseFull[] | null>(null)
   const [codeGoes, setCodeGoes] = useState<Record<string, CodeTestGo[]>>({})
+  const [codeTests, setCodeTests] = useState<Record<string, SavedCodeTest[]>>({})
+  const [history, setHistory] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pick, setPick] = useState(courseId ?? '')
 
@@ -73,9 +76,11 @@ export function TestsPage({ courseId }: { courseId?: string }) {
     Promise.all([api.courses.list(), api.settings.all()])
       .then(async ([list, settings]) => {
         const full = await Promise.all(list.map((c) => api.courses.get({ id: c.id }).catch(() => null)))
+        const code = await Promise.all(list.map((c) => api.courses.codeTests({ courseId: c.id }).catch((): SavedCodeTest[] => [])))
         if (!live) return
         setCourses(full.filter((c): c is CourseFull => !!c))
         setCodeGoes(cleanCodeTests(settings[CODE_TESTS_SETTING]))
+        setCodeTests(Object.fromEntries(list.map((c, i) => [c.id, code[i]])))
       })
       .catch((e) => live && setError(errorText(e)))
     return () => {
@@ -103,19 +108,20 @@ export function TestsPage({ courseId }: { courseId?: string }) {
   const all = shown.map((c) => {
     const weekTests = c.weeks.filter((w) => w.test?.questions.length)
     const papers = c.cram?.papers ?? []
-    const code = codeSources(c.weeks)
+    const code = codeTests[c.id] ?? []
     return { c, weekTests, papers, code, goes: codeGoes[c.id] }
   })
-  const latest = all.flatMap(({ c, weekTests, papers, goes }) => [
+  const latest = all.flatMap(({ c, weekTests, papers, code, goes }) => [
     ...c.tests.map((t) => t.last),
     ...weekTests.map((w) => w.test!.last),
     ...papers.map((p) => p.result),
+    ...code.map((t) => t.attempts.at(-1)),
     ...(goes?.length ? [goes.at(-1)!] : [])
   ]).filter((x): x is { score: number; total: number; at: string } => !!x)
   const avg = latest.length ? Math.round(latest.reduce((n, x) => n + x.score / Math.max(1, x.total), 0) / latest.length * 100) : null
   const thisWeek = latest.filter((x) => Date.now() - new Date(x.at).getTime() < 7 * 86_400_000).length
   const toRevise = all.reduce((n, { c }) => n + c.tests.reduce((m, t) => m + t.to_revise, 0), 0)
-  const ready = all.reduce((n, { c, weekTests, papers, code }) => n + c.tests.length + weekTests.length + papers.length + (code.length ? 1 : 0), 0)
+  const ready = all.reduce((n, { c, weekTests, papers, code }) => n + c.tests.length + weekTests.length + papers.length + code.length, 0)
 
   return (
     <Shell wide>
@@ -134,7 +140,7 @@ export function TestsPage({ courseId }: { courseId?: string }) {
           )
         }
       >
-        Every test for your courses in one place: end-of-course tests, week tests, cram papers and coding tests made from your walkthroughs.
+        Every test for your courses in one place: end-of-course tests, week tests, cram papers and coding tests Claude writes from your weeks, marked by running your code.
       </PageTitle>
 
       {!courses.length ? (
@@ -272,13 +278,18 @@ export function TestsPage({ courseId }: { courseId?: string }) {
                     <Section
                       icon={<CodeXml className="size-4" />}
                       title="Coding tests"
-                      count={code.length ? `${code.length} questions to draw from` : undefined}
+                      count={code.length ? String(code.length) : undefined}
                       footer={
                         <Footer>
                           {[
-                            code.length > 0 && (
-                              <Button key="start" size="sm" variant="primary" onClick={() => go({ name: 'codetest', courseId: c.id })}>
-                                <Play className="size-4" /> Start a coding test
+                            !IS_MOBILE && c.weeks.length > 0 && (
+                              <Button key="new" size="sm" variant={code.length ? 'outline' : 'primary'} onClick={() => go({ name: 'codetest', courseId: c.id })}>
+                                <Plus className="size-4" /> New coding test
+                              </Button>
+                            ),
+                            (code.length > 0 || codeSum.goes > 0) && (
+                              <Button key="all" size="sm" variant="ghost" onClick={() => setHistory(c.id)}>
+                                <History className="size-4" /> All coding tests
                               </Button>
                             )
                           ]}
@@ -286,26 +297,34 @@ export function TestsPage({ courseId }: { courseId?: string }) {
                       }
                     >
                       {code.length ? (
-                        codeSum.last ? (
-                          <div className="flex flex-col">
-                            {(goes ?? [])
-                              .slice(-4)
-                              .reverse()
-                              .map((g) => (
-                                <div key={g.id} className="flex items-center gap-3 border-t border-line py-2.5 text-[0.88rem] first:border-t-0">
-                                  <span className={cx('w-12 font-semibold tabular', tone(pct(g)))}>{pct(g)}%</span>
-                                  <span className="text-muted tabular">
-                                    {g.score} of {g.total} right{g.minutes ? ` · ${g.minutes} min` : ''}
-                                  </span>
-                                  <span className="ml-auto text-muted">{new Date(g.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
-                                </div>
-                              ))}
-                          </div>
-                        ) : (
-                          <p className="py-2 text-[0.88rem] text-muted">Questions from your walkthroughs against the clock, marked by running your code with the code add-ons.</p>
-                        )
+                        code.slice(0, 4).map((t) => {
+                          const sum = savedCodeTestSummary(t)
+                          return (
+                            <Row
+                              key={t.id}
+                              title={t.name}
+                              sub={`${t.questions.length} question${t.questions.length === 1 ? '' : 's'} · ${CODE_TEST_LEVEL_INFO[t.setup.difficulty].label} · ${new Date(t.written_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`}
+                              last={pct(sum.last)}
+                              best={pct(sum.best)}
+                              action={{ label: t.progress ? 'Carry on' : sum.goes ? 'Again' : 'Sit it', primary: !!t.progress, run: () => openCodeTest(c.id, t.id, t.progress ? 'resume' : undefined) }}
+                            />
+                          )
+                        })
                       ) : (
-                        <p className="py-2 text-[0.88rem] text-muted">{c.code_lang === null ? 'For coding courses: they come from coding walkthroughs.' : IS_SITE ? 'Coding walkthroughs are written in the Studywise app. Once one syncs here, test yourself on it.' : 'Write a coding walkthrough from a week’s page, then test yourself on it here.'}</p>
+                        <p className="py-2 text-[0.88rem] text-muted">
+                          {!c.weeks.length
+                            ? 'Add weeks to the course first: a coding test is written from them.'
+                            : c.code_lang === null
+                              ? 'For coding courses: Claude writes a test from the weeks you pick, marked by running your code.'
+                              : IS_MOBILE
+                                ? 'Coding tests are written in the Studywise desktop app. Once one syncs here, sit it here.'
+                                : 'None yet. Claude writes one from the weeks you pick, at the level you want, marked by running your code.'}
+                          {codeSum.last && (
+                            <span className={cx('mt-1 block', tone(pct(codeSum.last)))}>
+                              Older goes: {codeSum.goes}, last {pct(codeSum.last)}%{codeSum.best && pct(codeSum.best) !== pct(codeSum.last) ? `, best ${pct(codeSum.best)}%` : ''}
+                            </span>
+                          )}
+                        </p>
                       )}
                     </Section>
                   </div>
@@ -321,6 +340,7 @@ export function TestsPage({ courseId }: { courseId?: string }) {
           </div>
         </>
       )}
+      <CodeTestHistory courseId={history ?? ''} open={!!history} onClose={() => setHistory(null)} />
     </Shell>
   )
 }

@@ -40,7 +40,9 @@ export const SYNC_TABLES: SyncTable[] = [
   // Example questions kept with a course (for its test and cram papers); screenshots are data URLs, so they sync like any row.
   { name: 'course_examples', pk: ['id'], since: 25 },
   // End-of-course tests you keep, each with your goes at it and a go in progress (so you can carry on on another device).
-  { name: 'course_tests', pk: ['id'], since: 26 }
+  { name: 'course_tests', pk: ['id'], since: 26 },
+  // Coding tests Claude wrote, each with your goes at it and a go in progress.
+  { name: 'code_tests', pk: ['id'], since: 28 }
 ]
 
 /**

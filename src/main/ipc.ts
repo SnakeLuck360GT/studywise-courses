@@ -37,6 +37,7 @@ import * as marketFill from './services/marketFill'
 import * as deadlines from './services/deadlines'
 import * as usageEstimate from './services/usageEstimate'
 import * as walk from './services/walkthrough'
+import * as codeTests from './services/codeTests'
 import * as codeAddons from './services/codeAddons'
 import * as profile from './services/profile'
 import * as profileBoard from './services/profileBoard'
@@ -45,6 +46,7 @@ import { REFACTOR_REQUEST_MAX } from '@shared/refactor'
 import { runCode } from './codeRun'
 import { CODE_ADDON_IDS, addonFor } from '@shared/codeAddons'
 import { CARD_CUTS, COURSE_FOCUSES, COURSE_TEST_KINDS, COURSE_TEST_LEVELS, COURSE_TEST_MAX, CourseQuestion, NOTE_LEVELS, QUICK_MINUTES, WEEK_TEST_LEVELS } from '@shared/course'
+import { CODE_TEST_KINDS, CODE_TEST_LEVELS, CODE_TEST_SIZES, CODE_TEST_TIMES } from '@shared/codeTest'
 import * as io from './importexport'
 import { backupLibrary, restoreLibrary } from './backup'
 import * as library from './library'
@@ -118,6 +120,39 @@ const testProgress = z
     slots: z.record(z.string(), z.object({ answer: z.any().nullable(), mark: z.any().nullable(), hint: z.boolean().default(false), guessed: z.boolean().default(false) }))
   })
   .refine((p) => JSON.stringify(p).length < 2_000_000, 'That go is too big to save.')
+/** What a coding test is written from: the weeks, kinds, size, time and difficulty, and whether to copy your coding examples. */
+const codeTestSetup = z.object({
+  weekIds: z.array(id).max(200),
+  kinds: z.array(z.enum(CODE_TEST_KINDS)).min(1).max(CODE_TEST_KINDS.length),
+  count: z.number().int().min(1).max(CODE_TEST_SIZES.at(-1)!),
+  minutes: z.number().int().min(0).max(CODE_TEST_TIMES.at(-1)!),
+  difficulty: z.enum(CODE_TEST_LEVELS),
+  examples: z.boolean().default(false),
+  instructions: z.string().max(4000).default('')
+})
+const codeAnswer = z.object({ code: z.string().max(50_000), blanks: z.array(z.string().max(2000)).max(20), output: z.string().max(20_000) })
+/** A go at a coding test in progress: your answers, the example data each runs on, where you are and the time used. */
+const codeTestProgress = z
+  .object({
+    answers: z.array(codeAnswer).max(CODE_TEST_SIZES.at(-1)!),
+    variants: z.array(z.number().int().min(0).max(100)).max(CODE_TEST_SIZES.at(-1)!),
+    at: z.number().int().min(0),
+    started_at: z.string().max(40),
+    used: z.number().min(0).max(30 * 86_400),
+    saved_at: z.string().max(40).default('')
+  })
+  .refine((p) => JSON.stringify(p).length < 2_000_000, 'That go is too big to save.')
+/** A finished go at a coding test, marked on the device. */
+const codeTestAttempt = z.object({
+  started_at: z.string().max(40),
+  at: z.string().max(40),
+  score: z.number().int().min(0).max(1000),
+  total: z.number().int().min(1).max(1000),
+  seconds: z.number().min(0).max(30 * 86_400),
+  ran: z.boolean(),
+  answers: z.array(codeAnswer).max(CODE_TEST_SIZES.at(-1)!),
+  results: z.array(z.object({ ok: z.boolean(), message: z.string().max(2000), ran: z.boolean() })).max(CODE_TEST_SIZES.at(-1)!)
+})
 /** An example question source to keep with a course: text, or a screenshot as a data URL. */
 const exampleItem = z.object({ kind: z.enum(['text', 'image']), name: z.string().max(300), data: z.string().max(MAX_EXAMPLE_IMAGE_CHARS) })
 const cramSetup = z.object({
@@ -667,6 +702,18 @@ export const handlers = {
       market.queueCourseTests(i.courseId)
       return r
     }),
+    /** A course's coding tests (written by Claude from the weeks picked), newest first. */
+    codeTests: h(z.object({ courseId: id }), (i) => codeTests.listCodeTests(i.courseId)),
+    codeTest: h(z.object({ testId: id }), (i) => codeTests.getCodeTest(i.testId)),
+    /** Claude writes a coding test from the weeks picked, at a difficulty, optionally like your coding example questions. */
+    writeCodeTest: h(z.object({ courseId: id, setup: codeTestSetup }), (i) => {
+      const c = course.getCourse(i.courseId)
+      return startJob('course_code_test', `Coding test: ${c.name}`, (ctx) => codeTests.writeCodeTest(i.courseId, i.setup, ctx))
+    }),
+    saveCodeTestProgress: h(z.object({ testId: id, progress: codeTestProgress.nullable() }), (i) => codeTests.saveCodeTestProgress(i.testId, i.progress)),
+    finishCodeTest: h(z.object({ testId: id, attempt: codeTestAttempt }), (i) => codeTests.finishCodeTest(i.testId, i.attempt)),
+    renameCodeTest: h(z.object({ testId: id, name: z.string().max(200) }), (i) => codeTests.renameCodeTest(i.testId, i.name)),
+    deleteCodeTest: h(z.object({ testId: id }), (i) => codeTests.deleteCodeTest(i.testId)),
     /** Write (or write again) a week's coding walkthrough: explain, show, then you try. */
     writeWalkthrough: h(z.object({ weekId: id, topicId: id.optional(), instructions: z.string().max(4000).default('') }), (i) => {
       const c = course.getCourse(course.getCourseIdForWeek(i.weekId))

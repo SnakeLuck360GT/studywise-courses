@@ -37,6 +37,13 @@ async function shrink(file: File): Promise<string> {
   }
 }
 
+/** Typed examples waiting to be saved (they save a moment after you stop typing), by their row id. */
+const pending = new Map<string, () => Promise<void>>()
+/** Save any examples still being typed now, before something reads them (writing a test straight after typing). */
+export async function flushExampleSaves(): Promise<void> {
+  await Promise.all([...pending.values()].map((save) => save()))
+}
+
 /**
  * The course's example questions: paste them, upload .md/.txt files, or add
  * screenshots of past-paper questions (upload, drop, or paste one). They're
@@ -85,18 +92,33 @@ export function ExampleBank({ courseId, onCount, group = 'exam' }: { courseId: s
   const count = (items ?? []).filter((e) => e.id !== typedId).length + (typed.trim() ? 1 : 0)
   useEffect(() => onCount?.(count), [count, onCount])
 
+  // Leaving straight after typing still saves it.
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current)
+      timer.current = null
+      void pending.get(typedId)?.()
     },
-    []
+    [typedId]
   )
   const type = (text: string) => {
     setTyped(text)
     if (timer.current) clearTimeout(timer.current)
+    const save = () => {
+      pending.delete(typedId)
+      return api.courses
+        .setTypedExamples({ courseId, text, group })
+        .then(
+          () => {},
+          (e) => {
+            toast(errorText(e), 'bad')
+          }
+        )
+    }
+    pending.set(typedId, save)
     timer.current = setTimeout(() => {
       timer.current = null
-      void api.courses.setTypedExamples({ courseId, text, group }).catch((e) => toast(errorText(e), 'bad'))
+      void save()
     }, 600)
   }
 
@@ -167,7 +189,7 @@ export function ExampleBank({ courseId, onCount, group = 'exam' }: { courseId: s
           {IS_MOBILE ? <ImagePlus className="size-4" /> : <Upload className="size-4" />} Add screenshots or files
         </Button>
         <span className="text-[0.82rem] text-muted">
-          {IS_MOBILE ? 'Photos or screenshots of past papers, or .md files.' : 'Screenshots of past papers (or drop or paste them here), or .md files.'} Kept with the course for {group === 'code' ? 'the coding questions in its tests and cram papers' : 'its test and cram papers'}.
+          {IS_MOBILE ? 'Photos or screenshots of past papers' : 'Screenshots of past papers (or drop or paste them here)'}, or {group === 'code' ? '.md, .txt or code files' : '.md files'}. Kept with the course for {group === 'code' ? 'its coding tests and the coding questions in its tests and cram papers' : 'its test and cram papers'}.
         </span>
         <input
           ref={fileRef}

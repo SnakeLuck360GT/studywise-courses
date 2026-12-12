@@ -43,8 +43,11 @@ export type Route =
   | { name: 'cram'; courseId: string; paperId?: string; view?: 'take' | 'review'; from?: 'tests' }
   /** Every course's tests in one place: week tests, end-of-course tests, cram papers and coding tests. */
   | { name: 'tests'; courseId?: string }
-  /** A coding test, made from a course's walkthrough exercises and marked by running your code (with the code add-ons). */
-  | { name: 'codetest'; courseId: string }
+  /**
+   * Coding tests Claude writes, marked by running your code (with the code add-ons). Without testId,
+   * setting up a new one; with it, that test (its intro, or a go at it); with attemptId too, that go's results.
+   */
+  | { name: 'codetest'; courseId: string; testId?: string; attemptId?: string }
   /** A week's coding walkthrough (with topicId, one topic's): explain, show, then you try. */
   | { name: 'walkthrough'; courseId: string; weekId: string; topicId?: string }
   /** The course marketplace; with courseId, one course's weeks. */

@@ -1,7 +1,7 @@
 {
   "name": "studywise-courses",
   "productName": "Studywise Courses",
-  "version": "1.31.1",
+  "version": "1.32.0",
   "description": "Bite-sized courses from your lecture slides and transcripts, plus flashcards and notes, powered by your local Claude Code.",
   "author": "Studywise",
   "license": "MIT",
@@ -18,6 +18,7 @@
     "test:e2e": "npm run build && cross-env AI_MOCK=1 playwright test",
     "ai:smoke": "cross-env TSX_TSCONFIG_PATH=tsconfig.node.json ELECTRON_RUN_AS_NODE=1 electron ./node_modules/tsx/dist/cli.mjs scripts/ai-smoke.ts",
     "ai:real-check": "cross-env TSX_TSCONFIG_PATH=tsconfig.node.json ELECTRON_RUN_AS_NODE=1 electron ./node_modules/tsx/dist/cli.mjs scripts/real-check.ts",
+    "ai:code-test-check": "cross-env TSX_TSCONFIG_PATH=tsconfig.node.json ELECTRON_RUN_AS_NODE=1 electron ./node_modules/tsx/dist/cli.mjs scripts/code-test-real-check.ts",
     "ai:course-check": "cross-env TSX_TSCONFIG_PATH=tsconfig.node.json ELECTRON_RUN_AS_NODE=1 electron ./node_modules/tsx/dist/cli.mjs scripts/course-real-check.ts",
     "icons": "electron scripts/make-icon.cjs",
     "dist": "npm run build && electron-builder --config electron-builder.config.cjs --mac --publish never",

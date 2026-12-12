@@ -492,6 +492,49 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       }
       return { text: JSON.stringify(out), structured: out }
     }
+    case 'course_code_test': {
+      // As many of each kind as asked, on the weeks given, at the difficulty asked; SQL when the notes are, otherwise Python.
+      const kinds = [...v('kinds').matchAll(/^-\s*(\d+)\s*×\s*"(\w+)"/gm)].flatMap((m) => Array.from({ length: Number(m[1]) }, () => m[2]))
+      if (!kinds.length) kinds.push('write', 'predict')
+      const weeks = [...v('weeks').matchAll(/^-\s*([^:\n]+)/gm)].map((m) => m[1].trim())
+      const level = v('difficulty').split(':')[0].trim() || 'Medium'
+      const styled = /None:/.test(v('examples')) ? '' : ' (like your examples)'
+      const sql = /\bSELECT\b|\bSQL\b/.test(v('source_text')) || /^SQL/i.test(v('language'))
+      const py: Record<string, object> = {
+        write: { kind: 'write', task: 'Write a function `double(n)` that returns n * 2.', starter: 'def double(n):\n    # your code here\n    pass', solution: 'def double(n):\n    return n * 2', run: '{{code}}\nprint(double(2))\nprint(double(0))', must: [{ any: ['return'], why: 'returns it' }], must_not: [], hint: '' },
+        fix: { kind: 'fix', task: 'This should print 1 to 5, but it prints 1 to 4.', starter: 'for i in range(1, 5):\n    print(i)', solution: 'for i in range(1, 6):\n    print(i)', must: [{ any: ['range(1,6)'], why: 'goes up to 5' }], must_not: [{ any: ['range(1,5)'], why: 'the bug' }], hint: '' },
+        fill: { kind: 'fill', task: 'Add up the list.', code: 'total = 0\nfor x in [1, 2, 3]:\n    total ___ x\nprint(total)', blanks: [{ answer: '+=', accept: [] }], hint: '' },
+        predict: { kind: 'predict', task: 'What does this print?', code: 'print(7 // 2)\nprint(7 % 2)', output: '3\n1', hint: '' },
+        scratch: { kind: 'scratch', task: 'Print `Hello` to the screen.', solution: 'print("Hello")', must: [{ any: ['print('], why: 'prints' }], must_not: [], hint: '' }
+      }
+      const sq: Record<string, object> = {
+        write: { kind: 'write', db: 'shop', task: 'Get the names of staff paid 20 or more.', starter: '', solution: 'SELECT name FROM staff WHERE pay >= 20;', must: [{ any: ['WHERE'], why: 'uses WHERE' }], must_not: [], hint: '' },
+        fix: { kind: 'fix', db: 'shop', task: 'This should list staff paid more than 20, but lists those paid less.', starter: 'SELECT name FROM staff WHERE pay < 20;', solution: 'SELECT name FROM staff WHERE pay > 20;', must: [{ any: ['>20'], why: 'more than 20' }], must_not: [{ any: ['<20'], why: 'the bug' }], hint: '' },
+        fill: { kind: 'fill', db: 'shop', task: 'Count the staff.', code: 'SELECT ___(*) FROM staff;', blanks: [{ answer: 'COUNT', accept: [] }], hint: '' },
+        predict: { kind: 'predict', task: 'What does this print?', code: "SELECT 'a' || 'b' AS x;", output: 'x\nab', hint: '' },
+        scratch: { kind: 'scratch', db: 'shop', task: 'Get every column of every row in staff.', solution: 'SELECT * FROM staff;', must: [{ any: ['SELECT*FROMstaff'], why: 'all of staff' }], must_not: [], hint: '' }
+      }
+      const out = {
+        title: `${level} coding test`,
+        ...(sql
+          ? {
+              databases: [
+                {
+                  name: 'shop',
+                  about: 'A shop’s staff and their pay.',
+                  setup: 'CREATE TABLE staff (id INT PRIMARY KEY, name VARCHAR(30), pay INT);',
+                  variants: ["INSERT INTO staff VALUES (1, 'Ana', 30), (2, 'Bo', 20), (3, 'Cy', 10);", "INSERT INTO staff VALUES (1, 'Dee', 19), (2, 'Eli', 25), (3, 'Flo', 21);"]
+                }
+              ]
+            }
+          : {}),
+        questions: kinds.map((k, i) => {
+          const e = (sql ? sq : py)[k] as { task: string }
+          return { week: weeks[i % Math.max(1, weeks.length)] ?? '', topic: '', language: sql ? 'SQL' : 'Python', marks: 3, exercise: { ...e, task: `[${level}]${styled} ${e.task}` } }
+        })
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
     case 'course_walkthrough': {
       // Asked for SQL: one step, with an example database.
       if (/\bSQL\b/.test(v('instructions'))) {

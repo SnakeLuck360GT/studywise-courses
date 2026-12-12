@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import JSZip from 'jszip'
 
-// The Tests tab (every course's tests in one place), a coding test made from a
-// week's walkthrough, and the top bar: designing a button of your own and
+// The Tests tab (every course's tests in one place), a coding test Claude writes
+// from a week (sat, left, carried on, kept with its score), and the top bar: designing a button of your own and
 // changing the links.
 
 let app: ElectronApplication
@@ -60,53 +60,57 @@ test('the Tests tab, a coding test, and designing the top bar', async () => {
   const nav = win.getByRole('navigation')
   const link = (name: string) => nav.locator('.goo-links').getByRole('button', { name, exact: true })
 
-  // Tests is in the bar; with no walkthrough yet, the course has no coding test.
+  // Tests is in the bar, and the course can have a coding test written from its weeks.
   await link('Tests').click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Tests')
   await expect(link('Tests')).toHaveAttribute('aria-current', 'page')
   await expect(win.getByRole('button', { name: 'Programming 1' })).toBeVisible()
-  await expect(win.getByRole('button', { name: 'Start a coding test' })).toHaveCount(0)
-
-  // Write the week's walkthrough (the mock writes a C++ one about loops).
-  await link('Courses').click()
-  await win.getByText('Programming 1').first().click()
-  await win.getByText('Week 1').first().click()
-  await win.getByRole('button', { name: 'Week 1 options' }).click()
-  await win.locator('[data-menu]').getByRole('button', { name: 'Write for this week' }).click()
-  await win.getByText('Coding walkthrough…').click()
-  await win.locator('[data-modal]').getByRole('button', { name: 'Write walkthrough', exact: true }).click()
-  await expect(win.locator('[data-walkthrough-card]')).toBeVisible({ timeout: 20000 })
-
-  // Back on Tests: a coding test from it.
-  await link('Tests').click()
   await shot('1-tests')
-  await win.getByRole('button', { name: 'Start a coding test' }).click()
-  await expect(win.getByRole('heading', { name: 'Coding test · Programming 1' })).toBeVisible()
-  // It offers the add-on that runs the code; without it, answers are checked without running.
-  await expect(win.getByRole('button', { name: 'Get the C and C++ add-on' })).toBeVisible()
+  await win.getByRole('button', { name: 'New coding test' }).click()
+  await expect(win.getByRole('heading', { name: 'Coding tests · Programming 1' })).toBeVisible()
+  // How many, no time limit, hard, and like my examples (there are none yet, so it can't be written until there are).
   await win.getByRole('button', { name: '5', exact: true }).click()
   await win.getByRole('button', { name: 'No limit' }).click()
+  await win.getByRole('button', { name: /^Hard/ }).click()
+  await win.getByText('Like my example questions').click()
+  await expect(win.getByRole('button', { name: 'Write the test' })).toBeDisabled()
+  await win.getByPlaceholder(/Paste example coding questions/).fill('1. Write a function evens(xs) returning the even numbers. [4 marks]')
+  await expect(win.getByRole('button', { name: 'Write the test' })).toBeEnabled({ timeout: 10000 })
   await shot('2-code-setup')
-  await win.getByRole('button', { name: 'Start the test' }).click()
-  await expect(win.getByText(/^Question 1 of \d+/)).toBeVisible()
-  const total = Number((await win.getByText(/^Question 1 of \d+/).textContent())!.match(/of (\d+)/)![1])
-  // Answer each: the mock's predict prints "0 2 4", its blanks are <= and ++i; code questions are left blank.
-  for (let i = 0; i < total; i++) {
-    const predict = win.getByPlaceholder('Type the output exactly')
-    if (await predict.isVisible()) await predict.fill('0 2 4')
-    if (await win.getByLabel('Blank 1').isVisible()) {
-      await win.getByLabel('Blank 1').fill('<=')
-      if (await win.getByLabel('Blank 2').isVisible()) await win.getByLabel('Blank 2').fill('++i')
-    }
-    if (i === 0) await shot('3-code-question')
-    if (i < total - 1) await win.getByRole('button', { name: /^Next/ }).click()
-  }
+  await win.getByRole('button', { name: 'Write the test' }).click()
+  // Written (the mock marks its questions with the difficulty and the examples' style), then sat in exam conditions.
+  await win.getByRole('button', { name: 'Start', exact: true }).click({ timeout: 20000 })
+  await expect(win.getByText(/^Question 1 of 5/)).toBeVisible()
+  await expect(win.getByText(/\[Hard\] \(like your examples\)/).first()).toBeVisible()
+  await shot('3-code-question')
+  // The mock asks write, write, fix, fill, predict. Answer the blank, then leave part way through.
+  for (let i = 0; i < 3; i++) await win.getByRole('button', { name: /^Next/ }).click()
+  await expect(win.getByText(/^Question 4 of 5/)).toBeVisible()
+  await win.getByLabel('Blank 1').fill('+=')
+  await win.getByRole('button', { name: 'Save and leave' }).click()
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Tests')
+  // Carry on: back where you were, with your answer kept.
+  await win.getByRole('button', { name: 'Carry on' }).first().click()
+  await expect(win.getByText(/^Question 4 of 5/)).toBeVisible({ timeout: 10000 })
+  await expect(win.getByLabel('Blank 1')).toHaveValue('+=')
+  await win.getByRole('button', { name: /^Next/ }).click()
+  await win.getByPlaceholder('Type the output exactly').fill('3\n1')
   await win.getByRole('button', { name: 'Finish and mark' }).last().click()
-  await expect(win.getByText(new RegExp(`of ${total} right`))).toBeVisible({ timeout: 20000 })
+  // Code questions left blank are wrong; the blank and the output are right.
+  await expect(win.getByText('2 of 5 right')).toBeVisible({ timeout: 20000 })
   await shot('4-code-results')
-  // It's kept, and shows on Tests.
+  // It's kept with its score: on Tests, and in the list of every test and go.
   await win.getByRole('button', { name: 'Tests', exact: true }).first().click()
-  await expect(win.getByText(new RegExp(`of ${total} right`))).toBeVisible()
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Tests')
+  await win.getByRole('button', { name: 'All coding tests' }).click()
+  const history = win.locator('[data-modal]')
+  await expect(history.getByText('40%').first()).toBeVisible()
+  await shot('4b-code-history')
+  // Sit it again: a fresh go at the same test.
+  await history.getByRole('button', { name: 'Sit it again' }).first().click()
+  await expect(win.getByText(/^Question 1 of 5 · 0 answered/)).toBeVisible({ timeout: 10000 })
+  await win.getByRole('button', { name: 'Save and leave' }).click()
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Tests')
 
   // The top bar: design a button for the middle, rename a link, change the links' look.
   await link('Settings').click()

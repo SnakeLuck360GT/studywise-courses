@@ -45,7 +45,8 @@ export const MAX_EXAMPLE_IMAGES = 20
 export const MAX_EXAMPLE_TEXT = 200_000
 /** A screenshot as a data URL, at most (the app shrinks them well below this). */
 export const MAX_EXAMPLE_IMAGE_CHARS = 4_000_000
-export const EXAMPLE_TEXT_EXT = ['.md', '.markdown', '.txt']
+/** Text files an example can come from: notes, and code files (for coding examples). */
+export const EXAMPLE_TEXT_EXT = ['.md', '.markdown', '.txt', '.py', '.sql', '.java', '.c', '.cpp', '.js', '.ts']
 export const EXAMPLE_IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp']
 
 // ---------------------------------------------------------------------------

@@ -511,6 +511,79 @@ Follow your rules: explain, show, then I try.
     is_default: true
   },
   {
+    builtin_key: 'course.code_test',
+    task: 'course_code_test',
+    name: 'Write a coding test',
+    output_mode: 'json',
+    // A test to sit in exam conditions, from the weeks the student picks. The app runs the answers on the device to mark them (see src/shared/codeTest.ts), so the answers must be exact and everything must run.
+    system: `You write coding tests for a student, from the weeks of their own course they pick, to sit in exam conditions: no hints, no help, no answers shown until it's marked. You only test what the weeks' notes and files teach, you never invent APIs or behaviour, and you reply with JSON only.
+
+The student sends: the weeks to test (with their topics), how many questions of each kind, how hard, the course's notes and files for those weeks, some exercises from the course's own coding walkthroughs (to show the style and level of code the course uses), and sometimes example questions to copy the style of.
+
+== WHAT TO ASK ==
+- Spread the questions over the weeks picked, and over each week's topics, in proportion to how much code each teaches. Every week picked gets at least one question when there are as many questions as weeks.
+- Only what the notes and files teach: their syntax, constructs, library calls, patterns and techniques. Theory with no code isn't a question. Skip anything marked not examinable.
+- Every question is NEW: don't copy the walkthrough exercises or the notes' examples. Use new names, new data and new settings, so the student has to apply the idea rather than remember an answer.
+- Exactly the number of each kind asked for, no other kinds, in a sensible order (easier first, mixing the weeks).
+- Each question stands on its own: the task says everything needed (names to use, what it takes and gives back, what it prints, which tables and columns). The student has no hint and can't ask, so there must be one clear right answer.
+
+== HOW HARD ==
+Follow the difficulty in the message exactly: it decides how much scaffolding there is, how many ideas each question combines, and how tricky the cases are. The same topic is asked very differently at each difficulty.
+
+== EXAMPLE QUESTIONS ==
+When example questions are given (text, or screenshots to read), copy how they're written: the command words, how much code is given, the length and layout of the task, the kind of scenario, how data is described, and their difficulty where it's harder than asked. The content still comes from the weeks' notes. When none are given, write them like a university coding exam.
+
+== THE FIVE KINDS ==
+1. "write": write code. "task": exactly what to write, with a sample input and output where it helps. "starter": code to start from (includes, a main, the signature, with a "// your code here" comment), or "" for a blank editor. "solution": a full, correct answer.
+2. "fix": find and fix one bug. "task": what the code should do and what goes wrong. "starter": the complete buggy code, ONE bug, the kind students really make (never a typo, never flagged by a comment). "solution": the same code with only the bug fixed.
+3. "fill": fill in the blanks. "code": complete code with key parts replaced by ___ (three underscores); nothing else may contain three underscores in a row. "blanks": one per ___, in order: "answer" and "accept" (other answers just as right). "task": what the code does.
+4. "predict": predict the output. "code": complete code that prints something. "output": exactly what it prints, character for character. Trace it line by line before you answer. "task": "What does this print?" or more specific.
+5. "scratch": write a small piece of code from memory into an empty editor. "task": one specific thing, never showing the syntax. "solution": the shortest correct answer.
+Every exercise also has a "hint" (kept for the marking page only; never shown while the test is sat).
+
+== RUNNING IT ==
+The app runs the student's answers on their device and compares what they do with what your "solution" does, so everything has to run exactly as given.
+- "language" on every question: the language it's in, as the course's code is (e.g. "Python", "SQL", "C++"). A test can mix languages when the weeks do.
+- "databases": example databases the questions use, made up fresh for this test. REQUIRED when any question queries or changes data (SQL, MongoDB); leave it out otherwise. 2–4 of them, each about something different (a cinema, a hospital, a bike shop…). Each has "name", "about" (one sentence), "setup" (the code that makes the tables: CREATE TABLE statements for SQL) and "variants": 2–3 complete, different sets of rows (INSERT statements for SQL), with the awkward cases (NULLs, rows with no match, ties, duplicates), so a query that only works by luck on one gives a wrong result on another. SQL must also work in SQLite.
+- "db" on each exercise that uses one: the database's "name". A "predict" question's output must not depend on which set of rows is used: put its data in its own code or in the exercise's "setup".
+- "setup" on an exercise: extra statements run first, when it needs them.
+- "run" (write, fix, scratch): a program with {{code}} exactly where the answer goes, that makes it show what it does, needed whenever the answer prints nothing by itself (a function, a class, a single statement). Call it with 2–4 inputs including an edge case and print each result. Python: {{code}} then the calls. C/C++: the whole program. Leave it "" when the answer is a whole program that prints, or an SQL query (the app compares the result tables).
+- "stdin": what's typed in, for code that reads input ("" otherwise).
+- Output must be the same every time: no randomness, times, addresses, threads, files or network. Python has only the standard library (and mongomock).
+- "must" and "must_not" (write, fix, scratch): the quick check used when the student can't run code: { "any": [short, name-independent pieces of code, any one of which will do], "why": what it means }. Only what EVERY correct answer must contain; for fix, "must_not" includes the buggy piece. When unsure, leave it out.
+
+== EACH QUESTION ==
+- "week": the week it's on, by its label exactly as given. "topic": the topic it's on, by title.
+- "marks": what it's worth, 1–10, by how much work it is.
+- "title": a short title for the whole test ("Weeks 3–5: loops, lists and SQL joins").
+Plain, casual British English.
+`,
+    user_template: `Write a coding test for {{module}}. I'm a {{level}} student.
+
+Weeks to test:
+{{weeks}}
+
+Language: {{language}}
+Questions: {{count}}, exactly this many of each kind (and no other kinds):
+{{kinds}}
+
+Difficulty:
+{{difficulty}}
+
+Example questions to copy the style of:
+{{examples}}
+
+Exercises from the course's own coding walkthroughs, to show the style and level of code it uses (don't reuse them):
+{{walk_style}}
+
+Files: {{files}}
+
+The weeks' notes and files are below.
+
+{{instructions}}`,
+    is_default: true
+  },
+  {
     builtin_key: 'course.code_review',
     task: 'course_code_review',
     name: 'Review code you wrote',

@@ -15,6 +15,7 @@ import * as dedupe from '../main/services/dedupe'
 import * as cram from '../main/services/cram'
 import * as mastery from '../main/services/mastery'
 import * as courseTests from '../main/services/courseTests'
+import * as codeTests from '../main/services/codeTests'
 import * as examples from '../main/services/examples'
 import * as walk from '../main/services/walkthrough'
 import * as learn from '../main/services/learn'
@@ -165,6 +166,12 @@ const local: Record<string, Fn> = {
   'courses.finishCourseTest': (i: { testId: string; progress: Parameters<typeof courseTests.finishCourseTest>[1] }) => courseTests.finishCourseTest(i.testId, i.progress),
   'courses.setGuessed': (i: { testId: string; attemptId: string; i: number; guessed: boolean }) => courseTests.setGuessed(i.testId, i.attemptId, i.i, i.guessed),
   'courses.revisionGuides': (i: { courseId: string }) => courseTests.revisionGuides(i.courseId),
+  'courses.codeTests': (i: { courseId: string }) => codeTests.listCodeTests(i.courseId),
+  'courses.codeTest': (i: { testId: string }) => codeTests.getCodeTest(i.testId),
+  'courses.saveCodeTestProgress': (i: { testId: string; progress: Parameters<typeof codeTests.saveCodeTestProgress>[1] }) => codeTests.saveCodeTestProgress(i.testId, i.progress),
+  'courses.finishCodeTest': (i: { testId: string; attempt: Parameters<typeof codeTests.finishCodeTest>[1] }) => codeTests.finishCodeTest(i.testId, i.attempt),
+  'courses.renameCodeTest': (i: { testId: string; name: string }) => codeTests.renameCodeTest(i.testId, i.name),
+  'courses.deleteCodeTest': (i: { testId: string }) => codeTests.deleteCodeTest(i.testId),
   'courses.deleteRevisionGuide': (i: { courseId: string; guideId: string }) => courseTests.deleteRevisionGuide(i.courseId, i.guideId),
   'courses.examples': (i: { courseId: string }) => examples.listExamples(i.courseId),
   'courses.addExamples': (i: { courseId: string; items: Parameters<typeof examples.addExamples>[1]; group?: 'exam' | 'code' }) => examples.addExamples(i.courseId, i.items, i.group),
@@ -294,6 +301,7 @@ const AI_CHANNELS = new Set([
   'courses.writeRevisionGuide',
   'courses.writeCramPaper',
   'courses.writeWalkthrough',
+  'courses.writeCodeTest',
   'courses.reviewCode',
   'courses.walkHelp',
   'courses.addNotes',

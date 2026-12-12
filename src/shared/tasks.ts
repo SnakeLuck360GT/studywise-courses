@@ -30,6 +30,7 @@ export const TASKS = [
   'course_test_write',
   'course_revision_guide',
   'course_walkthrough',
+  'course_code_test',
   'course_code_review',
   'course_walk_help',
   'voice_tag'
@@ -326,6 +327,15 @@ export const TASK_INFO: Record<TaskId, TaskInfo> = {
     defaultModel: 'opus',
     modes: ['json'],
     variables: ['module', 'level', 'week', 'language', 'steps', 'topics', 'files', 'source_text', 'instructions'],
+    streams: false,
+    long: true
+  },
+  course_code_test: {
+    id: 'course_code_test',
+    label: 'Course: write a coding test from the weeks you pick',
+    defaultModel: 'opus',
+    modes: ['json'],
+    variables: ['module', 'level', 'weeks', 'language', 'count', 'kinds', 'difficulty', 'examples', 'walk_style', 'files', 'source_text', 'instructions'],
     streams: false,
     long: true
   },

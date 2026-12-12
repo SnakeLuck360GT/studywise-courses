@@ -3,6 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
+import { writeFileSync } from 'node:fs'
+import { blankAnswer, markCodeAnswer, sourceOf, type CodeTestQuestion, type SavedCodeTest } from '../../src/shared/codeTest'
+import { isCodeExercise } from '../../src/shared/walkthrough'
 
 // Downloads each code add-on for real and runs code in the locked box. Needs
 // the internet, so it only runs when asked: CODE_ADDONS=1 npx playwright test code-run
@@ -123,6 +126,46 @@ test('the box keeps code away from everything else', async () => {
   const reached = await app.evaluate(({ session }) => session.fromPartition('studywise-code-run').fetch('https://example.com/').then((r) => r.status, (e: Error) => e.message))
   console.log('BOX NETWORK', reached)
   expect(reached).not.toBe(200)
+})
+
+test('coding tests Claude writes run and mark on this device (Python and SQL)', async () => {
+  await install('python')
+  await install('sql')
+  const call = <T>(d: string, m: string, i?: unknown) => win.evaluate(([d, m, i]) => (globalThis as unknown as { studywise: Record<string, Record<string, (x: unknown) => Promise<unknown>>> }).studywise[d as string][m as string](i), [d, m, i]) as Promise<T>
+  const runner = (r: object) => api<R>('run', r) as never
+  const right = (q: CodeTestQuestion) => {
+    const e = q.exercise
+    const a = blankAnswer(e)
+    if (isCodeExercise(e)) return { ...a, code: e.solution }
+    if (e.kind === 'fill') return { ...a, blanks: e.blanks.map((b) => b.answer) }
+    return e.kind === 'predict' ? { ...a, output: e.output } : a
+  }
+  for (const [lang, notes] of [['Python', 'Loops and functions in Python.'], ['SQL', 'SELECT name FROM staff WHERE pay > 10;']]) {
+    const file = join(dir, `${lang}-notes.md`)
+    writeFileSync(file, notes)
+    const c = await call<{ id: string }>('courses', 'create', { name: `${lang} course`, level: 'first-year', weekLabel: 'Week 1', files: [file] })
+    const job = await call<{ id: string }>('courses', 'writeCodeTest', { courseId: c.id, setup: { weekIds: [], kinds: ['write', 'fix', 'fill', 'predict', 'scratch'], count: 5, minutes: 0, difficulty: 'medium', examples: false, instructions: '' } })
+    let done: { status: string; result: { testId: string } | null; error?: string } | null = null
+    for (let i = 0; i < 100 && done?.status !== 'done'; i++) {
+      done = await call('jobs', 'get', { id: job.id })
+      if (done!.status === 'error') throw new Error(done!.error)
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    const t = await call<SavedCodeTest>('courses', 'codeTest', { testId: done!.result!.testId })
+    expect(t.questions).toHaveLength(5)
+    for (const q of t.questions) {
+      expect(q.language).toBe(lang)
+      const m = await markCodeAnswer(sourceOf(q), right(q), runner, 0)
+      expect([q.exercise.kind, m.check.ok]).toEqual([q.exercise.kind, true])
+      // Write, fix and scratch answers are really run on the device to mark them.
+      if (isCodeExercise(q.exercise)) expect(m.ran).toBe(true)
+      expect((await markCodeAnswer(sourceOf(q), blankAnswer(q.exercise), runner, 0)).check.ok).toBe(false)
+    }
+    // A wrong answer runs and is marked wrong.
+    const w = t.questions.find((q) => q.exercise.kind === 'write')!
+    const wrong = await markCodeAnswer(sourceOf(w), { ...blankAnswer(w.exercise), code: lang === 'SQL' ? 'SELECT name FROM staff WHERE pay < 20;' : 'def double(n):\n    return n + 2' }, runner, 0)
+    expect(wrong).toMatchObject({ ran: true, check: { ok: false } })
+  }
 })
 
 test('remembered for this device, and removable', async () => {

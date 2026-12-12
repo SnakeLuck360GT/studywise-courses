@@ -6,6 +6,7 @@ import { getSetting } from '../db/repo'
 import { getCourse } from './course'
 import { listTests, listWeekTests } from './courseTestStore'
 import { getCram } from './cram'
+import { listCodeTests } from './codeTests'
 import { CODE_TESTS_SETTING, cleanCodeTests } from '@shared/codeTest'
 import { topicMastery, dueChecks, isStale, type AskedQuestion, type Evidence, type TopicMapData } from '@shared/mastery'
 import { daysUntil, type Cram } from '@shared/cram'
@@ -46,7 +47,14 @@ export function courseEvidence(courseId: string, c: CourseFull = getCourse(cours
         const q = t.questions[a.i]
         if (q?.topic) out.push({ topic: q.topic, got: a.got, of: a.of, at: at.at, sure: a.guessed ? 'guess' : undefined })
       }
-  // Coding tests: each question's topic is its walkthrough step's (or the topic's, for a topic's walkthrough).
+  // Coding tests Claude wrote: each question names its topic.
+  for (const t of listCodeTests(courseId))
+    for (const at of t.attempts)
+      at.results.forEach((r, i) => {
+        const topic = t.questions[i]?.topic
+        if (topic) out.push({ topic, got: r.ok ? 1 : 0, of: 1, at: at.at })
+      })
+  // Older coding tests: each question's topic is its walkthrough step's (or the topic's, for a topic's walkthrough).
   const goes = cleanCodeTests(getSetting<unknown>(CODE_TESTS_SETTING, {}))[courseId] ?? []
   for (const g of goes)
     for (const q of g.questions) {

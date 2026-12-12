@@ -394,7 +394,22 @@ export const MIGRATIONS: string[] = [
      behind can't overwrite newer work just by writing later (see wins() in src/main/sync/engine.ts) */ `
   ALTER TABLE sync_log ADD COLUMN seen TEXT NOT NULL DEFAULT '';
   ${dropSyncTriggersSql(SYNC_TABLES)}
-  ${syncTriggersSql(SYNC_TABLES, { seen: true })}
+  ${syncTriggersSql(SYNC_TABLES.filter((t) => !t.since || t.since <= 27), { seen: true })}
+  `,
+  /* 28: coding tests Claude writes from the weeks you pick (a row each, with every go at it and a go in progress) */ `
+  CREATE TABLE code_tests (
+    id TEXT PRIMARY KEY,
+    course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    name TEXT NOT NULL DEFAULT '',
+    setup TEXT NOT NULL,
+    questions TEXT NOT NULL,
+    attempts TEXT NOT NULL DEFAULT '[]',
+    progress TEXT,
+    written_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX code_tests_course ON code_tests(course_id, written_at);
+  ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 28), { seen: true })}
   `
 ]
 
