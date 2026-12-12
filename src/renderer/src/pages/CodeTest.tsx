@@ -624,10 +624,26 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
   const minutes = test.setup.minutes
   const elapsed = Math.max(0, Math.floor((now - started) / 1000))
   const left = minutes ? minutes * 60 - elapsed : null
+  // A timed go may want to tell you when time's up from the background.
   useEffect(() => {
-    if (phase === 'taking' && left !== null && left <= 0 && !finishing.current) {
-      toast('Time’s up. Marking your answers…')
-      void finish()
+    if (phase === 'taking' && minutes && typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission().catch(() => {})
+  }, [phase, minutes])
+  // Time's up: say so (in the app, and as a notification when it's in the background), but let you carry on and finish when you're ready.
+  const timeUpSaid = useRef(false)
+  useEffect(() => {
+    if (phase !== 'taking' || left === null || left > 0 || timeUpSaid.current || finishing.current) return
+    timeUpSaid.current = true
+    toast('Time’s up! You can keep going: finish and mark whenever you’re ready.', 'info')
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        const n = new Notification('Time’s up', { body: `${test.name}: your ${minutes} minutes are up. You can keep going and finish when you’re ready.`, tag: 'studywise-code-test-time', silent: false })
+        n.onclick = () => {
+          window.focus()
+          n.close()
+        }
+      }
+    } catch {
+      // Some places only allow notifications from a service worker; the message in the app is enough.
     }
   }, [left, phase])
 
@@ -797,7 +813,7 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
         </span>
         <span className="flex-1" />
         <span className={cx('inline-flex items-center gap-1.5 font-mono text-[0.95rem] tabular', left !== null && left < 60 ? 'text-bad' : left !== null && left < 300 ? 'text-warn' : 'text-ink/80')} title={left !== null ? 'Time left' : 'Time so far'}>
-          <Clock className="size-4" /> {left !== null ? fmtClock(left) : fmtClock(elapsed)}
+          <Clock className="size-4" /> {left !== null ? (left < 0 ? `Time’s up +${fmtClock(-left)}` : fmtClock(left)) : fmtClock(elapsed)}
         </span>
         <Button size="sm" variant="ghost" onClick={() => void saveAndLeave()} title="Keep your answers and the time used, and carry on later">
           <LogOut className="size-4" /> Save and leave
@@ -943,7 +959,7 @@ function Intro({ course, test, back, onStart, onResume }: { course: CourseFull; 
             </div>
             <ul className="ml-5 list-disc text-[0.9rem] text-ink/85 marker:text-muted">
               <li>No answers shown until it’s marked at the end. Check if correct marks a question as you go, and Help asks Claude about it in the side panel.</li>
-              <li>{s.minutes ? `You have ${s.minutes} minutes. When the time’s up, it’s marked as it stands.` : 'There’s no time limit, but the clock still shows how long you take.'}</li>
+              <li>{s.minutes ? `You have ${s.minutes} minutes. When the time’s up you’re told, but you can keep going and finish when you’re ready (the clock shows how far over you are).` : 'There’s no time limit, but the clock still shows how long you take.'}</li>
               <li>You can run your own code on this device to see what it does (when the add-on for the language is here). Running doesn’t mark it.</li>
               <li>Leaving part way keeps your answers and stops the clock; carry on later from here or from Tests.</li>
             </ul>
