@@ -90,6 +90,8 @@ function h<S extends z.ZodType, O>(input: S, fn: (input: z.output<S>, ctx: Ctx) 
 }
 const none = z.undefined().or(z.null()).or(z.object({}).strict()).optional()
 const id = z.string().min(1)
+/** The model picked for writing one exam; none: the task's usual one. */
+const examModel = z.enum(['opus', 'sonnet']).optional()
 /** What you pick for an end-of-course test, and Claude's plan for it (as you've changed it). */
 const courseTestSetup = z.object({
   kinds: z.array(z.enum(COURSE_TEST_KINDS)).max(3),
@@ -613,12 +615,12 @@ export const handlers = {
       })
     }),
     /** Write (or write again) a week's end-of-week test: multiple choice, at a difficulty. */
-    writeWeekTest: h(z.object({ weekId: id, difficulty: z.enum(WEEK_TEST_LEVELS), instructions: z.string().max(4000).default('') }), (i) => {
+    writeWeekTest: h(z.object({ weekId: id, difficulty: z.enum(WEEK_TEST_LEVELS), instructions: z.string().max(4000).default(''), model: examModel }), (i) => {
       const c = course.getCourse(course.getCourseIdForWeek(i.weekId))
       const w = c.weeks.find((x) => x.id === i.weekId)!
       // Published with the week (and on the marketplace's list of tests): straight away if the week is up already.
       return startJob('course_week_test', `Test: ${c.name} · ${w.label}`, async (ctx) => {
-        const r = await course.writeWeekTest(i.weekId, ctx, i.difficulty, i.instructions)
+        const r = await course.writeWeekTest(i.weekId, ctx, i.difficulty, i.instructions, i.model)
         market.queueAutoPublish(i.weekId, { ifPublished: true })
         return r
       })
@@ -638,10 +640,10 @@ export const handlers = {
       return startJob('course_test_plan', `Plan test: ${c.name}`, (ctx) => course.planCourseTest(i.courseId, i.setup, ctx))
     }),
     /** Write the end-of-course test to the plan. */
-    writeCourseTest: h(z.object({ courseId: id, draft: courseTestDraft }), (i) => {
+    writeCourseTest: h(z.object({ courseId: id, draft: courseTestDraft, model: examModel }), (i) => {
       const c = course.getCourse(i.courseId)
       return startJob('course_test', `Course test: ${c.name}`, async (ctx) => {
-        const r = await course.writeCourseTest(i.courseId, i.draft, ctx)
+        const r = await course.writeCourseTest(i.courseId, i.draft, ctx, i.model)
         // Up on the marketplace with the course's weeks (Settings → Marketplace).
         market.queueCourseTests(i.courseId)
         return r
@@ -687,10 +689,10 @@ export const handlers = {
     saveCramSetup: h(z.object({ courseId: id, setup: cramSetup }), (i) => cram.saveCramSetup(i.courseId, i.setup)),
     makeCramPlan: h(z.object({ courseId: id, setup: cramSetup }), (i) => cram.makeCramPlan(i.courseId, i.setup)),
     clearCramPlan: h(z.object({ courseId: id }), (i) => cram.clearCramPlan(i.courseId)),
-    writeCramPaper: h(z.object({ courseId: id, minutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), diagnostic: z.boolean().optional() }), (i) => {
+    writeCramPaper: h(z.object({ courseId: id, minutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), diagnostic: z.boolean().optional(), model: examModel }), (i) => {
       const c = course.getCourse(i.courseId)
       return startJob('course_cram', `${i.diagnostic ? 'Diagnostic' : 'Cram paper'}: ${c.name}`, async (ctx) => {
-        const r = await cram.writeCramPaper(i.courseId, { minutes: i.minutes, day: i.day, diagnostic: i.diagnostic }, ctx)
+        const r = await cram.writeCramPaper(i.courseId, { minutes: i.minutes, day: i.day, diagnostic: i.diagnostic, model: i.model }, ctx)
         // Up on the marketplace with the course's tests (Settings → Marketplace).
         market.queueCourseTests(i.courseId)
         return r
@@ -706,9 +708,9 @@ export const handlers = {
     codeTests: h(z.object({ courseId: id }), (i) => codeTests.listCodeTests(i.courseId)),
     codeTest: h(z.object({ testId: id }), (i) => codeTests.getCodeTest(i.testId)),
     /** Claude writes a coding test from the weeks picked, at a difficulty, optionally like your coding example questions. */
-    writeCodeTest: h(z.object({ courseId: id, setup: codeTestSetup }), (i) => {
+    writeCodeTest: h(z.object({ courseId: id, setup: codeTestSetup, model: examModel }), (i) => {
       const c = course.getCourse(i.courseId)
-      return startJob('course_code_test', `Coding test: ${c.name}`, (ctx) => codeTests.writeCodeTest(i.courseId, i.setup, ctx))
+      return startJob('course_code_test', `Coding test: ${c.name}`, (ctx) => codeTests.writeCodeTest(i.courseId, i.setup, ctx, i.model))
     }),
     saveCodeTestProgress: h(z.object({ testId: id, progress: codeTestProgress.nullable() }), (i) => codeTests.saveCodeTestProgress(i.testId, i.progress)),
     finishCodeTest: h(z.object({ testId: id, attempt: codeTestAttempt }), (i) => codeTests.finishCodeTest(i.testId, i.attempt)),

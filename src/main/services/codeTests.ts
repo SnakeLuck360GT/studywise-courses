@@ -5,11 +5,13 @@
 // in progress. Answers are marked on the device (they're run with the code
 // add-ons), so finishing a go just keeps what the renderer marked.
 
+import { pickedModel } from '../ai/models'
 import { existsSync } from 'node:fs'
 import { getDb, uid, now } from '../db'
 import { runAI } from '../ai'
 import { isImageFile } from '../files'
 import type { JobContext } from '../jobs'
+import { testSourceChars } from '@shared/testSource'
 import { ONE_CALL_CHARS, fileBlock, fileText, getCourse, listFiles, listTopics, priorityInstructions } from './course'
 import { examplesForAI } from './examples'
 import { codeRunner } from './codeRunner'
@@ -113,19 +115,19 @@ const notesOf = (t: Topic) => (t.content ? t.content.sections.map((s) => `## ${s
 /** How many attached files (scanned PDFs, pictures) a test is written from, at most. */
 const MAX_ATTACH = 12
 /** How much of the walkthroughs' exercises go with it, to show the course's style. */
-const WALK_STYLE_CHARS = 12_000
+const WALK_STYLE_CHARS = 6_000
 
 /**
  * The picked weeks' material: each week's written notes and its files' text,
- * sharing one call's worth between the weeks; files with no text (scans,
+ * sharing the test's worth between the weeks; files with no text (scans,
  * pictures) to attach; and some exercises from their walkthroughs, for style.
  */
-async function weeksMaterial(courseId: string, weekIds: string[]): Promise<{ source: string; attach: string[]; names: string[]; walkStyle: string; weekList: string }> {
+async function weeksMaterial(courseId: string, weekIds: string[], chars: number): Promise<{ source: string; attach: string[]; names: string[]; walkStyle: string; weekList: string }> {
   const c = getCourse(courseId)
   const weeks = weekIds.map((id) => c.weeks.find((w) => w.id === id)).filter((w): w is NonNullable<typeof w> => !!w)
   const topics = listTopics(courseId)
   const files = listFiles(courseId)
-  const share = Math.floor(ONE_CALL_CHARS / Math.max(1, weeks.length))
+  const share = Math.floor(Math.min(ONE_CALL_CHARS, chars) / Math.max(1, weeks.length))
   const parts: string[] = []
   const attach: string[] = []
   const names: string[] = []
@@ -139,7 +141,9 @@ async function weeksMaterial(courseId: string, weekIds: string[]): Promise<{ sou
       const n = notesOf(t)
       if (n) blocks.push(fileBlock(`${w.label} · ${titleOf(t)} (notes)`, n))
     }
-    for (const f of files.filter((f: CourseFile) => f.week_id === w.id && existsSync(f.path))) {
+    // A week whose topics are all written goes as its notes only: they're its files boiled down, so the files would be the same again in more tokens.
+    const covered = own.length > 0 && own.every((t) => t.content)
+    for (const f of covered ? [] : files.filter((f: CourseFile) => f.week_id === w.id && existsSync(f.path))) {
       const text = await fileText(f).catch(() => null)
       if (text?.trim()) {
         blocks.push(fileBlock(`${w.label} · ${f.name}`, text))
@@ -194,7 +198,7 @@ async function checkOutputs(qs: CodeTestQuestion[], ai: AiCodeTest, signal?: Abo
  * difficulty asked, with only the kinds asked for, copying the coding example
  * questions kept with the course when `examples` is on. Kept as a new test.
  */
-export async function writeCodeTest(courseId: string, input: Partial<CodeTestSetup>, ctx: JobContext): Promise<{ testId: string; questions: number; fixed: number }> {
+export async function writeCodeTest(courseId: string, input: Partial<CodeTestSetup>, ctx: JobContext, model?: string): Promise<{ testId: string; questions: number; fixed: number }> {
   const setup = cleanCodeTestSetup(input)
   const c = getCourse(courseId)
   const weekIds = (setup.weekIds.length ? setup.weekIds : c.weeks.map((w) => w.id)).filter((id) => c.weeks.some((w) => w.id === id))
@@ -203,7 +207,7 @@ export async function writeCodeTest(courseId: string, input: Partial<CodeTestSet
   ctx.meta({ courseId })
   ctx.progress(`Writing a coding test for ${c.name}…`)
   live({ stage: 'Reading the weeks’ notes and files…', percent: 0.03 })
-  const m = await weeksMaterial(courseId, weekIds)
+  const m = await weeksMaterial(courseId, weekIds, testSourceChars(setup.count, 6_000))
   if (!m.source && !m.attach.length) throw new Error('The weeks picked have no notes or files yet. Add files to them, or write their topics, first.')
   const weeks = weekIds.map((id) => c.weeks.find((w) => w.id === id)!).map((w) => ({ id: w.id, label: w.label }))
   const examples = setup.examples ? examplesForAI(courseId, undefined, 'code') : null
@@ -230,6 +234,7 @@ export async function writeCodeTest(courseId: string, input: Partial<CodeTestSet
       instructions: priorityInstructions(setup.instructions)
     },
     files: [...m.attach, ...(examples?.files ?? [])].length ? [...m.attach, ...(examples?.files ?? [])] : undefined,
+    model: pickedModel('course_code_test', null, model),
     signal: ctx.signal
   }).finally(() => examples?.done())
   live({ stage: 'Checking the questions…', percent: 0.95 })

@@ -67,20 +67,31 @@ test('cram: a timed paper in the style of past-paper screenshots, marked, then g
 
   const nav = win.getByRole('navigation')
   await nav.getByRole('link', { name: 'Courses', exact: true }).or(nav.getByRole('button', { name: 'Courses', exact: true })).first().click()
-  await win.getByText('Optics 101').first().click()
+  await win.getByRole('heading', { name: 'Optics 101', level: 3 }).click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Optics 101')
 
   await win.getByRole('button', { name: 'Start cramming…' }).click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Cram mode')
 
-  // Examples: typed, and a screenshot of a past paper.
-  await win.getByPlaceholder(/Paste example questions here/).fill('1. Explain why X happens. [4 marks]')
+  // Examples: the box to type them in is shut; text pasted anywhere on the page goes in it. And a screenshot of a past paper.
+  await expect(win.getByPlaceholder(/Paste or type example questions/)).toHaveCount(0)
+  await win.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.setData('text/plain', '1. Explain why X happens. [4 marks]')
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  })
+  await expect(win.getByPlaceholder(/Paste or type example questions/)).toHaveValue('1. Explain why X happens. [4 marks]')
   await win.locator('input[type=file]').setInputFiles({ name: 'paper-2023.png', mimeType: 'image/png', buffer: PNG })
   await expect(win.getByRole('img', { name: 'paper-2023.png' })).toBeVisible()
 
-  // 20 minutes: 14 on the clock, 6 multiple choice and an 8-mark essay.
+  // 20 minutes, all of it on the clock: 8 multiple choice and two essays.
   await win.getByRole('button', { name: '20 min' }).click()
+  await expect(win.getByText('8 multiple choice and 2 essays (12 marks) · 20 marks')).toBeVisible()
+  // Leaving time to go over it: 14 on the clock, 6 multiple choice and an 8-mark essay.
+  await win.getByRole('button', { name: 'Leave time to go over it' }).click()
   await expect(win.getByText('6 multiple choice and 1 essay (8 marks) · 14 marks')).toBeVisible()
+  // Opus or Sonnet, for this paper.
+  await win.getByRole('button', { name: 'Sonnet' }).click()
   await shot('1-setup')
   await win.getByRole('button', { name: /Write a 20-minute paper/ }).click()
   await expect(win.getByRole('button', { name: /Start the paper/ })).toBeVisible({ timeout: 20000 })
@@ -108,7 +119,7 @@ test('cram: a timed paper in the style of past-paper screenshots, marked, then g
   await shot('4-review')
   await win.getByRole('button', { name: /Back to cram/ }).click()
   await expect(win.getByRole('heading', { name: 'Papers you’ve done' })).toBeVisible()
-  await expect(win.getByRole('heading', { name: 'Your topics, weakest first' })).toBeVisible()
+  await expect(win.getByRole('heading', { name: 'Your topic map' })).toBeVisible()
 
   // Take it again: every one right this time, and the first score is kept beside it.
   await win.getByRole('button', { name: /Take it again/ }).click()

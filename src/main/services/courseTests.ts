@@ -10,6 +10,7 @@ import { runAI } from '../ai'
 import type { JobContext } from '../jobs'
 import { testDone } from './profile'
 import { simpleTracker } from './liveProgress'
+import { testSourceChars } from '@shared/testSource'
 import { courseTestSource, ensureWeekDeck, getCourse, noteFolder, priorityInstructions } from './course'
 import { deleteTest, getTest, listTests, listWeekTests, updateTest } from './courseTestStore'
 import {
@@ -113,7 +114,8 @@ export async function writeRevisionGuide(courseId: string, input: { keys: string
   const weeks = c.weeks
     .map((w) => ({ week: w, topics: w.topics.filter((t) => titles.has((t.content?.title ?? t.plan.title).trim().toLowerCase())) }))
     .filter((w) => w.topics.length)
-  const source = weeks.length ? await courseTestSource(weeks, courseId) : ''
+  // Each topic by how many of the questions are on it, sized to them.
+  const source = weeks.length ? await courseTestSource(weeks, courseId, { asked: picked.flatMap((m) => m.topic.split(' + ').map((t) => t.trim())), chars: testSourceChars(picked.length, 6_000) }) : ''
   const wrong = picked.filter((m) => m.status === 'wrong' || (m.status === 'fixed' && m.wrong > 0)).length
   const deckWeek = weeks[0]?.week.id ?? c.weeks.find((w) => w.topics.length)?.id ?? c.weeks[0]?.id
 

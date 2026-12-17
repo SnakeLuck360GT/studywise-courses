@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { Check } from 'lucide-react'
 import { NOTE_LEVELS, NOTE_LEVEL_INFO, QUICK_MINUTES, WEEK_TEST_INFO, WEEK_TEST_LEVELS, clampMinutes, isWeekTestLevel, type NoteLevel, type WeekTestLevel } from '@shared/course'
 import { Button, Input, Modal, Select, Textarea, Toggle, cx } from '../components/ui'
+import { ExamModelPick } from '../components/ModelPick'
 
 interface Ask {
   title: string
@@ -504,6 +505,7 @@ export function DialogHost() {
           <>
             <div className="text-[0.84rem] font-medium text-ink/80">Difficulty</div>
             <TestLevelPicker value={testLevel} onChange={setTestLevel} />
+            <ExamModelPick kind="week" />
           </>
         )}
         {(ask.kind === 'plan' || ask.kind === 'write' || ask.kind === 'weektest') && (

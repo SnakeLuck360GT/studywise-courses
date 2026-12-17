@@ -55,11 +55,12 @@ import { Shell, PageTitle } from '../components/Shell'
 import { Button, Dots, Field, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, cx } from '../components/ui'
 import { TrimCardsModal } from '../components/TrimCards'
 import { AddNotesModal } from '../components/AddNotes'
-import { JobBar, JobLive } from '../components/JobLive'
+import { JobBar, JobLive, JobPercent, JobStage } from '../components/JobLive'
+import { useJobWhere, useRunningJob } from '../lib/jobs'
 import { PrivatePill } from '../components/Visibility'
 import { IS_MOBILE } from '../lib/platform'
 
-export const runningJob = (jobs: JobInfo[], kind: JobInfo['kind'], key: string, value: string) => jobs.find((j) => j.kind === kind && j.status === 'running' && j.meta?.[key] === value)
+export { runningJob } from '../lib/jobs'
 
 /** One week of a course: its topics (with their sections), its files and its flashcards. */
 export function WeekPage({ courseId, weekId }: { courseId: string; weekId: string }) {
@@ -101,13 +102,12 @@ export function WeekPage({ courseId, weekId }: { courseId: string; weekId: strin
 
 function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFull; week: WeekFull; prev?: WeekFull; next?: WeekFull; reload: () => void }) {
   const go = useStore((s) => s.go)
-  const jobs = useStore((s) => s.jobs)
-  const planJob = runningJob(jobs, 'course_outline', 'weekId', w.id)
+  const planJob = useRunningJob('course_outline', 'weekId', w.id)
   const planning = w.status === 'planning' || !!planJob
   // Planning failed in the last day: warned about. Older, it's just a week to plan again.
   const planFailed = w.status === 'error' && showError(w)
   // Adding new notes to the week (Claude works what's new into its topics).
-  const notesJob = runningJob(jobs, 'course_update', 'weekId', w.id)
+  const notesJob = useRunningJob('course_update', 'weekId', w.id)
   const [addingNotes, setAddingNotes] = useState(false)
   const canAddNotes = w.topics.length > 0 && !planning && !notesJob
   // Sections added later that you haven't reviewed yet, across the week.
@@ -133,7 +133,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   // Cards in this week you said you didn't know and haven't got right since.
   const wrong = useWrongCount({ deckId: w.deck_id })
   // The end-of-week test being written (on its own, or straight after planning).
-  const testJob = runningJob(jobs, 'course_week_test', 'weekId', w.id)
+  const testJob = useRunningJob('course_week_test', 'weekId', w.id)
   // The week's test, taken like an end-of-course one: a go part way through, your last go to go over, and what's left to revise.
   const testState = (() => {
     const t = w.test
@@ -144,11 +144,11 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
     return { part, lastGo, toRevise: weekTestToRevise(w.id, t) }
   })()
   // Going up to the marketplace (published automatically once it's written, or by hand).
-  const publishJob = jobs.find((j) => j.status === 'running' && j.meta?.publishing && j.meta?.weekId === w.id)
+  const publishJob = useJobWhere((jobs) => jobs.find((j) => j.status === 'running' && j.meta?.publishing && j.meta?.weekId === w.id))
   const canWriteTest = !planning && !testJob && (w.files.length > 0 || written.length > 0)
   // A coding walkthrough (explain, show, then you try): written alongside the notes, from the write options. The language comes from the slides.
   const coding = looksLikeCoding(c)
-  const walkJob = jobs.find((j) => j.kind === 'course_walkthrough' && j.status === 'running' && j.meta?.weekId === w.id && !j.meta?.topicId)
+  const walkJob = useJobWhere((jobs) => jobs.find((j) => j.kind === 'course_walkthrough' && j.status === 'running' && j.meta?.weekId === w.id && !j.meta?.topicId))
   // One topic's own walkthrough, being asked for.
   const [topicWalkAsk, setTopicWalkAsk] = useState<Topic | null>(null)
   const canWriteWalk = !planning && !walkJob && (w.files.length > 0 || written.length > 0)
@@ -462,9 +462,9 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
               </div>
               <div className="mt-3 flex items-center gap-3">
                 <JobBar job={publishJob} className="flex-1" />
-                <span className="tabular w-10 text-right text-[0.8rem] font-semibold text-muted">{publishJob.percent === null ? '' : `${Math.round(publishJob.percent * 100)}%`}</span>
+                <JobPercent job={publishJob} className="tabular w-10 text-right text-[0.8rem] font-semibold text-muted" />
               </div>
-              <div className="mt-1.5 text-[0.86rem] text-muted">{publishJob.progress}</div>
+              <JobStage job={publishJob} className="mt-1.5 block text-[0.86rem] text-muted" />
             </div>
           )}
           {notesJob && (
@@ -873,9 +873,8 @@ function useWeekDepth(weekId: string): [NoteLevel | null, (l: NoteLevel | null) 
 /** `n`: its place in the week (1-based), whatever its key says after merging. */
 function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { t: Topic; n: number; write: (topics: Topic[]) => void; canWalk: boolean; onWalk: () => void; saveNote: (t: Topic) => void; reload: () => void; onTrim: () => void }) {
   const go = useStore((s) => s.go)
-  const jobs = useStore((s) => s.jobs)
-  const job = runningJob(jobs, 'course_topic', 'topicId', t.id)
-  const walkJob = runningJob(jobs, 'course_walkthrough', 'topicId', t.id)
+  const job = useRunningJob('course_topic', 'topicId', t.id)
+  const walkJob = useRunningJob('course_walkthrough', 'topicId', t.id)
   const walk = t.walkthrough
   const walkItem = (close: () => void) =>
     canWalk &&
@@ -891,8 +890,12 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
     reload()
   }
   // The last write of this topic since the app started, for its share of the 5-hour limit.
-  const lastWrite = jobs.find((j) => j.kind === 'course_topic' && j.status === 'done' && j.meta?.topicId === t.id)
-  const used = planUsageText(lastWrite?.planUsage, true)
+  // As text, so the row only re-renders when it changes (not with every job's progress).
+  const usage = useStore((s) => {
+    const pu = s.jobs.find((j) => j.kind === 'course_topic' && j.status === 'done' && j.meta?.topicId === t.id)?.planUsage
+    return pu ? `${pu.measuring ? 'm' : ''}|${planUsageText(pu, true) ?? ''}|${planUsageText(pu) ?? ''}` : ''
+  })
+  const [measuring, used, usedLong] = usage ? [usage.startsWith('m'), usage.split('|')[1] || null, usage.split('|')[2]] : [false, null, '']
   // Not written yet: roughly what writing it will take, from what sections have taken before.
   const rate = useUsageRate()
   const estimate = estimateText(topicSections(t), rate, true)
@@ -987,9 +990,9 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
               ≈ {estimate.replace(/^about /, '')}
             </span>
           )}
-          {!job && lastWrite?.planUsage?.measuring && <span className="text-[0.8rem]">Measuring usage…</span>}
+          {!job && measuring && <span className="text-[0.8rem]">Measuring usage…</span>}
           {!job && used && (
-            <span className="hidden text-[0.8rem] sm:inline" title={`Writing this topic used ${planUsageText(lastWrite?.planUsage)}`}>
+            <span className="hidden text-[0.8rem] sm:inline" title={`Writing this topic used ${usedLong}`}>
               Used {used}
             </span>
           )}

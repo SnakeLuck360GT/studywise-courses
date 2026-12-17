@@ -37,6 +37,7 @@ import {
 import { exportFolderMarkdown, exportNoteMarkdown } from '../lib/exportNotes'
 import type { Note, Folder, CustomAction } from '@shared/types'
 import { NOTE_TYPES } from '@shared/types'
+import { useJobWhere } from '../lib/jobs'
 import { useStore, toast } from '../lib/store'
 import { IS_MOBILE, IS_SITE } from '../lib/platform'
 import { api, onEvent, streamCall, errorText } from '../lib/api'
@@ -117,7 +118,8 @@ export function Notes({ noteId }: { noteId: string | null }) {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
   const rail = useStore((s) => s.rail)
-  const jobs = useStore((s) => s.jobs)
+  // The notes being written, as one string ("|id|id|"): it changes only when one starts or stops.
+  const writingIds = useStore((s) => `|${s.jobs.filter((j) => j.status === 'running' && j.meta?.noteId).map((j) => String(j.meta!.noteId)).join('|')}|`)
   const [notes, setNotes] = useState<NoteMeta[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -216,7 +218,7 @@ export function Notes({ noteId }: { noteId: string | null }) {
     return out
   }, [query, matches, kids, notesIn, open])
   const idx = visible.findIndex((n) => n.id === noteId)
-  const writing = jobs.find((j) => j.status === 'running' && j.meta?.noteId === noteId)
+  const writing = useJobWhere((jobs) => jobs.find((j) => j.status === 'running' && j.meta?.noteId === noteId))
 
   const newNote = async (folder: string | null = folderId) => {
     const n = await api.notes.create({ title: 'Untitled', folder_id: folder })
@@ -307,7 +309,7 @@ export function Notes({ noteId }: { noteId: string | null }) {
 
   const noteRow = (n: NoteMeta, depth: number, path?: string) => {
     const active = n.id === noteId
-    const running = jobs.some((j) => j.status === 'running' && j.meta?.noteId === n.id)
+    const running = writingIds.includes(`|${n.id}|`)
     return (
       <button
         key={n.id}

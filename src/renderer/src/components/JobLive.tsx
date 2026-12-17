@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Brain, ChevronDown, ChevronUp, Sparkles, X } from 'lucide-react'
 import type { JobInfo } from '@shared/types'
 import { useStore } from '../lib/store'
+import { useLiveJob } from '../lib/jobs'
 import { api } from '../lib/api'
 import { Markdown } from './Markdown'
 import { cx } from './ui'
@@ -9,7 +10,8 @@ import { cx } from './ui'
 const fmtTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
 
 /** The progress bar: real percent when the job knows it, a sweep when it doesn't. */
-export function JobBar({ job, className }: { job: JobInfo; className?: string }) {
+export function JobBar({ job: given, className }: { job: JobInfo; className?: string }) {
+  const job = useLiveJob(given)
   const pct = job.percent
   return (
     <div className={cx('relative h-2 overflow-hidden rounded-full bg-surface-2', className)} role="progressbar" aria-valuenow={pct === null ? undefined : Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100}>
@@ -22,8 +24,22 @@ export function JobBar({ job, className }: { job: JobInfo; className?: string })
   )
 }
 
+/** "42%", as the job goes (nothing when it doesn't know). */
+export function JobPercent({ job: given, className }: { job: JobInfo; className?: string }) {
+  const job = useLiveJob(given)
+  return <span className={className}>{job.percent === null ? '' : `${Math.round(job.percent * 100)}%`}</span>
+}
+
+/** What the job is doing now, as it goes. */
+export function JobStage({ job: given, className }: { job: JobInfo; className?: string }) {
+  const job = useLiveJob(given)
+  return <span className={className}>{job.live?.stage || job.progress}</span>
+}
+
 /** Progress, what Claude is doing, and the part it's writing right now. */
-export function JobLive({ job, defaultOpen = true }: { job: JobInfo; defaultOpen?: boolean }) {
+export function JobLive({ job: given, defaultOpen = true }: { job: JobInfo; defaultOpen?: boolean }) {
+  // Follows its job itself, so the page around it needn't re-render as it goes.
+  const job = useLiveJob(given)
   const [open, setOpen] = useState(defaultOpen)
   const live = job.live
   const previewRef = useRef<HTMLDivElement>(null)

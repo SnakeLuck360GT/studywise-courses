@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { keyLabel, IS_MAC, COMMAND_BY_ID } from '@shared/keymap'
 import { PAGE_BY_ID, pageForRoute, pageLabel, type NavItem, type PageId } from '@shared/topBar'
 import { Search, Plus, ArrowLeft, ArrowRight } from 'lucide-react'
+import { useRunningCount } from '../lib/jobs'
 import { useStore, type Route } from '../lib/store'
 import { cx, Kbd } from './ui'
 import { runCommand } from '../lib/commands'
@@ -40,8 +41,7 @@ const P = 24
 export function GooNav() {
   const route = useStore((s) => s.route)
   const go = useStore((s) => s.go)
-  const jobs = useStore((s) => s.jobs)
-  const running = jobs.filter((j) => j.status === 'running').length
+  const running = useRunningCount()
   const topBar = useStore((s) => s.topBar)
   // New weeks and updates on the marketplace for courses you've added from it.
   const canGoBack = useStore((s) => s.back.length > 0)

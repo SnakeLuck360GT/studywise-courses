@@ -88,7 +88,8 @@ test('set up, plan, change the plan, write and take an end-of-course test', asyn
   const counts = win.getByRole('spinbutton')
   await counts.nth(0).fill('4')
   await counts.nth(1).fill('1')
-  await win.getByPlaceholder(/Paste example questions here/).fill('1. Explain why X happens. [4 marks]')
+  await win.getByRole('button', { name: 'Type some' }).first().click()
+  await win.getByPlaceholder(/Paste or type example questions/).fill('1. Explain why X happens. [4 marks]')
   await win.locator('input[type=file]').setInputFiles({ name: 'past-paper.md', mimeType: 'text/markdown', buffer: Buffer.from('# 2023 paper\n\nWhich of these is a photon? A. … B. … C. … D. …') })
   await expect(win.getByText('past-paper.md')).toBeVisible()
   await shot('1-setup')
@@ -169,7 +170,7 @@ test('set up, plan, change the plan, write and take an end-of-course test', asyn
 test('an end-of-week test: your place saved, a guess, going over it, and its questions on the course’s list to revise', async () => {
   const nav = win.getByRole('navigation')
   await nav.getByRole('link', { name: 'Courses', exact: true }).or(nav.getByRole('button', { name: 'Courses', exact: true })).first().click()
-  await win.getByText('Optics 101').first().click()
+  await win.getByRole('heading', { name: 'Optics 101', level: 3 }).click()
   await win.getByText('Week 1', { exact: true }).first().click()
   await expect(win.getByRole('heading', { name: 'End-of-week test' })).toBeVisible()
 

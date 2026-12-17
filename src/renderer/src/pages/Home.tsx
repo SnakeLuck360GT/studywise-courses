@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { keyLabel } from '@shared/keymap'
 import { IS_SITE } from '../lib/platform'
 import type { Deck, Card, HomeStats } from '@shared/types'
+import { useJobWhere, useRunningCount } from '../lib/jobs'
+import { JobStage } from '../components/JobLive'
 import { useStore } from '../lib/store'
 import { api } from '../lib/api'
 import { runCommand, useCommands } from '../lib/commands'
@@ -35,7 +37,9 @@ export function Home() {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
   const [resumable, dismissResumable] = useResumable(version)
-  const jobs = useStore((s) => s.jobs)
+  // The first job running and how many: Home doesn't re-render with their progress.
+  const runningCount = useRunningCount()
+  const firstRunning = useJobWhere((jobs) => jobs.find((j) => j.status === 'running'))
   const [decks, setDecks] = useState<DeckRow[]>([])
   const [notes, setNotes] = useState<{ id: string; title: string; module: string; updated_at: string }[]>([])
   const [ov, setOv] = useState<Overview | null>(null)
@@ -72,7 +76,6 @@ export function Home() {
   const picked = pick ? decks.filter((d) => pick.has(d.id)) : decks
   const due = picked.reduce((n, d) => n + d.due_count, 0)
   const priorityDue = picked.filter((d) => priority.has(d.id)).reduce((n, d) => n + d.due_count, 0)
-  const running = jobs.filter((j) => j.status === 'running')
   const sorted = [...decks].sort((a, b) => b.due_count - a.due_count || a.name.localeCompare(b.name))
   const withDue = [...picked].filter((d) => d.due_count > 0).sort((a, b) => Number(priority.has(b.id)) - Number(priority.has(a.id)) || b.due_count - a.due_count || a.name.localeCompare(b.name))
   const top = withDue[0]
@@ -175,13 +178,13 @@ export function Home() {
       {/* The website: put it on the home screen (until put away; it stays in Settings). */}
       <InstallCard dismissible className="mb-10" />
 
-      {running.length > 0 && (
+      {firstRunning && (
         <button onClick={() => go({ name: 'jobs' })} className="mb-10 flex w-full items-center gap-3 rounded-xl bg-accent-soft px-4 py-3 text-left text-[0.92rem]">
           <span className="pulse-dot size-2 rounded-full bg-accent" />
           <span className="min-w-0 flex-1 truncate">
-            {running[0].title} <span className="text-muted">· {running[0].progress}</span>
+            {firstRunning.title} <span className="text-muted">· <JobStage job={firstRunning} /></span>
           </span>
-          {running.length > 1 && <span className="text-muted">+{running.length - 1} more</span>}
+          {runningCount > 1 && <span className="text-muted">+{runningCount - 1} more</span>}
         </button>
       )}
 

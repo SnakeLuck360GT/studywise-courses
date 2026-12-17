@@ -52,6 +52,15 @@ export function isClaudeModel(name: string): boolean {
   return /^(haiku|sonnet|opus|default|best)$/i.test(name) || /^claude-/i.test(name)
 }
 
+/**
+ * The model picked for writing one exam ("opus", "sonnet"), with the effort
+ * the task is set to. Nothing picked: the usual choice for the task.
+ */
+export function pickedModel(task: TaskId, deckId: string | null | undefined, model?: string | null): ModelChoice | undefined {
+  if (!model) return undefined
+  return { model, effort: modelFor(task, deckId, 'claude').effort ?? null }
+}
+
 /** Deck override wins over the global table. Note quick actions share one row. */
 export function modelFor(task: TaskId, deckId?: string | null, provider: AiProvider = activeProvider()): ModelChoice {
   const base = globalModels(provider)[task]

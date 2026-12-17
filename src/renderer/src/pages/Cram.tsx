@@ -46,8 +46,9 @@ import { CodeAnswerCompare, CodeQuestionInput, markHere, useCanRun } from '../co
 import { codeAnswerText, unanswered } from '@shared/codeTest'
 import { SURE_INFO, SURE_LEVELS, type Sure } from '@shared/mastery'
 import type { CodeQuestionAnswer } from '@shared/course'
-import { Button, Dots, Field, Input, Kbd, Pill, Segmented, Select, Textarea, cx } from '../components/ui'
-import { runningJob } from './Week'
+import { Button, Dots, Field, InfoTip, Input, Kbd, Pill, Segmented, Select, Textarea, cx } from '../components/ui'
+import { useRunningJob } from '../lib/jobs'
+import { ExamModelPick, lastExamModel } from '../components/ModelPick'
 
 const QUICK_MINUTES = [20, 30, 45, 60, 90, 120]
 
@@ -70,7 +71,6 @@ type View = { name: 'home' } | { name: 'take'; paperId: string } | { name: 'revi
 export function CramPage({ courseId, paperId, open, from }: { courseId: string; paperId?: string; open?: 'take' | 'review'; from?: 'tests' }) {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
-  const jobs = useStore((s) => s.jobs)
   const [c, setC] = useState<CourseFull | null>(null)
   const [cram, setCram] = useState<Cram | null>(null)
   // Your latest go at each test, which says (with your papers) which topics you're weak on.
@@ -80,7 +80,7 @@ export function CramPage({ courseId, paperId, open, from }: { courseId: string; 
   const [view, setView] = useState<View>(paperId && open ? (open === 'take' ? { name: 'take', paperId } : { name: 'review', paperId }) : { name: 'home' })
   const home = () => (from === 'tests' ? go({ name: 'coursetest', courseId, tab: 'cram' }) : setView({ name: 'home' }))
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const writing = runningJob(jobs, 'course_cram', 'courseId', courseId)
+  const writing = useRunningJob('course_cram', 'courseId', courseId)
 
   useEffect(() => {
     Promise.all([api.courses.get({ id: courseId }), api.courses.cram({ courseId })])
@@ -129,7 +129,7 @@ export function CramPage({ courseId, paperId, open, from }: { courseId: string; 
   const write = async (minutes: number, day: string | null, diagnostic?: boolean) => {
     try {
       await flush()
-      await api.courses.writeCramPaper({ courseId, minutes, day, ...(diagnostic ? { diagnostic: true } : {}) })
+      await api.courses.writeCramPaper({ courseId, minutes, day, model: lastExamModel('cram'), ...(diagnostic ? { diagnostic: true } : {}) })
     } catch (e) {
       toast(errorText(e), 'bad')
     }
@@ -175,10 +175,13 @@ export function CramPage({ courseId, paperId, open, from }: { courseId: string; 
             {c.name}
           </button>
         }
-        title="Cram mode"
-      >
-        The past-paper method: do a whole paper against the clock, from memory, then mark it and go over every mistake. Say how much time you have; each new paper leans on what you got wrong.
-      </PageTitle>
+        title={
+          <span className="inline-flex items-center gap-2">
+            Cram mode
+            <InfoTip label="About cram mode">The past-paper method: do a whole paper against the clock, from memory, then mark it and go over every mistake. Each new paper leans on what you got wrong.</InfoTip>
+          </span>
+        }
+      />
       <CramHome
         c={c}
         cram={cram}
@@ -284,9 +287,12 @@ function CramHome({
         <div className="pop-in flex flex-wrap items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft/40 px-5 py-4">
           <Compass className="size-5 text-accent" />
           <div className="min-w-0 flex-1">
-            <div className="font-semibold">Start with a quick diagnostic</div>
+            <div className="flex items-center gap-1.5 font-semibold">
+              Start with a quick diagnostic
+              <InfoTip label="About the diagnostic">One question on each topic, so your papers know what you already know and where to start.</InfoTip>
+            </div>
             <div className="text-[0.88rem] text-muted">
-              One question on each topic ({Math.min(20, topicCount)} question{Math.min(20, topicCount) === 1 ? '' : 's'}, about {diagMinutes} minutes), so your papers know where to start.
+              {Math.min(20, topicCount)} question{Math.min(20, topicCount) === 1 ? '' : 's'} · ~{diagMinutes} min
             </div>
           </div>
           <Button variant="primary" disabled={busy} onClick={() => onWrite(diagMinutes, null, true)}>
@@ -371,6 +377,7 @@ function CramHome({
               { value: 'split', label: 'Leave time to go over it' }
             ]}
           />
+          <InfoTip label="About the clock">The whole time: the paper fills the time, like the real exam. Leave time: a shorter paper, with the rest of the time to mark it and go over your mistakes.</InfoTip>
         </div>
       </section>
 
@@ -424,19 +431,19 @@ function CramHome({
       </section>
 
       <section>
-        <h2 className="mb-1 text-[1.05rem] font-semibold tracking-tight">Past paper questions to copy</h2>
-        <p className="mb-3 text-[0.88rem] text-muted">
-          Screenshots of real past papers work best. Papers copy their style (command words, layout, how marks are shown) but every question comes from your course. Shared with the end-of-course test.
-        </p>
-        <ExampleBank courseId={c.id} onCount={setExamples} />
+        <h2 className="mb-2 flex items-center gap-1.5 text-[1.05rem] font-semibold tracking-tight">
+          Past paper questions to copy
+          <InfoTip label="About example questions">Screenshots of real past papers work best. Papers copy their style (command words, layout, how marks are shown), but every question comes from your course. Shared with the end-of-course test.</InfoTip>
+        </h2>
+        <ExampleBank courseId={c.id} onCount={setExamples} pasteAnywhere />
       </section>
 
       {s.kinds.includes('code') && (
         <section>
-          <h2 className="mb-1 text-[1.05rem] font-semibold tracking-tight">Coding questions to copy</h2>
-          <p className="mb-3 text-[0.88rem] text-muted">
-            Coding questions from past papers or labs (paste them, or add screenshots or files). The coding questions copy how they’re set and how long the code is. Shared with the end-of-course test.
-          </p>
+          <h2 className="mb-2 flex items-center gap-1.5 text-[1.05rem] font-semibold tracking-tight">
+            Coding questions to copy
+            <InfoTip label="About coding examples">Coding questions from past papers or labs. The coding questions copy how they’re set and how long the code is. Shared with the end-of-course test.</InfoTip>
+          </h2>
           <ExampleBank courseId={c.id} group="code" />
         </section>
       )}
@@ -466,16 +473,17 @@ function CramHome({
             <Button variant="outline" disabled={!weeksOk || busy} onClick={() => onWrite(diagMinutes, null, true)} title="One multiple choice question on each topic, to map what you know">
               <Compass className="size-4" /> Run a diagnostic
             </Button>
-            <span className="text-[0.86rem] text-muted">One AI call with the course’s notes{examples ? ' and your examples' : ''}. Then the clock starts when you’re ready.</span>
+            <ExamModelPick kind="cram" className="ml-auto" />
           </>
         ) : (
           <>
             <Button variant={cram.plan ? 'outline' : 'primary'} size="lg" disabled={!weeksOk} onClick={onPlan}>
               <CalendarDays className="size-4" /> {cram.plan ? 'Make the plan again' : 'Make my plan'}
             </Button>
-            <span className="text-[0.86rem] text-muted">
+            <InfoTip label="About the plan">
               A {clampMinutes(s.dailyMinutes)}-minute paper a day for {s.days} day{s.days === 1 ? '' : 's'}. Each day’s paper is written when you start it, so it can target what you got wrong the day before.
-            </span>
+            </InfoTip>
+            <ExamModelPick kind="cram" className="ml-auto" />
           </>
         )}
       </div>
@@ -578,13 +586,15 @@ function MinutesPicker({ value, onChange }: { value: number; onChange: (m: numbe
 function ShapeLine({ minutes, kinds, wholeClock, each }: { minutes: number; kinds: CourseTestKind[]; wholeClock: boolean; each?: boolean }) {
   const s = paperShape(minutes, kinds, wholeClock)
   return (
-    <p className="flex items-start gap-2 text-[0.88rem] text-muted">
-      <Clock className="mt-0.5 size-4 shrink-0" />
+    <p className="flex items-center gap-2 text-[0.88rem] text-muted">
+      <Clock className="size-4 shrink-0" />
       <span>
         {each ? 'Each day: ' : ''}
-        <span className="font-medium text-ink">{shapeText(s)}</span>, {s.answerMinutes} minutes on the clock (about a mark a minute)
-        {s.reviewMinutes ? `, then ${s.reviewMinutes} minutes to mark it and go over your mistakes.` : ', like the real exam.'}
+        <span className="font-medium text-ink">{shapeText(s)}</span> · {s.answerMinutes} min{s.reviewMinutes ? ` + ${s.reviewMinutes} to go over it` : ''}
       </span>
+      <InfoTip label="About the paper">
+        About a mark a minute, like the real exam.{s.reviewMinutes ? ` Then ${s.reviewMinutes} minutes to mark it and go over your mistakes.` : ''}
+      </InfoTip>
     </p>
   )
 }
@@ -693,13 +703,10 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
   const [started, setStarted] = useState<number | null>(null)
   const [at, setAt] = useState(0)
   const [given, setGiven] = useState<Record<number, Given>>({})
-  const [now, setNow] = useState(Date.now())
   const [marking, setMarking] = useState<{ done: number; of: number } | null>(null)
   const [sure, setSure] = useState<Record<number, Sure>>({})
   const canRun = useCanRun()
   const limit = paper.answerMinutes * 60
-  const elapsed = started ? Math.floor((now - started) / 1000) : 0
-  const remaining = limit - elapsed
   const outOf = qs.reduce((n, q) => n + courseTestMarks(q), 0)
   const answered = qs.filter((q, i) => isGiven(given[i], q)).length
   // Pick an option: for select all that apply, tick or untick it.
@@ -712,12 +719,6 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
     })
   const chosen = (qi: number, k: number) => (Array.isArray(given[qi]) ? (given[qi] as number[]).includes(k) : given[qi] === k)
   const handedIn = useRef(false)
-
-  useEffect(() => {
-    if (!started || marking) return
-    const t = setInterval(() => setNow(Date.now()), 500)
-    return () => clearInterval(t)
-  }, [started, marking])
 
   const handIn = async (timeUp = false) => {
     if (handedIn.current) return
@@ -793,9 +794,6 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
       toast(errorText(e), 'bad')
     }
   }
-  useEffect(() => {
-    if (started && remaining <= 0 && !marking) void handIn(true)
-  })
 
   const exit = async () => {
     if (started && !marking && !(await confirmDialog('Leave the paper?', 'Your answers so far go. The paper stays, so you can start it again.', { confirmText: 'Leave' }))) return
@@ -821,7 +819,6 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
   })
 
   const q = qs[at]
-  const low = remaining <= 5 * 60
   return (
     <div className={cx('flex min-h-full flex-col px-[clamp(16px,3vw,40px)] pb-10', IS_MOBILE ? 'pt-2' : 'pt-5')}>
       <div className={cx('mx-auto flex w-full max-w-[860px] items-center', IS_MOBILE ? 'gap-1' : 'gap-3')}>
@@ -831,15 +828,7 @@ function PaperRunner({ c, paper, onLeave, onDone }: { c: CourseFull; paper: Cram
         <div className="min-w-0 flex-1 truncate text-[0.85rem] font-semibold text-muted">
           {c.name} · {paper.diagnostic ? 'Diagnostic' : `${paper.minutes}-minute paper`}
         </div>
-        {started && (
-          <div
-            className={cx('flex items-center gap-1.5 rounded-lg px-3 py-1 font-semibold tabular', low ? 'bg-bad-soft text-bad' : 'bg-surface-2 text-ink')}
-            role="timer"
-            aria-label="Time left"
-          >
-            <Timer className="size-4" /> {fmtClock(remaining)}
-          </div>
-        )}
+        {started && <PaperClock started={started} limit={limit} running={!marking} onTimeUp={() => void handIn(true)} />}
       </div>
 
       <div className={cx('mx-auto w-full max-w-[860px] flex-1', IS_MOBILE ? 'mt-4' : 'mt-7')}>
@@ -1001,6 +990,30 @@ function SurePicker({ value, onChange }: { value: Sure; onChange: (v: Sure) => v
 }
 
 // ---------------------------------------------------------------------------
+/**
+ * The time left, ticking on its own: the paper (every question, its maths and
+ * code) isn't drawn again twice a second. Hands it in when time's up.
+ */
+function PaperClock({ started, limit, running, onTimeUp }: { started: number; limit: number; running: boolean; onTimeUp: () => void }) {
+  const [now, setNow] = useState(Date.now())
+  const timeUp = useRef(onTimeUp)
+  timeUp.current = onTimeUp
+  useEffect(() => {
+    if (!running) return
+    const t = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(t)
+  }, [running])
+  const remaining = limit - Math.floor((now - started) / 1000)
+  useEffect(() => {
+    if (running && remaining <= 0) timeUp.current()
+  }, [running, remaining])
+  return (
+    <div className={cx('flex items-center gap-1.5 rounded-lg px-3 py-1 font-semibold tabular', remaining <= 5 * 60 ? 'bg-bad-soft text-bad' : 'bg-surface-2 text-ink')} role="timer" aria-label="Time left">
+      <Timer className="size-4" /> {fmtClock(remaining)}
+    </div>
+  )
+}
+
 // Going over it
 
 function PaperReview({ paper, onBack, onAgain }: { paper: CramPaper; onBack: () => void; onAgain: () => void }) {

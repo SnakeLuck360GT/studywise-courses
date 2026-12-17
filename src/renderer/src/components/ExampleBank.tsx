@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileText, ImagePlus, Upload, X } from 'lucide-react'
+import { FileText, ImagePlus, PenLine, Upload, X } from 'lucide-react'
 import { EXAMPLE_IMAGE_EXT, EXAMPLE_TEXT_EXT, MAX_EXAMPLE_IMAGES, exampleGroup, typedExampleId, type CourseExample, type ExampleGroup } from '@shared/cram'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { IS_MOBILE } from '../lib/platform'
-import { Button, Textarea, cx } from './ui'
+import { Button, InfoTip, Textarea, cx } from './ui'
 
 /** Screenshots are shrunk to this many pixels on their long side: plenty to read a question, small enough to sync. */
 const IMAGE_MAX_SIDE = 1800
@@ -50,10 +50,12 @@ export async function flushExampleSaves(): Promise<void> {
  * kept with the course, so the end-of-course test and cram papers both use
  * them, and they sync to your other devices.
  */
-export function ExampleBank({ courseId, onCount, group = 'exam' }: { courseId: string; onCount?: (n: number) => void; group?: ExampleGroup }) {
+export function ExampleBank({ courseId, onCount, group = 'exam', pasteAnywhere }: { courseId: string; onCount?: (n: number) => void; group?: ExampleGroup; /** A screenshot or text pasted anywhere on the page (not into a box) is added as an example. */ pasteAnywhere?: boolean }) {
   const version = useStore((s) => s.version)
   const [items, setItems] = useState<CourseExample[] | null>(null)
   const [typed, setTyped] = useState('')
+  // The box to type examples in: shut until you ask for it (or paste text onto the page).
+  const [open, setOpen] = useState(false)
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState(false)
   const [big, setBig] = useState<CourseExample | null>(null)
@@ -122,11 +124,11 @@ export function ExampleBank({ courseId, onCount, group = 'exam' }: { courseId: s
     }, 600)
   }
 
-  const add = async (list: FileList | File[]) => {
+  const add = async (list: FileList | File[]): Promise<boolean> => {
     const files = [...list]
     const ok = files.filter((f) => isImage(f) || isText(f))
     if (ok.length < files.length) toast('Examples can be screenshots (PNG, JPEG, WebP) or Markdown/text files.', 'bad')
-    if (!ok.length) return
+    if (!ok.length) return false
     setBusy(true)
     try {
       const out = await Promise.all(
@@ -137,8 +139,10 @@ export function ExampleBank({ courseId, onCount, group = 'exam' }: { courseId: s
         )
       )
       setItems((await api.courses.addExamples({ courseId, items: out.filter((x) => x.data.trim()), group })).filter((e) => exampleGroup(e) === group))
+      return true
     } catch (e) {
       toast(errorText(e), 'bad')
+      return false
     } finally {
       setBusy(false)
     }
@@ -147,6 +151,33 @@ export function ExampleBank({ courseId, onCount, group = 'exam' }: { courseId: s
     setItems((cur) => cur?.filter((x) => x.id !== e.id) ?? cur)
     await api.courses.removeExample({ id: e.id }).catch((err) => toast(errorText(err), 'bad'))
   }
+
+  // Pasting anywhere on the page (not into a box, and not with a dialog open): a screenshot is added, text goes with what you've typed.
+  const latest = useRef({ typed, type, add })
+  latest.current = { typed, type, add }
+  useEffect(() => {
+    if (!pasteAnywhere) return
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || !e.clipboardData) return
+      const t = e.target as HTMLElement | null
+      if (t?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]') || document.querySelector('[data-modal]')) return
+      const pics = [...e.clipboardData.files].filter(isImage)
+      if (pics.length) {
+        e.preventDefault()
+        void latest.current.add(pics).then((ok) => ok && toast(pics.length === 1 ? 'Screenshot added to your example questions' : `${pics.length} screenshots added to your example questions`, 'good'))
+        return
+      }
+      const text = e.clipboardData.getData('text/plain').trim()
+      if (!text) return
+      e.preventDefault()
+      const cur = latest.current.typed.trim()
+      latest.current.type(cur ? `${cur}\n\n${text}` : text)
+      setOpen(true)
+      toast('Added to your example questions', 'good')
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [pasteAnywhere])
 
   const images = (items ?? []).filter((e) => e.kind === 'image')
   const files = (items ?? []).filter((e) => e.kind === 'text' && e.id !== typedId)
@@ -173,24 +204,31 @@ export function ExampleBank({ courseId, onCount, group = 'exam' }: { courseId: s
         void add(pics)
       }}
     >
-      <Textarea
-        rows={6}
-        value={typed}
-        onChange={(e) => type(e.target.value)}
-        placeholder={
-          group === 'code'
-            ? 'Paste example coding questions here, or paste a screenshot of them, e.g.\n\n1. Write a function sum_evens(xs) that returns the sum of the even numbers in a list. [4 marks]\n\n2. What does this print?\n   for i in range(3): print(i * 2)\n\n3. Write an SQL query listing each customer’s name and how many orders they have made.'
-            : 'Paste example questions here, or paste a screenshot of them, e.g.\n\n1. Which of the following best describes the work function?\n   A. … B. … C. … D. …\n\n2. Explain why increasing the intensity of light below the threshold frequency does not release electrons. [4 marks]'
-        }
-        className="font-mono text-[0.88rem]"
-      />
+      {open && (
+        <Textarea
+          rows={6}
+          autoFocus={!typed}
+          value={typed}
+          onChange={(e) => type(e.target.value)}
+          placeholder={
+            group === 'code'
+              ? 'Paste or type example coding questions, e.g.\n\n1. Write a function sum_evens(xs) that returns the sum of the even numbers in a list. [4 marks]\n\n2. What does this print?\n   for i in range(3): print(i * 2)'
+              : 'Paste or type example questions, e.g.\n\n1. Which of the following best describes the work function?\n   A. … B. … C. … D. …\n\n2. Explain why increasing the intensity of light below the threshold frequency does not release electrons. [4 marks]'
+          }
+          className="font-mono text-[0.88rem]"
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant={open ? 'soft' : 'outline'} onClick={() => setOpen(!open)} aria-expanded={open}>
+          <PenLine className="size-4" /> {open ? 'Done typing' : typed.trim() ? `Typed questions · ${typed.trim().length.toLocaleString()} chars` : 'Type some'}
+        </Button>
         <Button size="sm" variant="outline" loading={busy} onClick={() => fileRef.current?.click()}>
           {IS_MOBILE ? <ImagePlus className="size-4" /> : <Upload className="size-4" />} Add screenshots or files
         </Button>
-        <span className="text-[0.82rem] text-muted">
-          {IS_MOBILE ? 'Photos or screenshots of past papers' : 'Screenshots of past papers (or drop or paste them here)'}, or {group === 'code' ? '.md, .txt or code files' : '.md files'}. Kept with the course for {group === 'code' ? 'its coding tests and the coding questions in its tests and cram papers' : 'its test and cram papers'}.
-        </span>
+        {!IS_MOBILE && count === 0 && <span className="text-[0.82rem] text-muted">{pasteAnywhere ? 'or paste a screenshot anywhere on this page' : 'or drop or paste a screenshot here'}</span>}
+        <InfoTip label="About adding examples">
+          {IS_MOBILE ? 'Photos or screenshots of past papers' : 'Screenshots of past papers (paste them, or drop them here)'}, or {group === 'code' ? '.md, .txt or code files' : '.md files'}. Kept with the course for {group === 'code' ? 'its coding tests and the coding questions in its tests and cram papers' : 'its tests and cram papers'}.
+        </InfoTip>
         <input
           ref={fileRef}
           type="file"

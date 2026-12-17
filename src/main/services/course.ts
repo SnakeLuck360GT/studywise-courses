@@ -20,7 +20,7 @@ import { verdictFor } from '@shared/marking'
 import { isDue } from '@shared/sm2'
 import type { Mark } from '@shared/questions'
 import type { Card, Deck, ModelChoice, ReviewState } from '@shared/types'
-import { activeProvider } from '../ai/models'
+import { activeProvider, pickedModel } from '../ai/models'
 import {
   CARD_CUT_INFO,
   COURSE_FOCUSES,
@@ -115,6 +115,7 @@ import { correctOutputs, programFor } from '@shared/codeMark'
 import { isCodeExercise } from '@shared/walkthrough'
 import { insertTest, keepOldWeekTest, listTests } from './courseTestStore'
 import { testInfo, type RevisionGuide } from '@shared/courseTests'
+import { testSourceChars, topicShares } from '@shared/testSource'
 
 // A course is a run of weeks. Each week has its own files; its topics are
 // planned from those files only, knowing what earlier weeks already cover.
@@ -1694,7 +1695,7 @@ export const weekTestCount = (topics: number) => Math.max(10, Math.min(25, topic
  * Write a week's end-of-week test from its files (or, for a week with no files
  * here, its written notes) at a difficulty. Replaces any test it had.
  */
-export async function writeWeekTest(weekId: string, ctx: JobContext, difficulty: WeekTestLevel, instructions = ''): Promise<{ questions: number }> {
+export async function writeWeekTest(weekId: string, ctx: JobContext, difficulty: WeekTestLevel, instructions = '', model?: string): Promise<{ questions: number }> {
   const week = toWeek(weekRow(weekId))
   const course = courseRow(week.course_id)
   ctx.meta({ weekId, courseId: course.id })
@@ -1706,25 +1707,34 @@ export async function writeWeekTest(weekId: string, ctx: JobContext, difficulty:
   ctx.progress(`Writing the ${WEEK_TEST_INFO[difficulty].label.toLowerCase()} end-of-week test for ${week.label}…`)
   live({ stage: 'Reading the week…', percent: 0.02 })
 
-  const texts: { file: CourseFile; text: string | null }[] = []
-  for (const f of files) texts.push({ file: f, text: await fileText(f).catch(() => null) })
-  const attach = texts.filter((t) => t.text === null && (t.file.name.toLowerCase().endsWith('.pdf') || isImageFile(t.file.name))).map((t) => t.file.path)
-  // The files share one call's worth of text between them.
-  const withText = texts.filter((t) => t.text !== null)
-  const share = withText.length ? Math.floor(ONE_CALL_CHARS / withText.length) : 0
-  let source = withText.map((t) => fileBlock(t.file.name, t.text!.slice(0, share))).join('\n\n')
-  // Nothing to read (a week added from someone else with no files here): the written notes stand in.
-  if (!source && !attach.length)
-    source = written
-      .map((t) => fileBlock(`${t.content!.title} (notes)`, t.content!.sections.map((s) => `## ${s.heading}\n${s.notes}`).join('\n\n')))
-      .join('\n\n')
-      .slice(0, ONE_CALL_CHARS)
+  const count = weekTestCount(topics.length)
+  const budget = testSourceChars(count)
+  const notesOf = (t: Topic) => t.content!.sections.map((s) => `## ${s.heading}\n${s.notes}`).join('\n\n')
+  const notesSource = () => {
+    const shares = topicShares(written.map((t) => ({ title: t.content!.title, length: notesOf(t).length })), null, budget)
+    return written.map((t, i) => fileBlock(`${t.content!.title} (notes)`, notesOf(t).slice(0, shares[i]))).join('\n\n')
+  }
+  // Every topic written: its notes are the week already boiled down, so they go instead of the files (far fewer tokens).
+  const fromNotes = !files.length || (topics.length > 0 && written.length === topics.length)
+  let source = ''
+  let attach: string[] = []
+  if (fromNotes) source = notesSource()
+  else {
+    const texts: { file: CourseFile; text: string | null }[] = []
+    for (const f of files) texts.push({ file: f, text: await fileText(f).catch(() => null) })
+    attach = texts.filter((t) => t.text === null && (t.file.name.toLowerCase().endsWith('.pdf') || isImageFile(t.file.name))).map((t) => t.file.path)
+    // The files share the test's worth of text between them.
+    const withText = texts.filter((t) => t.text !== null)
+    const shares = topicShares(withText.map((t) => ({ title: t.file.name, length: t.text!.length })), null, budget)
+    source = withText.map((t, i) => fileBlock(t.file.name, t.text!.slice(0, shares[i]))).join('\n\n')
+    // Nothing to read: the written notes stand in.
+    if (!source && !attach.length) source = notesSource()
+  }
   const topicList = topics.length
     ? topics.map((t) => `- ${t.content?.title ?? t.plan.title}${t.plan.goal ? `: ${t.plan.goal}` : ''}${t.plan.stressed?.length ? ` (stressed: ${t.plan.stressed.join('; ')})` : ''}`).join('\n')
     : '(Not planned yet: work out the topics from the files.)'
-  const count = weekTestCount(topics.length)
 
-  live({ stage: 'Sending it to Claude…', percent: 0.08, log: files.length ? files.map((f) => `Attached ${f.name}`) : ['Using the written notes'] })
+  live({ stage: 'Sending it to Claude…', percent: 0.08, log: fromNotes ? ['Using the written notes'] : files.map((f) => `Attached ${f.name}`) })
   const r = await runAI<AiWeekTest>({
     task: 'course_week_test',
     vars: {
@@ -1732,7 +1742,7 @@ export async function writeWeekTest(weekId: string, ctx: JobContext, difficulty:
       level: course.level,
       week: week.label,
       topics: topicList,
-      files: files.length ? files.map((f) => f.name).join(', ') : 'none (the notes are included below)',
+      files: fromNotes ? 'none (the notes are included below)' : files.map((f) => f.name).join(', '),
       difficulty: `${WEEK_TEST_INFO[difficulty].label}. ${WEEK_TEST_INFO[difficulty].about}`,
       count: String(count),
       source_text: source,
@@ -1740,6 +1750,7 @@ export async function writeWeekTest(weekId: string, ctx: JobContext, difficulty:
     },
     files: attach.length ? attach : undefined,
     deckId: ensureWeekDeck(weekId),
+    model: pickedModel('course_week_test', ensureWeekDeck(weekId), model),
     signal: ctx.signal,
     onEvent: listTracker(live, 0.08, 0.96, { key: 'q', expected: count, noun: 'question' })
   })
@@ -1926,8 +1937,14 @@ export async function planCourseTest(courseId: string, setupIn: CourseTestSetup,
   return { questions: plan.questions.length }
 }
 
-/** The course's notes for writing the test, sharing one call's worth of text between its topics. */
-export async function courseTestSource(weeks: { week: Week; topics: Topic[] }[], courseId: string): Promise<string> {
+/**
+ * The course's notes for writing a test: only the topics the questions are
+ * asked on (`asked`: a topic title a question, '' for any topic), each by how
+ * many questions are on it, in about `chars` characters in all (see
+ * src/shared/testSource.ts). Every topic evenly when nothing is asked.
+ */
+export async function courseTestSource(weeks: { week: Week; topics: Topic[] }[], courseId: string, o: { asked?: string[] | null; chars?: number } = {}): Promise<string> {
+  const budget = Math.min(ONE_CALL_CHARS, o.chars ?? ONE_CALL_CHARS)
   const topics = weeks.flatMap((w) => w.topics.map((t) => ({ week: w.week, t })))
   const written = topics.filter((x) => x.t.content)
   // Nothing written yet: the weeks' files stand in.
@@ -1938,18 +1955,21 @@ export async function courseTestSource(weeks: { week: Week; topics: Topic[] }[],
       const text = await fileText(f).catch(() => null)
       if (text) texts.push({ name: f.name, text })
     }
-    const share = texts.length ? Math.floor(ONE_CALL_CHARS / texts.length) : 0
-    if (texts.length) return texts.map((t) => fileBlock(t.name, t.text.slice(0, share))).join('\n\n')
+    const shares = topicShares(texts.map((t) => ({ title: t.name, length: t.text.length })), null, budget)
+    if (texts.length) return texts.map((t, i) => fileBlock(t.name, t.text.slice(0, shares[i]))).join('\n\n')
   }
-  const share = Math.floor(ONE_CALL_CHARS / Math.max(1, topics.length))
+  const bodies = topics.map(({ t }) =>
+    t.content
+      ? t.content.sections.map((s) => `## ${s.heading}\n${s.notes}`).join('\n\n')
+      : `(Not written yet: its plan.)\n${t.plan.goal}\n${[...(t.plan.sections ?? []), ...(t.plan.stressed ?? []).map((x) => `Stressed: ${x}`)].map((x) => `- ${x}`).join('\n')}`
+  )
+  const shares = topicShares(
+    topics.map(({ t }, i) => ({ title: t.content?.title ?? t.plan.title, length: bodies[i].length })),
+    o.asked ?? null,
+    budget
+  )
   return topics
-    .map(({ week, t }) => {
-      const title = t.content?.title ?? t.plan.title
-      const body = t.content
-        ? t.content.sections.map((s) => `## ${s.heading}\n${s.notes}`).join('\n\n')
-        : `(Not written yet: its plan.)\n${t.plan.goal}\n${[...(t.plan.sections ?? []), ...(t.plan.stressed ?? []).map((x) => `Stressed: ${x}`)].map((x) => `- ${x}`).join('\n')}`
-      return fileBlock(`${week.label} · ${title}`, body.slice(0, share))
-    })
+    .flatMap(({ week, t }, i) => (shares[i] > 0 ? [fileBlock(`${week.label} · ${t.content?.title ?? t.plan.title}`, bodies[i].slice(0, shares[i]))] : []))
     .join('\n\n')
 }
 
@@ -1957,7 +1977,7 @@ export async function courseTestSource(weeks: { week: Week; topics: Topic[] }[],
  * Write an end-of-course test to the plan (as you've changed it). It's kept
  * alongside the tests the course already has. The plan stays as the draft.
  */
-export async function writeCourseTest(courseId: string, draft: CourseTestDraft, ctx: JobContext): Promise<{ questions: number; testId: string }> {
+export async function writeCourseTest(courseId: string, draft: CourseTestDraft, ctx: JobContext, model?: string): Promise<{ questions: number; testId: string }> {
   const course = courseRow(courseId)
   ctx.meta({ courseId })
   const setup = cleanCourseTestSetup(courseId, draft.setup)
@@ -1970,7 +1990,8 @@ export async function writeCourseTest(courseId: string, draft: CourseTestDraft, 
   const live = ctx.live ?? (() => {})
   ctx.progress(`Writing the end-of-course test for ${course.name}…`)
   live({ stage: 'Reading the course notes…', percent: 0.03 })
-  const source = await courseTestSource(weeks, courseId)
+  // Just the topics planned on, sized to the questions (the whole course is far more than a test needs).
+  const source = await courseTestSource(weeks, courseId, { asked: plan.questions.map((q) => q.topic), chars: testSourceChars(plan.questions.length) })
   const withCode = plan.questions.some((q) => q.kind === 'code')
   const language = withCode ? courseLanguage(courseId) : ''
   const style = styleText(plan, language)
@@ -1992,6 +2013,7 @@ export async function writeCourseTest(courseId: string, draft: CourseTestDraft, 
     },
     files: examples.files.length ? examples.files : undefined,
     deckId: ensureWeekDeck(weeks[0].week.id),
+    model: pickedModel('course_test_write', ensureWeekDeck(weeks[0].week.id), model),
     signal: ctx.signal,
     onEvent: listTracker(live, 0.08, 0.96, { key: 'q', expected: plan.questions.length, noun: 'question' })
   }).finally(examples.done)

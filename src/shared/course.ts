@@ -411,7 +411,7 @@ export const COURSE_TEST_MAX = { mcq: 60, essay: 10, code: 20, marks: 25 } as co
 /** What a coding question can be worth. */
 export const CODE_MARKS = { min: 1, max: 10, usual: 3 } as const
 /** Example questions sent with the plan and the writing, at most (they're for style, not content). */
-export const COURSE_TEST_EXAMPLE_CHARS = 60_000
+export const COURSE_TEST_EXAMPLE_CHARS = 30_000
 
 /** What you pick before Claude plans the test. */
 export interface CourseTestSetup {

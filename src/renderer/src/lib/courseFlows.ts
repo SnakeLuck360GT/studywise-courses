@@ -6,6 +6,7 @@ import { toast, useStore } from './store'
 import { askAboutMatches } from '../components/MarketMatches'
 import { useMarketWeekHere } from './market'
 import { estimateText, guessNote, topicSections, usageRate } from './usageEstimate'
+import { lastExamModel } from '../components/ModelPick'
 
 const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`
 
@@ -167,7 +168,7 @@ export async function writeWeekTest(week: Pick<WeekFull, 'id' | 'label' | 'test'
   })
   if (!r) return false
   try {
-    await api.courses.writeWeekTest({ weekId: week.id, difficulty: r.difficulty, instructions: r.instructions })
+    await api.courses.writeWeekTest({ weekId: week.id, difficulty: r.difficulty, instructions: r.instructions, model: lastExamModel('week') })
     useStore.getState().bump()
     return true
   } catch (e) {

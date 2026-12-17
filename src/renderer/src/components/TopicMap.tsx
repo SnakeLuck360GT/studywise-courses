@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { TOPIC_STATE_INFO, type TopicMapData as Map, type TopicState } from '@shared/mastery'
 import { api } from '../lib/api'
 import { useStore } from '../lib/store'
-import { cx } from './ui'
+import { InfoTip, cx } from './ui'
 
 const ORDER: TopicState[] = ['shaky', 'learning', 'untested', 'solid']
 const TONE: Record<TopicState, { dot: string; bar: string; text: string }> = {
@@ -45,11 +45,11 @@ export function TopicMap({ courseId, map: given, note }: { courseId: string; map
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.mean - b.mean)
   return (
     <section aria-label="Topic map">
-      <h2 className="mb-1 text-[1.05rem] font-semibold tracking-tight">Your topic map</h2>
-      <p className="mb-3 text-[0.84rem] text-muted">
-        {note ?? 'From every cram paper, test and coding test on this course. Recent answers count most, and a right guess only counts half.'}
-        {map.due > 0 ? ` ${map.due} earlier question${map.due === 1 ? ' is' : 's are'} due to come back.` : ''}
-      </p>
+      <h2 className="mb-1 flex items-center gap-1.5 text-[1.05rem] font-semibold tracking-tight">
+        Your topic map
+        <InfoTip label="About the topic map">{note ?? 'From every cram paper, test and coding test on this course. Recent answers count most, and a right guess only counts half.'}</InfoTip>
+      </h2>
+      {map.due > 0 ? <p className="mb-3 text-[0.84rem] text-muted">{map.due} earlier question{map.due === 1 ? ' is' : 's are'} due to come back.</p> : <div className="mb-3" />}
       <div className="mb-3 flex flex-wrap gap-2" role="tablist">
         <button
           role="tab"

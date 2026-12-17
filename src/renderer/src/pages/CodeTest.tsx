@@ -44,7 +44,8 @@ import { Markdown } from '../components/Markdown'
 import { Shell, PageTitle } from '../components/Shell'
 import { Button, Card, Dots, Empty, Pill, ProgressBar, Segmented, Textarea, Toggle, cx } from '../components/ui'
 import { ExampleData, FillBlanks, OutputBox, RanBox } from './Walkthrough'
-import { runningJob } from './Week'
+import { useJob, useRunningJob } from '../lib/jobs'
+import { ExamModelPick, lastExamModel } from '../components/ModelPick'
 
 // Coding tests Claude writes: pick the weeks, the kinds of question, how many,
 // the time and how hard; Claude writes a fresh test, which you sit in exam
@@ -141,7 +142,6 @@ export function CodeTestPage({ courseId, testId, attemptId }: { courseId: string
 function SetupView({ course, back }: { course: CourseFull; back: React.ReactNode }) {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
-  const jobs = useStore((s) => s.jobs)
   const [setup, setSetup] = useState<CodeTestSetup>(() => loadSetup(course))
   const [examples, setExamples] = useState<number | null>(null)
   const [tests, setTests] = useState<SavedCodeTest[] | null>(null)
@@ -169,11 +169,11 @@ function SetupView({ course, back }: { course: CourseFull; back: React.ReactNode
   }, [setup, course.id])
 
   // The test being written: the one started here, or one already going for this course.
-  const running = runningJob(jobs, 'course_code_test', 'courseId', course.id)
+  const running = useRunningJob('course_code_test', 'courseId', course.id)
   useEffect(() => {
     if (running && running.id !== jobId) setJobId(running.id)
   }, [running?.id])
-  const job: JobInfo | null = jobId ? (jobs.find((j) => j.id === jobId) ?? null) : null
+  const job: JobInfo | null = useJob(jobId)
   useEffect(() => {
     if (job?.status !== 'done') return
     const r = job.result as { testId?: string } | null
@@ -200,7 +200,7 @@ function SetupView({ course, back }: { course: CourseFull; back: React.ReactNode
     try {
       // Example questions typed a moment ago are saved first, so Claude gets them.
       if (setup.examples) await flushExampleSaves()
-      const j = await api.courses.writeCodeTest({ courseId: course.id, setup: { ...setup, weekIds: picked } })
+      const j = await api.courses.writeCodeTest({ courseId: course.id, setup: { ...setup, weekIds: picked }, model: lastExamModel('code') })
       useStore.getState().upsertJob(j)
       setJobId(j.id)
     } catch (e) {
@@ -325,11 +325,10 @@ function SetupView({ course, back }: { course: CourseFull; back: React.ReactNode
               </div>
 
               <div>
-                <Toggle checked={setup.examples} onChange={(examples) => set({ examples })} label="Like my example questions" />
-                <p className="mt-1.5 text-[0.85rem] text-muted">Copies how your coding questions from past papers or labs are set: their wording, how much code there is, what they ask for. The questions still come from the weeks you pick.</p>
+                <Toggle checked={setup.examples} onChange={(examples) => set({ examples })} label="Like my example questions" info="Copies how your coding questions from past papers or labs are set: their wording, how much code there is, what they ask for. The questions still come from the weeks you pick." />
                 {setup.examples && (
                   <div className="mt-3">
-                    <ExampleBank courseId={course.id} group="code" onCount={setExamples} />
+                    <ExampleBank courseId={course.id} group="code" onCount={setExamples} pasteAnywhere />
                     {noExamples && <p className="mt-2 text-[0.85rem] text-warn">Add some example questions first (paste them, or add screenshots or files), or turn this off.</p>}
                   </div>
                 )}
@@ -354,6 +353,7 @@ function SetupView({ course, back }: { course: CourseFull; back: React.ReactNode
                 {setup.minutes ? `${setup.minutes} minutes` : 'No time limit'} · {CODE_TEST_LEVEL_INFO[setup.difficulty].label} · from {plural(weekCount, 'week')}
               </div>
               {split.length > 1 && <div className="text-[0.82rem] text-muted">{split.map(([k, n]) => `${n} ${EXERCISE_INFO[k].label.toLowerCase()}`).join(' · ')}</div>}
+              <ExamModelPick kind="code" />
               <Button variant="primary" size="lg" disabled={!canWrite} loading={starting} icon={!starting ? <Sparkles className="size-4" /> : undefined} onClick={() => void write()}>
                 Write the test
               </Button>
@@ -499,6 +499,27 @@ function AddonsCard({ languages }: { languages: string[] }) {
 // ---------------------------------------------------------------------------
 // Sitting a test: its intro, the test itself, marking, and the results
 
+/** The time left (or so far, untimed), ticking on its own. Says once when time's up. */
+function TestClock({ started, minutes, onTimeUp }: { started: number; minutes: number; onTimeUp: () => void }) {
+  const [now, setNow] = useState(Date.now())
+  const timeUp = useRef(onTimeUp)
+  timeUp.current = onTimeUp
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const elapsed = Math.max(0, Math.floor((now - started) / 1000))
+  const left = minutes ? minutes * 60 - elapsed : null
+  useEffect(() => {
+    if (left !== null && left <= 0) timeUp.current()
+  }, [left !== null && left <= 0])
+  return (
+    <span className={cx('inline-flex items-center gap-1.5 font-mono text-[0.95rem] tabular', left !== null && left < 60 ? 'text-bad' : left !== null && left < 300 ? 'text-warn' : 'text-ink/80')} title={left !== null ? 'Time left' : 'Time so far'}>
+      <Clock className="size-4" /> {left !== null ? (left < 0 ? `Time’s up +${fmtClock(-left)}` : fmtClock(left)) : fmtClock(elapsed)}
+    </span>
+  )
+}
+
 /** How one answer was marked: as just now (with what it did when run), or as kept with an old go. */
 interface Marked {
   ok: boolean
@@ -526,7 +547,6 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
   /** When the clock started (moved on by the time spent away, when carrying on). */
   const [started, setStarted] = useState(0)
   const [startedAt, setStartedAt] = useState('')
-  const [now, setNow] = useState(Date.now())
   const [marks, setMarks] = useState<Marked[]>([])
   const [markedN, setMarkedN] = useState(0)
   const [took, setTook] = useState(0)
@@ -545,7 +565,6 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
     setAt(0)
     setRanNow({})
     setStarted(t)
-    setNow(t)
     setStartedAt(new Date(t).toISOString())
     finishing.current = false
     setPhase('taking')
@@ -557,7 +576,6 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
     setAt(Math.min(Math.max(0, p.at), qs.length - 1))
     setRanNow({})
     setStarted(t - p.used * 1000)
-    setNow(t)
     setStartedAt(p.started_at || new Date(t).toISOString())
     finishing.current = false
     setPhase('taking')
@@ -615,23 +633,16 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
     }
   }, [])
 
-  // The clock.
-  useEffect(() => {
-    if (phase !== 'taking') return
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [phase])
+  // The clock ticks in TestClock, on its own: the question and its code editor aren't drawn again every second.
   const minutes = test.setup.minutes
-  const elapsed = Math.max(0, Math.floor((now - started) / 1000))
-  const left = minutes ? minutes * 60 - elapsed : null
   // A timed go may want to tell you when time's up from the background.
   useEffect(() => {
     if (phase === 'taking' && minutes && typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission().catch(() => {})
   }, [phase, minutes])
   // Time's up: say so (in the app, and as a notification when it's in the background), but let you carry on and finish when you're ready.
   const timeUpSaid = useRef(false)
-  useEffect(() => {
-    if (phase !== 'taking' || left === null || left > 0 || timeUpSaid.current || finishing.current) return
+  const timeUp = () => {
+    if (phase !== 'taking' || timeUpSaid.current || finishing.current) return
     timeUpSaid.current = true
     toast('Time’s up! You can keep going: finish and mark whenever you’re ready.', 'info')
     try {
@@ -645,7 +656,7 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
     } catch {
       // Some places only allow notifications from a service worker; the message in the app is enough.
     }
-  }, [left, phase])
+  }
 
   const finish = async () => {
     if (finishing.current) return
@@ -812,9 +823,7 @@ function Sitting({ course, test, attemptId, onTest, back }: { course: CourseFull
           Question {at + 1} of {qs.length} · {answered} answered
         </span>
         <span className="flex-1" />
-        <span className={cx('inline-flex items-center gap-1.5 font-mono text-[0.95rem] tabular', left !== null && left < 60 ? 'text-bad' : left !== null && left < 300 ? 'text-warn' : 'text-ink/80')} title={left !== null ? 'Time left' : 'Time so far'}>
-          <Clock className="size-4" /> {left !== null ? (left < 0 ? `Time’s up +${fmtClock(-left)}` : fmtClock(left)) : fmtClock(elapsed)}
-        </span>
+        <TestClock started={started} minutes={minutes} onTimeUp={timeUp} />
         <Button size="sm" variant="ghost" onClick={() => void saveAndLeave()} title="Keep your answers and the time used, and carry on later">
           <LogOut className="size-4" /> Save and leave
         </Button>

@@ -15,7 +15,11 @@ import { Shell, PageTitle } from '../components/Shell'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
 import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle, cx } from '../components/ui'
 import { FileDrop } from './Courses'
-import { runningJob } from './Week'
+import type { JobInfo } from '@shared/types'
+import { useAnyRunning, useRunningJob } from '../lib/jobs'
+
+/** The topics being written, as one string ("|id|id|") so it only changes when one starts or stops. */
+const runningTopicIds = (jobs: JobInfo[]) => `|${jobs.filter((j) => j.kind === 'course_topic' && j.status === 'running').map((j) => String(j.meta?.topicId ?? '')).join('|')}|`
 import { IS_MOBILE } from '../lib/platform'
 import { DeckSettings } from './Deck'
 import type { Deck } from '@shared/types'
@@ -318,11 +322,10 @@ export function CoursePage({ id }: { id: string }) {
  */
 function CourseTestCard({ c }: { c: CourseFull }) {
   const go = useStore((s) => s.go)
-  const jobs = useStore((s) => s.jobs)
   const open = (tab?: 'tests' | 'revise' | 'new', testId?: string) => go({ name: 'coursetest', courseId: c.id, ...(tab ? { tab } : {}), ...(testId ? { testId } : {}) })
-  const planning = runningJob(jobs, 'course_test_plan', 'courseId', c.id)
-  const writing = runningJob(jobs, 'course_test', 'courseId', c.id)
-  const guiding = runningJob(jobs, 'course_revision_guide', 'courseId', c.id)
+  const planning = useRunningJob('course_test_plan', 'courseId', c.id)
+  const writing = useRunningJob('course_test', 'courseId', c.id)
+  const guiding = useRunningJob('course_revision_guide', 'courseId', c.id)
   // The one you're part way through, or the newest.
   const t = c.tests.find((x) => x.progress) ?? c.tests[0]
   // End-of-week tests' questions are on the same list.
@@ -411,9 +414,8 @@ function CourseTestCard({ c }: { c: CourseFull }) {
 /** Cram mode: timed past papers in your examples' style. Shows how it's going, and where today's paper stands. */
 function CramCard({ c }: { c: CourseFull }) {
   const go = useStore((s) => s.go)
-  const jobs = useStore((s) => s.jobs)
   const open = () => go({ name: 'cram', courseId: c.id })
-  const writing = runningJob(jobs, 'course_cram', 'courseId', c.id)
+  const writing = useRunningJob('course_cram', 'courseId', c.id)
   const done = (c.cram?.papers ?? []).filter((p) => p.result)
   const last = done.at(-1)?.result
   const waiting = (c.cram?.papers ?? []).some((p) => !p.result)
@@ -644,9 +646,9 @@ function useMadeWeeks(c: CourseFull | null): Set<string> {
 
 function WeekRow({ c, w, made }: { c: CourseFull; w: WeekFull; made: boolean }) {
   const go = useStore((s) => s.go)
-  const jobs = useStore((s) => s.jobs)
-  const planning = w.status === 'planning' || !!runningJob(jobs, 'course_outline', 'weekId', w.id)
-  const writing = w.topics.filter((t) => t.status === 'writing' || runningJob(jobs, 'course_topic', 'topicId', t.id)).length
+  const planning = useAnyRunning((j) => j.kind === 'course_outline' && j.meta?.weekId === w.id) || w.status === 'planning'
+  const writingIds = useStore((s) => runningTopicIds(s.jobs))
+  const writing = w.topics.filter((t) => t.status === 'writing' || writingIds.includes(`|${t.id}|`)).length
   const ready = w.topics.filter((t) => t.status === 'ready').length
   const done = w.topics.filter((t) => t.progress.done).length
   const reading = isReadingWeek(w.label)

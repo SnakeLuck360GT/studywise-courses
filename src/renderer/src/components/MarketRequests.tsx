@@ -9,6 +9,8 @@ import { api, errorText } from '../lib/api'
 import { addMarketWeek, downloadMarketCourse } from '../lib/market'
 import { chooseDialog, confirmDialog } from '../lib/dialogs'
 import { toast, useStore } from '../lib/store'
+import { useJobWhere } from '../lib/jobs'
+import { JobStage } from './JobLive'
 import { guessNote, useUsageRate } from '../lib/usageEstimate'
 import { Button, Empty, Field, Input, Modal, Pill, Spinner, Toggle, cx } from './ui'
 
@@ -101,7 +103,6 @@ async function skipTask(t: MarketTask): Promise<boolean> {
 /** A banner at the top of Home when the marketplace has handed you a week to make today. Nothing otherwise. */
 export function TaskBanner() {
   const go = useStore((s) => s.go)
-  const jobs = useStore((s) => s.jobs)
   const ready = useMarketReady()
   const rate = useUsageRate()
   const [task, setTask] = useState<MarketTask | null>(null)
@@ -113,9 +114,9 @@ export function TaskBanner() {
   useEffect(() => {
     if (ready) load()
   }, [ready])
-  const job = task && jobs.find((j) => j.meta?.marketTask === task.id && j.status === 'running')
+  const job = useJobWhere((jobs) => (task ? jobs.find((j) => j.meta?.marketTask === task.id && j.status === 'running') : undefined))
   // Finished just now: check what the marketplace says.
-  const finished = task && jobs.some((j) => j.meta?.marketTask === task.id && j.status !== 'running')
+  const finished = useStore((s) => !!task && s.jobs.some((j) => j.meta?.marketTask === task.id && j.status !== 'running'))
   useEffect(() => {
     if (finished) load()
   }, [finished])
@@ -140,7 +141,7 @@ export function TaskBanner() {
         {job && (
           <div className="mt-1 truncate text-[0.85rem] text-accent">
             <Sparkles className="mr-1 inline size-3.5" />
-            {job.progress}
+            <JobStage job={job} />
           </div>
         )}
       </div>
@@ -265,7 +266,8 @@ export function RequestsView({ compact = false }: { compact?: boolean }) {
 /** Getting a task a day, and today's. */
 function TaskSettings({ rate }: { rate: UsageRate | null }) {
   const [state, setState] = useState<{ task: MarketTask | null; on: boolean } | null>(null)
-  const jobs = useStore((s) => s.jobs)
+  // The market tasks being made, as one string: it changes only when one starts or stops.
+  const making = useStore((s) => `|${s.jobs.filter((j) => j.status === 'running' && j.meta?.marketTask).map((j) => String(j.meta!.marketTask)).join('|')}|`)
   const load = () => void api.market.task().then(setState).catch(() => setState(null))
   useEffect(load, [])
   // The suggestion near the end of your 5-hour window (on unless turned off).
@@ -277,7 +279,7 @@ function TaskSettings({ rate }: { rate: UsageRate | null }) {
   }
   if (!state) return null
   const t = taskOpen(state.task) ? state.task : null
-  const running = t && jobs.some((j) => j.meta?.marketTask === t.id && j.status === 'running')
+  const running = t && making.includes(`|${t.id}|`)
   const estimate = t ? requestEstimate(t.request!, rate) : null
   const set = async (on: boolean) => {
     try {

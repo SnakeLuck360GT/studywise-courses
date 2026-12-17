@@ -2,6 +2,7 @@
 // of the course's example questions, each one leaning on what you got wrong
 // in the papers before.
 
+import { pickedModel } from '../ai/models'
 import { getDb, uid, now, json } from '../db'
 import { runAI } from '../ai'
 import type { JobContext } from '../jobs'
@@ -23,6 +24,7 @@ import {
   type CramSetup
 } from '@shared/cram'
 import { dueChecks, isSure, planPaper, topicMastery } from '@shared/mastery'
+import { testSourceChars } from '@shared/testSource'
 import { checkCodeQuestions, courseLanguage, courseTestQuestions, courseTestSource, courseTestTopics, ensureWeekDeck, getCourse, planKindText, priorityInstructions, styleText } from './course'
 import { testExamplesForAI } from './examples'
 import { listTracker } from './liveProgress'
@@ -81,7 +83,7 @@ const clip = (s: string, n: number) => {
  * quarter on topics not tested lately. A diagnostic is quicker: one multiple
  * choice question on each topic, to map what you know.
  */
-export async function writeCramPaper(courseId: string, input: { minutes: number; day: string | null; diagnostic?: boolean }, ctx: JobContext): Promise<{ questions: number; paperId: string }> {
+export async function writeCramPaper(courseId: string, input: { minutes: number; day: string | null; diagnostic?: boolean; model?: string }, ctx: JobContext): Promise<{ questions: number; paperId: string }> {
   const course = courseInfo(courseId)
   ctx.meta({ courseId })
   const setup = withCourseWeeks(courseId, course.cram.setup)
@@ -122,7 +124,8 @@ export async function writeCramPaper(courseId: string, input: { minutes: number;
     .join('\n\n')
 
   live({ stage: 'Reading the course notes…', percent: 0.06 })
-  const source = await courseTestSource(weeks, courseId)
+  // Just the topics on the paper, sized to it (a diagnostic's one question a topic needs only the gist of each).
+  const source = await courseTestSource(weeks, courseId, { asked: lines.map((l) => l.topic), chars: testSourceChars(lines.length, diagnostic ? 2_000 : undefined) })
   const withCode = lines.some((l) => l.kind === 'code')
   const examples = testExamplesForAI(courseId, undefined, withCode)
   const like = examples.text ? 'Exactly like the example questions (and screenshots), as if from the same past papers.' : 'Exam-style.'
@@ -145,6 +148,7 @@ export async function writeCramPaper(courseId: string, input: { minutes: number;
     },
     files: examples.files.length ? examples.files : undefined,
     deckId: ensureWeekDeck(weeks[0].week.id),
+    model: pickedModel('course_test_write', ensureWeekDeck(weeks[0].week.id), input.model),
     signal: ctx.signal,
     onEvent: listTracker(live, 0.1, 0.96, { key: 'q', expected: lines.length, noun: 'question' })
   }).finally(examples.done)

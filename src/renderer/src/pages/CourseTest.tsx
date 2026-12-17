@@ -80,10 +80,11 @@ import { IS_MOBILE } from '../lib/platform'
 import { Markdown } from '../components/Markdown'
 import { Shell, PageTitle } from '../components/Shell'
 import { JobLive } from '../components/JobLive'
-import { Button, Dots, Empty, Field, Input, Kbd, Menu, MenuItem, Modal, Pill, Segmented, Select, Textarea, Toggle, cx } from '../components/ui'
+import { Button, Dots, Empty, Field, InfoTip, Input, Kbd, Menu, MenuItem, Modal, Pill, Segmented, Select, Textarea, Toggle, cx } from '../components/ui'
 import { CourseQuestionView } from '../learn/CourseQuestions'
 import { SUBMIT_EVENT } from '../learn/Questions'
-import { runningJob } from './Week'
+import { useJob, useRunningJob } from '../lib/jobs'
+import { ExamModelPick, lastExamModel } from '../components/ModelPick'
 import { ExampleBank } from '../components/ExampleBank'
 import { CodeAnswerCompare, CodeQuestionInput, codeKindLabel, markHere, useCanRun } from '../components/CodeQuestion'
 import { codeAnswerText, emptyCodeQuestionAnswer } from '@shared/codeTest'
@@ -116,7 +117,6 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function CourseTestPage({ courseId, tab, testId }: { courseId: string; tab?: Tab; testId?: string }) {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
-  const jobs = useStore((s) => s.jobs)
   const [c, setC] = useState<CourseFull | null>(null)
   const [tests, setTests] = useState<SavedCourseTest[] | null>(null)
   // The course's end-of-week tests: their wrong and guessed questions go on the same list.
@@ -128,8 +128,8 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
   const [view, setView] = useState<View | null>(tab === 'revise' ? { kind: 'tab', tab, testId: testId ?? null } : testId ? { kind: 'take', testId } : tab ? { kind: 'tab', tab } : null)
   const [draft, setDraft] = useState<CourseTestDraft | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const planning = runningJob(jobs, 'course_test_plan', 'courseId', courseId)
-  const writing = runningJob(jobs, 'course_test', 'courseId', courseId)
+  const planning = useRunningJob('course_test_plan', 'courseId', courseId)
+  const writing = useRunningJob('course_test', 'courseId', courseId)
 
   useEffect(() => {
     Promise.all([api.courses.get({ id: courseId }), api.courses.tests({ courseId }), api.courses.weekTests({ courseId }).catch((): SavedCourseTest[] => [])])
@@ -204,7 +204,7 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
     if (!draft.plan) return
     flush()
     try {
-      await api.courses.writeCourseTest({ courseId, draft })
+      await api.courses.writeCourseTest({ courseId, draft, model: lastExamModel('course') })
       setView({ kind: 'tab', tab: 'new' })
     } catch (e) {
       toast(errorText(e), 'bad')
@@ -864,9 +864,8 @@ function MistakeRow({ m, ticked, onTick, showTest }: { m: MistakeItem; ticked: b
 }
 
 function RevisionLog({ c, tests, log, initialTestId }: { c: CourseFull; tests: SavedCourseTest[]; log: MistakeItem[]; initialTestId: string | null }) {
-  const jobs = useStore((s) => s.jobs)
   const version = useStore((s) => s.version)
-  const running = runningJob(jobs, 'course_revision_guide', 'courseId', c.id)
+  const running = useRunningJob('course_revision_guide', 'courseId', c.id)
   const [testId, setTestId] = useState(initialTestId && tests.some((t) => t.id === initialTestId) ? initialTestId : '')
   // Only tests with something on the list (and the one you came from), end-of-course first, then each week's.
   const withMisses = tests.filter((t) => t.id === testId || log.some((m) => m.testId === t.id))
@@ -884,8 +883,9 @@ function RevisionLog({ c, tests, log, initialTestId }: { c: CourseFull; tests: S
       .catch(() => {})
   }, [c.id, version])
   // The guide you asked for is written: open it.
+  const guideJob = useJob(jobId)
   useEffect(() => {
-    const j = jobId ? jobs.find((x) => x.id === jobId) : null
+    const j = guideJob
     if (!j || j.status === 'running' || j.status === 'queued') return
     setJobId(null)
     const noteId = (j.result as { noteId?: string } | null)?.noteId
@@ -894,7 +894,7 @@ function RevisionLog({ c, tests, log, initialTestId }: { c: CourseFull; tests: S
       setGuides(g)
       setReading(g.find((x) => x.note_id === noteId) ?? null)
     })
-  }, [jobs, jobId, c.id])
+  }, [guideJob, c.id])
   // A new filter starts with every question in it ticked (except ones you've since got right).
   useEffect(() => setPicked(null), [testId, showFixed])
 
@@ -1171,19 +1171,19 @@ function SetupForm({
       </section>
 
       <section>
-        <h2 className="mb-1 text-[1.05rem] font-semibold tracking-tight">Example questions</h2>
-        <p className="mb-3 text-[0.88rem] text-muted">
-          Past-paper or practice questions, ideally of each kind you picked: paste them, or add screenshots of real papers. The test copies how they’re written: the wording, layout, number of options, how marks are shown. Not what they’re about: every question comes from your course. Cram mode uses the same examples.
-        </p>
-        <ExampleBank courseId={c.id} onCount={setExampleCount} />
+        <h2 className="mb-2 flex items-center gap-1.5 text-[1.05rem] font-semibold tracking-tight">
+          Example questions
+          <InfoTip label="About example questions">Past-paper or practice questions, ideally of each kind you picked. The test copies how they’re written: the wording, layout, number of options, how marks are shown. Not what they’re about: every question comes from your course. Cram mode uses the same examples.</InfoTip>
+        </h2>
+        <ExampleBank courseId={c.id} onCount={setExampleCount} pasteAnywhere />
       </section>
 
       {setup.kinds.includes('code') && (
         <section>
-          <h2 className="mb-1 text-[1.05rem] font-semibold tracking-tight">Example coding questions</h2>
-          <p className="mb-3 text-[0.88rem] text-muted">
-            Coding questions from past papers or labs: paste them, or add screenshots or files. The coding questions copy how they’re set (write a function, fix a bug, trace the output, write a query), how long the code is and how marks are shown. Cram papers use them too.
-          </p>
+          <h2 className="mb-2 flex items-center gap-1.5 text-[1.05rem] font-semibold tracking-tight">
+            Example coding questions
+            <InfoTip label="About coding examples">Coding questions from past papers or labs. The coding questions copy how they’re set (write a function, fix a bug, trace the output, write a query), how long the code is and how marks are shown. Cram papers use them too.</InfoTip>
+          </h2>
           <ExampleBank courseId={c.id} group="code" />
         </section>
       )}
@@ -1389,6 +1389,7 @@ function PlanEditor({
         <Button variant="primary" size="lg" disabled={!plan.questions.length || empty > 0 || tooMany} onClick={onWrite}>
           <Sparkles className="size-4" /> Write the test
         </Button>
+        <ExamModelPick kind="course" />
         <Button variant="outline" onClick={onReplan} title="A fresh plan from your setup (your changes here go)">
           <RefreshCw className="size-4" /> Plan again
         </Button>
