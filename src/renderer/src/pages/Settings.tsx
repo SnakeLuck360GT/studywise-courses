@@ -30,7 +30,7 @@ import { ProfileSettings } from '../components/ProfileBits'
 import { IS_MOBILE, IS_SITE, PHONE_UI, mobile } from '../lib/platform'
 import { DEFAULT_VOICE_PROMPT, VOICE_MODELS, modelHasTags, type VoiceOption, type VoiceStatus } from '@shared/voice'
 import { setVoiceStatus, speak, stopVoice, useSpeaking } from '../lib/voice'
-import { HOME_PANEL_SETTING, type HomePanel } from '@shared/deadlines'
+import { EXAM_COUNTDOWN_SETTING, HOME_PANEL_SETTING, type HomePanel } from '@shared/deadlines'
 import { DEFAULT_SCHEDULER } from '@shared/scheduler'
 import { DEFAULT_RETENTION, RETENTIONS } from '@shared/fsrs'
 import { InstallCard } from '../components/InstallApp'
@@ -336,6 +336,12 @@ function General() {
                 ]}
               />
             </Field>
+            <Toggle
+              checked={s[EXAM_COUNTDOWN_SETTING] === true}
+              onChange={(v) => void set(EXAM_COUNTDOWN_SETTING, v)}
+              label="Show the exam countdown"
+              info="Days to each course’s exam, from the exam dates you set (on Courses, or a course’s page). It always shows on Courses."
+            />
           </Card>
         </div>
         {!PHONE_UI && <TopBarCard />}

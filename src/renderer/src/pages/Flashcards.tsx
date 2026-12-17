@@ -18,6 +18,7 @@ import { Button, Kbd, ProgressBar, cx } from '../components/ui'
 import { Markdown } from '../components/Markdown'
 import { useAwayReminder } from '../lib/awayReminder'
 import { CardEditor, type CardDraft } from '../components/CardEditor'
+import { Reteach } from '../components/Reteach'
 
 // Red, yellow, green, the way StudySmarter does it. Cards come in sets of 15.
 // A new card is learnt after two greens (the first makes it light green);
@@ -367,26 +368,43 @@ export function Flashcards({ deckId, mode, courseId, deckIds, order }: { deckId:
   }
   const nextSet = () => setSetStart((n) => n + SET_SIZE)
 
-  useCommands(
-    {
-      'study.flip': () => card && setFlipped((f) => !f),
-      'study.again': () => rate(1),
-      'study.hard': () => rate(2),
-      'study.good': () => rate(3),
-      'study.easy': () => rate(3),
-      'study.undo': undo,
-      'study.editCard': () => card && setEditing({ ...card }),
-      'ai.explain': () =>
-        card &&
-        openExplain({
-          ctx: { cardId: card.id, deckId: card.deck_id },
-          title: card.front.split('\n')[0]
-        }),
-      'study.end': leave,
-      'learn.submit': () => (card ? (flipped ? rate(3) : setFlipped(true)) : finished && !allDone ? nextSet() : leave())
-    },
-    [card, flipped, states, colours, queue, finishedIds, history, scored, kind, busy, finished, allDone, reds]
-  )
+  // A review of wrong cards first goes over where they came from (see Reteach); the cards' keys wait till then.
+  const [taught, setTaught] = useState(mode !== 'wrong')
+  const reteaching = mode === 'wrong' && !taught && !!all?.length
+  const cardKeys = {
+    'study.flip': () => card && setFlipped((f) => !f),
+    'study.again': () => rate(1),
+    'study.hard': () => rate(2),
+    'study.good': () => rate(3),
+    'study.easy': () => rate(3),
+    'study.undo': undo,
+    'study.editCard': () => card && setEditing({ ...card }),
+    'ai.explain': () =>
+      card &&
+      openExplain({
+        ctx: { cardId: card.id, deckId: card.deck_id },
+        title: card.front.split('\n')[0]
+      }),
+    'study.end': leave,
+    'learn.submit': () => (card ? (flipped ? rate(3) : setFlipped(true)) : finished && !allDone ? nextSet() : leave())
+  }
+  useCommands(reteaching ? {} : cardKeys, [card, flipped, states, colours, queue, finishedIds, history, scored, kind, busy, finished, allDone, reds, reteaching])
+
+  if (reteaching && all)
+    return (
+      <Reteach
+        cards={all}
+        name={deckName}
+        onLeave={leave}
+        onDone={(order) => {
+          // The cards in the order they were gone over.
+          const byCard = new Map(all.map((c) => [c.id, c]))
+          setAll(order.flatMap((id) => byCard.get(id) ?? []))
+          setSetStart(0)
+          setTaught(true)
+        }}
+      />
+    )
 
   if (!all || (setCards.length && !queue.length && !history.length && !finished))
     return (

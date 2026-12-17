@@ -29,6 +29,8 @@ export const DEADLINES_SETTING = 'home.deadlines'
 export const TASKS_SETTING = 'home.tasks'
 /** Settings: what the panel beside the cards-due count on Home shows. */
 export const HOME_PANEL_SETTING = 'home.panel'
+/** Whether Home shows the exam countdown (each course's exam date). Synced. */
+export const EXAM_COUNTDOWN_SETTING = 'home.examCountdown'
 export type HomePanel = 'time' | 'deadlines'
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']

@@ -64,8 +64,12 @@ test('the Tests tab, a coding test, and designing the top bar', async () => {
   await link('Tests').click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Tests')
   await expect(link('Tests')).toHaveAttribute('aria-current', 'page')
-  await expect(win.getByRole('button', { name: 'Programming 1' })).toBeVisible()
+  // A card per module; opening it shows its tests.
   await shot('1-tests')
+  await win.getByRole('heading', { name: 'Programming 1', level: 3 }).click()
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Programming 1')
+  await expect(win.getByRole('heading', { name: 'Topic map' })).toBeVisible()
+  await shot('1b-tests-module')
   await win.getByRole('button', { name: 'New coding test' }).click()
   await expect(win.getByRole('heading', { name: 'Coding tests · Programming 1' })).toBeVisible()
   // How many, no time limit, hard, and like my examples (there are none yet, so it can't be written until there are).
@@ -88,7 +92,7 @@ test('the Tests tab, a coding test, and designing the top bar', async () => {
   await expect(win.getByText(/^Question 4 of 5/)).toBeVisible()
   await win.getByLabel('Blank 1').fill('+=')
   await win.getByRole('button', { name: 'Save and leave' }).click()
-  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Tests')
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Programming 1')
   // Carry on: back where you were, with your answer kept.
   await win.getByRole('button', { name: 'Carry on' }).first().click()
   await expect(win.getByText(/^Question 4 of 5/)).toBeVisible({ timeout: 10000 })
@@ -109,6 +113,7 @@ test('the Tests tab, a coding test, and designing the top bar', async () => {
   // It's kept with its score: on Tests, and in the list of every test and go.
   await win.getByRole('button', { name: 'Tests', exact: true }).first().click()
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Tests')
+  await win.getByRole('heading', { name: 'Programming 1', level: 3 }).click()
   await win.getByRole('button', { name: 'All coding tests' }).click()
   const history = win.locator('[data-modal]')
   await expect(history.getByText('40%').first()).toBeVisible()
@@ -117,7 +122,7 @@ test('the Tests tab, a coding test, and designing the top bar', async () => {
   await history.getByRole('button', { name: 'Sit it again' }).first().click()
   await expect(win.getByText(/^Question 1 of 5 · 0 answered/)).toBeVisible({ timeout: 10000 })
   await win.getByRole('button', { name: 'Save and leave' }).click()
-  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Tests')
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Programming 1')
 
   // The top bar: design a button for the middle, rename a link, change the links' look.
   await link('Settings').click()

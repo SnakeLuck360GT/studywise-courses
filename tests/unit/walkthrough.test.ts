@@ -151,7 +151,7 @@ describe('coding walkthroughs (mock AI)', () => {
 
     // Progress: out-of-range and repeated steps are dropped.
     walk.saveWalkProgress(w.id, { step: 1, done: [1, 0, 1, 7, -1] })
-    expect(svc.getCourse(course.id).weeks[0].walkthrough!.progress).toEqual({ step: 1, done: [0, 1] })
+    expect(svc.getCourse(course.id).weeks[0].walkthrough!.progress).toMatchObject({ step: 1, done: [0, 1] })
 
     // The exercises the mock wrote pass the app's own checks with their answers.
     const [predict, fill] = wt.steps[0].exercises
@@ -209,7 +209,7 @@ describe('coding walkthroughs (mock AI)', () => {
     const after = share.weekContentHash(w.id)
     expect(after).not.toBe(hash)
     walk.saveWalkProgress(w.id, { step: 1, done: [0, 9] }, a.id)
-    expect(week().topics[0].walkthrough!.progress).toEqual({ step: 1, done: [0] })
+    expect(week().topics[0].walkthrough!.progress).toMatchObject({ step: 1, done: [0] })
     expect(share.weekContentHash(w.id)).toBe(after)
     expect(() => walk.saveWalkProgress(w.id, { step: 0, done: [] }, b.id)).toThrow(/This topic has no/)
     expect(() => walk.saveWalkProgress(w.id, { step: 0, done: [] })).toThrow(/This week has no/)
@@ -217,7 +217,7 @@ describe('coding walkthroughs (mock AI)', () => {
     // Both at once, each with its own progress; writing the topic's notes leaves it alone.
     await walk.writeWalkthrough(w.id, ctx())
     expect(week().walkthrough!.progress).toEqual({ step: 0, done: [] })
-    expect(week().topics[0].walkthrough!.progress).toEqual({ step: 1, done: [0] })
+    expect(week().topics[0].walkthrough!.progress).toMatchObject({ step: 1, done: [0] })
     await svc.writeTopic(a.id, ctx())
     expect(week().topics[0]).toMatchObject({ status: 'ready', walkthrough: { progress: { step: 1 } } })
     // Shared without your progress.

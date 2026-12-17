@@ -182,7 +182,7 @@ export function TestsPage({ courseId }: { courseId?: string }) {
             </Button>
           }
         >
-          {c.module && c.module !== c.name ? `${c.module}: ` : ''}its end-of-course tests, week tests, cram papers and coding tests, and what you know topic by topic.
+          {c.module && c.module !== c.name ? `${c.module}: its` : 'Its'} end-of-course tests, week tests, cram papers and coding tests, and what you know topic by topic.
         </PageTitle>
         {stats}
         <div className="grid gap-4 md:grid-cols-2">

@@ -78,6 +78,8 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list' | 'value'> = {
   // Deadlines from your spreadsheet and your own tasks, on Home.
   'home.deadlines': 'map',
   'home.tasks': 'map',
+  // Whether Home shows the exam countdown.
+  'home.examCountdown': 'value',
   // Your profile picture, banner, name style, active pet, and whether rewards are on.
   'profile.prefs': 'map',
   // Flashcards: every device schedules your cards the same way, so progress made on one

@@ -11,6 +11,7 @@ import { Button, Kbd, cx } from '../components/ui'
 import { ResumeCard, useResumable } from '../components/ResumeCard'
 import { TaskBanner } from '../components/MarketRequests'
 import { DeadlinesPanel } from '../components/DeadlinesPanel'
+import { ExamCountdown } from '../components/ExamCountdown'
 import { HomeSecret } from '../components/HomeSecret'
 import { InstallCard } from '../components/InstallApp'
 import { HOME_PANEL_SETTING } from '@shared/deadlines'
@@ -167,6 +168,9 @@ export function Home() {
         {/* Time studied this week, or (Settings → Home) your next deadline and tasks. */}
         {panel === 'deadlines' ? <DeadlinesPanel /> : <StudyPanel stats={stats} />}
       </section>
+
+      {/* Days to each exam, when turned on (Courses, or Settings → Home). */}
+      <ExamCountdown home />
 
       {/* The website: put it on the home screen (until put away; it stays in Settings). */}
       <InstallCard dismissible className="mb-10" />

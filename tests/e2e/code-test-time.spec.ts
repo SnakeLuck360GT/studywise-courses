@@ -39,6 +39,7 @@ test('time’s up: told, not marked, and you can carry on', async () => {
   await win.clock.install()
   const nav = win.getByRole('navigation')
   await nav.getByRole('button', { name: 'Tests', exact: true }).click()
+  await win.getByRole('heading', { name: 'Timed', level: 3 }).click()
   await win.getByRole('button', { name: /^(Sit it|Take it)$/ }).first().click()
   await win.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(win.getByText(/^Question 1 of 1/)).toBeVisible()

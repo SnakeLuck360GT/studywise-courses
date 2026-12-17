@@ -59,6 +59,7 @@ test('a diagnostic, sureness, the topic map and a coding question in a cram pape
 
   const nav = win.getByRole('navigation')
   await nav.locator('.goo-links').getByRole('button', { name: 'Tests', exact: true }).click()
+  await win.getByRole('heading', { name: 'Programming 1', level: 3 }).click()
   await win.getByRole('button', { name: /Cram mode/ }).click()
 
   // Nothing marked yet: it offers a diagnostic first, and every topic is untested.

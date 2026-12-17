@@ -16,6 +16,7 @@ import { LAST_COURSE_SESSION_SETTING } from '../lib/lastSession'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
 import { Button, Card, Empty, Field, Input, Modal, Pill, ProgressBar, Textarea } from '../components/ui'
 import { CoursesSecret } from '../components/CoursesSecret'
+import { ExamCountdown } from '../components/ExamCountdown'
 
 /**
  * Courses that are in the library more than once (two devices that each had
@@ -127,6 +128,7 @@ export function Courses() {
           </span>
         </div>
       )}
+      {courses && courses.length > 0 && <ExamCountdown courses={courses} />}
       {courses && courses.length === 0 && (
         <Empty icon={<GraduationCap className="size-8" />} title="No courses yet">
           {IS_SITE ? (
