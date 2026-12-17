@@ -175,11 +175,12 @@ const sessions = new Map<string, TopicSession>()
 
 /**
  * The last saved time (progress.lastStudied) this device knows for each topic:
- * from loading it or from its own saves. A later one means another device has
- * studied it since (it came in with a sync), so its place wins over this one's.
+ * from loading it or from its own saves. A different one means another device
+ * has studied it since (it came in with a sync), so its place wins over this
+ * one's. Different, not later: the two devices' clocks needn't agree.
  */
 const seen = new Map<string, string | null>()
-const newer = (a: string | null | undefined, b: string | null | undefined) => !!a && (!b || a > b)
+const changedElsewhere = (id: string, lastStudied: string | null | undefined) => seen.has(id) && (lastStudied ?? null) !== seen.get(id)
 
 /** The same place: no step at the start of section 0 is the first notes. */
 const placeKey = (p: Pick<TopicProgress, 'section' | 'step' | 'done'>) =>
@@ -223,7 +224,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
         const kept = sessions.get(sessionKey)
         const reset = !test && !p.done && p.section === 0 && !p.step && !p.lastStudied
         // Studied on another device since: carry on from where you got to there, not from this device's session.
-        const elsewhere = !test && newer(p.lastStudied, seen.get(id))
+        const elsewhere = !test && changedElsewhere(id, p.lastStudied)
         seen.set(id, p.lastStudied)
         if (kept && section === undefined && kept.content === contentKey.current && !reset && !elsewhere) {
           progress.current = { ...p }
@@ -298,7 +299,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
     void api.courses
       .progress({ topicId: topic.id, progress: progress.current })
       .then((t) => {
-        if (!newer(seen.get(topic.id), t.progress.lastStudied)) seen.set(topic.id, t.progress.lastStudied)
+        seen.set(topic.id, t.progress.lastStudied)
       })
       .catch(() => {})
       .finally(() => saving.current--)
@@ -313,7 +314,9 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
       .topic({ id })
       .then((t) => {
         // While a save of this device's is on its way, the time read back may be its own.
-        if (!alive || saving.current || !newer(t.progress.lastStudied, seen.get(id)) || placeKey(t.progress) === placeKey(progress.current ?? t.progress)) return
+        if (!alive || saving.current || !changedElsewhere(id, t.progress.lastStudied)) return
+        // The same place as here: nothing to move to.
+        if (placeKey(t.progress) === placeKey(progress.current ?? t.progress)) return void seen.set(id, t.progress.lastStudied)
         sessions.delete(sessionKey)
         toast('Carrying on from where you got to on your other device.', 'info')
         setReloadKey((k) => k + 1)

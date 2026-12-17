@@ -84,6 +84,8 @@ export type AiWalkthrough = z.infer<typeof AiWalkthrough>
 export interface WalkProgress {
   step: number
   done: number[]
+  /** When it was last saved, so syncing keeps the place from the device you used last (missing before 1.33). */
+  at?: string
 }
 
 /** A week's coding walkthrough, as saved on the week. */

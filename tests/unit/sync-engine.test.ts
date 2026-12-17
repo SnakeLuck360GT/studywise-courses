@@ -182,6 +182,55 @@ describe('sync engine', () => {
     expect(desktop.prepare("SELECT progress FROM topics WHERE id = 't1'").get()).toEqual({ progress: '{"section":2}' })
   })
 
+  it('keeps where you got to on one device when the other changes the same topic or week before they sync', async () => {
+    const desktop = open()
+    const phone = open()
+    const sync = pair(desktop, phone)
+    const test = JSON.stringify({ difficulty: 'standard', questions: [{ q: 1 }], written_at: T, last: null, best: null, attempts: [], progress: null })
+    const walk = (p: object) => JSON.stringify({ language: 'python', steps: [{ title: 'a' }, { title: 'b' }, { title: 'c' }], written_at: T, progress: p })
+    desktop.prepare("INSERT INTO courses (id, name, created_at, updated_at) VALUES ('k1', 'Physics', ?, ?)").run(T, T)
+    desktop.prepare("INSERT INTO weeks (id, course_id, position, label, created_at, test, walkthrough) VALUES ('w1', 'k1', 0, 'Week 1', ?, ?, ?)").run(T, test, walk({ step: 0, done: [] }))
+    desktop.prepare("INSERT INTO topics (id, course_id, week_id, key, position, plan, content, updated_at) VALUES ('t1', 'k1', 'w1', 'w1t1', 0, '{}', 'written', ?)").run(T)
+    await sync()
+    // Midway through the week on the phone: partway into the topic, its test and its walkthrough.
+    await sleep(5)
+    const place = JSON.stringify({ section: 2, step: { kind: 'q', section: 2, index: 1 }, done: false, lastStudied: new Date().toISOString() })
+    phone.prepare('UPDATE topics SET progress = ? WHERE id = ?').run(place, 't1')
+    const go = { started_at: T, saved_at: new Date().toISOString(), order: [{ i: 0 }], at: 1, slots: {} }
+    phone.prepare('UPDATE weeks SET test = ?, walkthrough = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(test), progress: go }), walk({ step: 2, done: [0, 1], at: new Date().toISOString() }), 'w1')
+    // Meanwhile the computer (more up to date, so its versions win) changes other things in the same rows.
+    await sleep(5)
+    desktop.prepare("UPDATE topics SET note_id = NULL, updated_at = 'later' WHERE id = 't1'").run()
+    desktop.prepare("UPDATE weeks SET label = 'Week 1: Waves' WHERE id = 'w1'").run()
+    await sync()
+    await sync()
+    for (const db of [desktop, phone]) {
+      expect(db.prepare("SELECT progress, updated_at FROM topics WHERE id = 't1'").get()).toEqual({ progress: place, updated_at: 'later' })
+      const w = db.prepare("SELECT label, test, walkthrough FROM weeks WHERE id = 'w1'").get() as { label: string; test: string; walkthrough: string }
+      expect(w.label).toBe('Week 1: Waves')
+      expect(JSON.parse(w.test).progress).toEqual(go)
+      expect(JSON.parse(w.walkthrough).progress).toMatchObject({ step: 2, done: [0, 1] })
+    }
+    // Settled: nothing more goes either way.
+    expect(await sync()).toEqual({ sent: 0, received: 0 })
+  })
+
+  it('keeps a topic’s progress starting again when it was written again', async () => {
+    const desktop = open()
+    const phone = open()
+    const sync = pair(desktop, phone)
+    desktop.prepare("INSERT INTO courses (id, name, created_at, updated_at) VALUES ('k1', 'Physics', ?, ?)").run(T, T)
+    desktop.prepare("INSERT INTO weeks (id, course_id, position, label, created_at) VALUES ('w1', 'k1', 0, 'Week 1', ?)").run(T)
+    desktop.prepare("INSERT INTO topics (id, course_id, week_id, key, position, plan, content, updated_at) VALUES ('t1', 'k1', 'w1', 'w1t1', 0, '{}', 'old', ?)").run(T)
+    await sync()
+    await sleep(5)
+    phone.prepare('UPDATE topics SET progress = ? WHERE id = ?').run(JSON.stringify({ section: 3, lastStudied: new Date().toISOString() }), 't1')
+    await sleep(5)
+    desktop.prepare("UPDATE topics SET content = 'new', progress = '{}' WHERE id = 't1'").run()
+    await sync()
+    for (const db of [desktop, phone]) expect(db.prepare("SELECT content, progress FROM topics WHERE id = 't1'").get()).toEqual({ content: 'new', progress: '{}' })
+  })
+
   it('keeps an edit made after syncing even when that device’s clock is behind', async () => {
     const desktop = open()
     const phone = open()

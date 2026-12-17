@@ -169,7 +169,7 @@ export function saveWalkProgress(weekId: string, p: WalkProgress, topicId?: stri
   if (!walk) throw new Error(`This ${topicId ? 'topic' : 'week'} has no coding walkthrough.`)
   const n = walk.steps.length
   const done = [...new Set(p.done.filter((i) => Number.isInteger(i) && i >= 0 && i < n))].sort((a, b) => a - b)
-  setWalkOf(weekId, topicId, { ...walk, progress: { step: Math.max(0, Math.min(n, Math.round(p.step) || 0)), done } })
+  setWalkOf(weekId, topicId, { ...walk, progress: { step: Math.max(0, Math.min(n, Math.round(p.step) || 0)), done, at: now() } })
   // Experience for steps done just now (once each), and for finishing it.
   const had = new Set(walk.progress?.done ?? [])
   const fresh = done.filter((i) => !had.has(i))

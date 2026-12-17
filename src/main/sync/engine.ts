@@ -11,6 +11,7 @@
 // (desktop) and sql.js (phone).
 
 import { SYNC_TABLES, KEY_SEP, syncTable, type SyncTable } from '@shared/syncTables'
+import { PROGRESS_TABLES, progressFrom } from '@shared/progressMerge'
 
 export interface SqlStatement {
   get(...params: unknown[]): unknown
@@ -188,14 +189,33 @@ function caughtUp(db: SqlDb, since: string): void {
  * being dropped. After the last page (`final`, the default) a row whose parent
  * still isn't here is removed (or its link cleared, for ON DELETE SET NULL).
  */
-export function applyChanges(db: SqlDb, changes: Change[], opts: { final?: boolean } = {}): { applied: number; skipped: number } {
+export interface Applied {
+  applied: number
+  skipped: number
+  /** Rows given back progress the other version lacked: they're changes made here, to send on. */
+  merged: number
+  /** This device's log position once the changes were in, before those merges were logged. */
+  seq: number
+}
+
+/** A row that keeps both versions' progress (see @shared/progressMerge): written, and logged, once the changes are in. */
+interface Merge {
+  t: SyncTable
+  pk: string
+  cols: Record<string, unknown>
+  /** The other version's time: the merged row has seen it. */
+  at: string
+}
+
+export function applyChanges(db: SqlDb, changes: Change[], opts: { final?: boolean } = {}): Applied {
   const final = opts.final ?? true
   let applied = 0
   let skipped = 0
   if (!changes.length) {
     if (final) finishApply(db)
-    return { applied, skipped }
+    return { applied, skipped, merged: 0, seq: maxSeq(db) }
   }
+  const merges: Merge[] = []
   // Only changeable outside a transaction; nothing else runs in between (this is synchronous).
   const fkOn = (db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number } | undefined)?.foreign_keys === 1
   if (fkOn) db.exec('PRAGMA foreign_keys = OFF')
@@ -207,9 +227,19 @@ export function applyChanges(db: SqlDb, changes: Change[], opts: { final?: boole
       for (const c of changes) {
         const t = syncTable(c.tbl)
         const missing = () => !db.prepare(`SELECT 1 FROM ${t!.name} WHERE ${where(t!)}`).get(...keyParts(c.pk))
+        // Where you'd got to is kept from both versions, whichever wins.
+        const here = t && c.row && PROGRESS_TABLES.has(t.name) ? (db.prepare(`SELECT * FROM ${t.name} WHERE ${where(t)}`).get(...keyParts(c.pk)) as Record<string, unknown> | undefined) : undefined
         if (!t || !wins(c, getLog.get(c.tbl, c.pk) as Logged | undefined, missing)) {
+          if (t && here && c.row) {
+            const cols = progressFrom(t.name, here, c.row)
+            if (Object.keys(cols).length) merges.push({ t, pk: c.pk, cols, at: c.at })
+          }
           skipped++
           continue
+        }
+        if (here && c.row) {
+          const cols = progressFrom(t.name, c.row, here)
+          if (Object.keys(cols).length) merges.push({ t, pk: c.pk, cols, at: c.at })
         }
         // A deleted parent's children go after the last page (fixForeignKeys), as ON DELETE would have done.
         if (c.deleted || !c.row) db.prepare(`DELETE FROM ${t.name} WHERE ${where(t)}`).run(...keyParts(c.pk))
@@ -223,7 +253,30 @@ export function applyChanges(db: SqlDb, changes: Change[], opts: { final?: boole
   } finally {
     if (fkOn) db.exec('PRAGMA foreign_keys = ON')
   }
-  return { applied, skipped }
+  const seq = maxSeq(db)
+  return { applied, skipped, merged: mergeProgress(db, merges), seq }
+}
+
+/**
+ * Writes the merged progress as a change made here (the triggers log it), so
+ * it goes back to the other device too. It has seen the version it took the
+ * progress from, so it wins there.
+ */
+function mergeProgress(db: SqlDb, merges: Merge[]): number {
+  if (!merges.length) return 0
+  let n = 0
+  db.transaction(() => {
+    const seen = db.prepare("UPDATE sync_log SET seen = MAX(COALESCE(seen, ''), ?) WHERE tbl = ? AND pk = ?")
+    for (const m of merges) {
+      const cols = Object.keys(m.cols).filter((c) => columns(db, m.t.name).includes(c))
+      if (!cols.length) continue
+      const r = db.prepare(`UPDATE ${m.t.name} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE ${where(m.t)}`).run(...cols.map((c) => toSql(m.cols[c])), ...keyParts(m.pk))
+      if (!r.changes) continue
+      seen.run(m.at, m.t.name, m.pk)
+      n++
+    }
+  })()
+  return n
 }
 
 /** After the last page: rows whose parent never came are removed (or their link cleared). */
@@ -355,10 +408,12 @@ export async function syncWithCloud(db: SqlDb, transport: SyncTransport, opts: {
   for (;;) {
     const page = await transport.pull(peer.got_seq)
     const before = maxSeq(db)
-    const applied = applyChanges(db, page.changes, { final: !page.more }).applied
+    const r = applyChanges(db, page.changes, { final: !page.more })
+    const applied = r.applied
     received += applied
+    // What it logged counts as sent; progress merged into it after doesn't, so it goes up next time.
     const upToDate = peer.sent_seq >= before
-    peer = savePeer(db, { id: CLOUD_PEER, got_seq: page.next, ...(upToDate ? { sent_seq: maxSeq(db) } : {}) })
+    peer = savePeer(db, { id: CLOUD_PEER, got_seq: page.next, ...(upToDate ? { sent_seq: r.seq } : {}) })
     if (applied) opts.onPage?.(applied)
     if (!page.more) break
   }

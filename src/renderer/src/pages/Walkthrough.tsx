@@ -118,12 +118,43 @@ export function WalkthroughPage({ courseId, weekId, topicId }: { courseId: strin
         if (!wk?.steps.length) throw new Error(`${t ? (t.content?.title ?? t.plan.title) : w.label} has no coding walkthrough yet. Write one from the week page.`)
         setWeek(w)
         const p = wk.progress
+        savedAt.current = p.at
         setDone(p.done)
         // Carry on where you were; the intro the first time.
         setAt(p.done.length || p.step > 0 ? Math.min(p.step, wk.steps.length) : -1)
       })
       .catch((e) => setError(errorText(e)))
   }, [courseId, weekId, topicId])
+
+  const place = useRef({ at, done })
+  place.current = { at, done }
+  // When this device last saved your place (or loaded it): a sync bringing a different one means you've carried on elsewhere.
+  const savedAt = useRef<string | undefined>(undefined)
+  const synced = useStore((s) => s.synced)
+  useEffect(() => {
+    if (!synced) return
+    let alive = true
+    api.courses
+      .get({ id: courseId })
+      .then((c) => {
+        const w = c.weeks.find((x) => x.id === weekId)
+        const wk = topicId ? w?.topics.find((x) => x.id === topicId)?.walkthrough : w?.walkthrough
+        const p = wk?.progress
+        if (!alive || !w || !wk || !p?.at || p.at === savedAt.current) return
+        savedAt.current = p.at
+        // Where you are already (your own save, say): nothing to move to.
+        const here = place.current
+        if (Math.min(p.step, wk.steps.length) === here.at && JSON.stringify(p.done) === JSON.stringify(here.done)) return
+        setWeek(w)
+        setDone(p.done)
+        setAt(p.done.length || p.step > 0 ? Math.min(p.step, wk.steps.length) : -1)
+        toast('Carrying on from where you got to on your other device.', 'info')
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [synced])
 
   // One topic's, or the whole week's.
   const topic = topicId ? (week?.topics.find((x) => x.id === topicId) ?? null) : null
@@ -151,7 +182,10 @@ export function WalkthroughPage({ courseId, weekId, topicId }: { courseId: strin
   const save = (step: number, d: number[]) =>
     void api.courses
       .walkProgress({ weekId, ...(topicId ? { topicId } : {}), progress: { step: Math.max(0, step), done: d } })
-      .then(() => useStore.getState().bump())
+      .then((w) => {
+        if (!topicId) savedAt.current = w.walkthrough?.progress.at
+        useStore.getState().bump()
+      })
       .catch(() => {})
 
   const goTo = (i: number) => {

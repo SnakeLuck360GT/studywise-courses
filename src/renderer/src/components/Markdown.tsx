@@ -7,6 +7,7 @@ import rehypeKatex from 'rehype-katex'
 import { cx } from './ui'
 import { remarkObsidian, NOTE_LINK } from './obsidianMarkdown'
 import { parseFrontmatter } from '@shared/noteFormats'
+import { tameMarkdown } from '@shared/markdownTame'
 import { isPlainText, plainParagraphs } from '../lib/plainText'
 import { api } from '../lib/api'
 import { useStore, toast } from '../lib/store'
@@ -137,14 +138,19 @@ function PlainText({ text, className }: { text: string; className?: string }) {
 /** Markdown with GFM tables, KaTeX maths, Mermaid and SVG diagrams, and Obsidian's callouts, highlights, [[links]] and properties. */
 export const Markdown = memo(function Markdown({ children, className, streaming }: { children: string; className?: string; streaming?: boolean }) {
   const plain = !streaming && isPlainText(children)
-  const { data, body } = useMemo(() => (plain ? { data: {}, body: children } : parseFrontmatter(children)), [children, plain])
+  const { data, body } = useMemo(() => {
+    if (plain) return { data: {}, body: children }
+    const p = parseFrontmatter(children)
+    // Prices aren't maths and a*b isn't italics.
+    return { data: p.data, body: tameMarkdown(p.body) }
+  }, [children, plain])
   if (plain) return <PlainText text={children} className={className} />
   return (
     <div className={cx('md', className)}>
       <Properties data={data} />
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks, [remarkMath, { singleDollarTextMath: true }], remarkObsidian]}
-        rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: 'ignore' }]]}
+        rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: 'ignore', errorColor: 'inherit' }]]}
         urlTransform={(url) => (/^(https?:|studywise-file:|studywise-note:|data:image\/|#)/.test(url) ? url : '')}
         components={{
           code({ className: cls, children: kids, ...rest }) {

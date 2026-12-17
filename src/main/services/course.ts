@@ -2957,7 +2957,8 @@ export function saveProgress(topicId: string, progress: TopicProgress): Topic {
 }
 
 export function resetTopicProgress(topicId: string): Topic {
-  setTopic(topicId, { progress: JSON.stringify(emptyProgress()) })
+  // Stamped, so syncing keeps the reset over an older place on another device.
+  setTopic(topicId, { progress: JSON.stringify({ ...emptyProgress(), lastStudied: now() }) })
   refreshDormancy(topicId)
   return getTopic(topicId)
 }
