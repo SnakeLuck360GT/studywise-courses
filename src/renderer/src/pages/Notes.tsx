@@ -22,7 +22,6 @@ import {
   Trash2,
   Layers,
   MessageCircleQuestion,
-  Wand2,
   Minimize2,
   Maximize2,
   AlignLeft,
@@ -35,6 +34,7 @@ import {
   Link2,
   ListOrdered
 } from 'lucide-react'
+import { exportFolderMarkdown, exportNoteMarkdown } from '../lib/exportNotes'
 import type { Note, Folder, CustomAction } from '@shared/types'
 import { NOTE_TYPES } from '@shared/types'
 import { useStore, toast } from '../lib/store'
@@ -410,6 +410,9 @@ export function Notes({ noteId }: { noteId: string | null }) {
                   <MenuItem icon={<ListOrdered className="size-4" />} onClick={() => (close(), void revisionOrder(f.id))}>
                     Put in revision order
                   </MenuItem>
+                  <MenuItem icon={<Download className="size-4" />} onClick={() => (close(), void exportFolderMarkdown(f.id))}>
+                    Export folder as Markdown
+                  </MenuItem>
                   <MenuItem icon={<Pencil className="size-4" />} onClick={() => (close(), void renameFolder(f))}>
                     Rename
                   </MenuItem>
@@ -636,18 +639,21 @@ function FolderView({
           <Button size="sm" onClick={onNewFolder}>
             <FolderPlus className="size-4" /> {folder ? 'Folder inside' : 'New folder'}
           </Button>
-          {folder && (
-            <Menu
-              trigger={(t) => (
-                <Button size="icon" variant="ghost" onClick={t} aria-label="Folder menu">
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              )}
-            >
-              {(close) => (
+          <Menu
+            trigger={(t) => (
+              <Button size="icon" variant="ghost" onClick={t} aria-label={folder ? 'Folder menu' : 'Notes menu'}>
+                <MoreHorizontal className="size-4" />
+              </Button>
+            )}
+          >
+            {(close) =>
+              folder ? (
                 <>
                   <MenuItem icon={<ListOrdered className="size-4" />} onClick={() => (close(), onRevisionOrder())}>
                     Put in revision order
+                  </MenuItem>
+                  <MenuItem icon={<Download className="size-4" />} onClick={() => (close(), void exportFolderMarkdown(folder.id))}>
+                    Export folder as Markdown
                   </MenuItem>
                   <MenuItem icon={<Pencil className="size-4" />} onClick={() => (close(), onRename(folder))}>
                     Rename
@@ -656,9 +662,13 @@ function FolderView({
                     Delete folder
                   </MenuItem>
                 </>
-              )}
-            </Menu>
-          )}
+              ) : (
+                <MenuItem icon={<Download className="size-4" />} onClick={() => (close(), void exportFolderMarkdown(null))}>
+                  Export all notes as Markdown
+                </MenuItem>
+              )
+            }
+          </Menu>
         </div>
       </div>
 
@@ -958,8 +968,8 @@ function NoteEditor({ id, writingJobId, folders, onChanged, onOpenFolder }: { id
           )}
           <Menu
             trigger={(t) => (
-              <Button size="icon" variant="ghost" onClick={t} aria-label="Note menu">
-                <Wand2 className="size-4" />
+              <Button size="icon" variant="ghost" onClick={t} aria-label="Note menu" title="Note menu: export, move, AI">
+                <MoreHorizontal className="size-4" />
               </Button>
             )}
           >
@@ -970,6 +980,9 @@ function NoteEditor({ id, writingJobId, folders, onChanged, onOpenFolder }: { id
                 </MenuItem>
                 <MenuItem kbd="ai.explain" onClick={() => (close(), runCommand('ai.explain'))}>
                   Explain this note
+                </MenuItem>
+                <MenuItem icon={<Download className="size-4" />} onClick={() => (close(), void exportNoteMarkdown(id))}>
+                  Export as Markdown
                 </MenuItem>
                 <MenuItem desktopOnly kbd="io.exportNote" onClick={() => (close(), void exportAs('obsidian'))}>
                   Export for Obsidian

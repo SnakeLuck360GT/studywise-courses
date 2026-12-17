@@ -43,7 +43,7 @@ const TITLES: Partial<Record<Route['name'], string>> = {
   profile: 'Profile'
 }
 
-const isTabRoot = (r: Route) => TABS.some((t) => t.route.name === r.name) && !(r.name === 'notes' && r.id) && !(r.name === 'decks' && r.folderId)
+const isTabRoot = (r: Route) => TABS.some((t) => t.route.name === r.name) && !(r.name === 'notes' && r.id) && !(r.name === 'decks' && (r.folderId || r.courseId))
 
 export function MobileTopBar() {
   const route = useStore((s) => s.route)

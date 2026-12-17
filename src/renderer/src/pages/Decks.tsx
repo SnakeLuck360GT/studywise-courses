@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keyLabel } from '@shared/keymap'
 import { IS_SITE } from '../lib/platform'
-import { Folder as FolderIcon, FolderOutput, FolderPlus, Layers, MoreHorizontal, Search, Trash2, Pencil, ChevronRight } from 'lucide-react'
+import { ArrowLeft, Folder as FolderIcon, FolderOutput, FolderPlus, GraduationCap, Layers, MoreHorizontal, Play, Search, Trash2, Pencil, ChevronRight } from 'lucide-react'
 import type { Deck, Folder } from '@shared/types'
+import type { CourseFull, CourseSummary } from '@shared/course'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
 import { runCommand, useCommands } from '../lib/commands'
@@ -16,11 +17,14 @@ import { useRowDrag } from '../lib/rowDrag'
 
 type DeckRow = Deck & { card_count: number; due_count: number; reviewed_count: number }
 
-export function Decks({ folderId }: { folderId: string | null }) {
+export function Decks({ folderId, courseId }: { folderId: string | null; courseId?: string }) {
   const go = useStore((s) => s.go)
   const version = useStore((s) => s.version)
   const [decks, setDecks] = useState<DeckRow[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
+  // Courses, a card each like on Courses; one opened shows its weeks' decks.
+  const [courses, setCourses] = useState<CourseSummary[]>([])
+  const [course, setCourse] = useState<CourseFull | null>(null)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
   const [refactoring, setRefactoring] = useState<DeckRow | null>(null)
@@ -28,20 +32,46 @@ export function Decks({ folderId }: { folderId: string | null }) {
   const load = () => {
     void api.decks.list().then(setDecks)
     void api.folders.list({ kind: 'deck' }).then(setFolders)
+    void api.courses.list().then(setCourses, () => setCourses([]))
   }
   useEffect(load, [version])
+  useEffect(() => {
+    setCourse(null)
+    if (courseId) void api.courses.get({ id: courseId }).then(setCourse, () => setCourse(null))
+  }, [courseId, version])
+
+  /** Each course's decks: its folder's, and its old single deck. */
+  const moduleDecks = useMemo(() => {
+    const m = new Map<string, DeckRow[]>()
+    for (const c of courses) m.set(c.id, decks.filter((d) => (c.deck_folder_id && d.folder_id === c.deck_folder_id) || d.id === c.deck_id))
+    return m
+  }, [courses, decks])
+  const inModule = useMemo(() => new Set([...moduleDecks.values()].flat().map((d) => d.id)), [moduleDecks])
+  const courseFolders = useMemo(() => new Set(courses.flatMap((c) => (c.deck_folder_id ? [c.deck_folder_id] : []))), [courses])
+  // Searching or picking a folder lists every deck that matches, as before; otherwise modules are cards and the rest a list.
+  const filtering = !!q.trim() || !!folderId
 
   const shown = useMemo(
-    () => decks.filter((d) => (folderId ? d.folder_id === folderId : true) && d.name.toLowerCase().includes(q.toLowerCase())),
-    [decks, folderId, q]
+    () => decks.filter((d) => (folderId ? d.folder_id === folderId : true) && d.name.toLowerCase().includes(q.toLowerCase()) && (filtering || !inModule.has(d.id))),
+    [decks, folderId, q, filtering, inModule]
   )
   const folder = folders.find((f) => f.id === folderId)
 
   // "All" groups decks under their folders, which collapse. A filter shows every match.
   const { isCollapsed, toggle } = useCollapsedFolders()
-  const groups: FolderGroup<DeckRow>[] = useMemo(() => (!folderId && folders.length ? groupByFolder(shown, folders) : [{ folder: null, items: shown }]), [folderId, folders, shown])
+  const listFolders = useMemo(() => (filtering ? folders : folders.filter((f) => !courseFolders.has(f.id))), [filtering, folders, courseFolders])
+  const groups: FolderGroup<DeckRow>[] = useMemo(() => (!folderId && listFolders.length ? groupByFolder(shown, listFolders) : [{ folder: null, items: shown }]), [folderId, listFolders, shown])
   const isOpen = (g: FolderGroup<DeckRow>) => !g.folder || !!q || !isCollapsed(g.folder.id)
-  const visible = groups.flatMap((g) => (isOpen(g) ? g.items : []))
+  // An opened module: each week's deck in week order, then any other decks in its folder.
+  const weekDecks = useMemo(() => {
+    if (!course) return []
+    const mine = moduleDecks.get(course.id) ?? []
+    const byId = new Map(decks.map((d) => [d.id, d]))
+    const rows = course.weeks.map((w) => ({ week: w, deck: w.deck_id ? (byId.get(w.deck_id) ?? null) : null }))
+    const used = new Set(rows.flatMap((r) => (r.deck ? [r.deck.id] : [])))
+    return [...rows, ...mine.filter((d) => !used.has(d.id)).map((d) => ({ week: null, deck: d }))]
+  }, [course, moduleDecks, decks])
+  const visible = courseId ? weekDecks.flatMap((r) => (r.deck ? [r.deck] : [])) : groups.flatMap((g) => (isOpen(g) ? g.items : []))
   const visibleIndex = new Map(visible.map((d, i) => [d.id, i]))
 
   const renameDeck = async (d: DeckRow) => {
@@ -84,7 +114,7 @@ export function Decks({ folderId }: { folderId: string | null }) {
     }
   }
 
-  const deckRow = (d: DeckRow, i: number, nested: boolean) => (
+  const deckRow = (d: DeckRow, i: number, nested: boolean, label?: string) => (
     <div
       key={d.id}
       onPointerDown={(e) => startDrag(e, d)}
@@ -96,7 +126,9 @@ export function Decks({ folderId }: { folderId: string | null }) {
         drag?.item.id === d.id && 'opacity-40'
       )}
     >
-      <span className={cx('min-w-0 truncate font-medium', nested && 'pl-12')}>{d.name}</span>
+      <span className={cx('min-w-0 truncate font-medium', nested && 'pl-12')} title={d.name}>
+        {label ?? d.name}
+      </span>
       <span className="tabular text-right text-muted max-sm:hidden">{d.card_count}</span>
       <span className={cx('tabular text-right', d.due_count ? 'text-accent' : 'text-muted/60')}>{d.due_count || '—'}</span>
       <ProgressBar value={d.card_count ? Math.max(0, d.reviewed_count - d.due_count) / d.card_count : 0} className="h-1 max-sm:hidden" />
@@ -137,6 +169,68 @@ export function Decks({ folderId }: { folderId: string | null }) {
     },
     [visible, sel]
   )
+
+  if (courseId) {
+    const summary = courses.find((c) => c.id === courseId)
+    const mine = moduleDecks.get(courseId) ?? []
+    const due = mine.reduce((n, d) => n + d.due_count, 0)
+    return (
+      <>
+        <Shell>
+          <PageTitle
+            eyebrow={
+              <button className="inline-flex items-center gap-1 hover:text-ink" onClick={() => go({ name: 'decks' })}>
+                <ArrowLeft className="size-3.5" /> Decks
+              </button>
+            }
+            title={course?.name ?? summary?.name ?? 'Course'}
+            actions={
+              <>
+                <Button onClick={() => go({ name: 'course', id: courseId })}>
+                  <GraduationCap className="size-4" /> Open the course
+                </Button>
+                {due > 0 && mine[0] && (
+                  <Button variant="primary" onClick={() => go({ name: 'flashcards', deckId: mine[0].id, mode: 'due', courseId })}>
+                    <Play className="size-4" /> Review {due} due
+                  </Button>
+                )}
+              </>
+            }
+          >
+            Its flashcards, a deck for each week.
+          </PageTitle>
+          {!course ? (
+            <div className="skeleton h-64 w-full rounded-xl" />
+          ) : !weekDecks.length ? (
+            <Empty title="No decks yet">Each week gets a deck of recall cards once its topics are written.</Empty>
+          ) : (
+            <div className="border-t border-line">
+              <div className="-mx-3 grid grid-cols-[1fr_90px_70px_120px_36px] items-center gap-4 px-3 py-2 text-[0.8rem] text-muted max-sm:grid-cols-[1fr_70px_36px]">
+                <span>Week</span>
+                <span className="text-right max-sm:hidden">Cards</span>
+                <span className="text-right">Due</span>
+                <span className="max-sm:hidden">Progress</span>
+                <span />
+              </div>
+              {weekDecks.map((r) =>
+                r.deck ? (
+                  deckRow(r.deck, visibleIndex.get(r.deck.id) ?? -1, false, r.week?.label)
+                ) : (
+                  <div key={r.week!.id} className="-mx-3 grid grid-cols-[1fr_auto] items-center gap-4 border-t border-line px-3 py-2.5 text-muted">
+                    <span className="min-w-0 truncate">{r.week!.label}</span>
+                    <span className="text-[0.82rem]">No cards yet</span>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+        </Shell>
+        {refactoring && <RefactorDeckModal deckId={refactoring.id} name={refactoring.name} cards={refactoring.card_count} onClose={() => setRefactoring(null)} />}
+      </>
+    )
+  }
+
+  const modules = filtering ? [] : courses.filter((c) => (moduleDecks.get(c.id) ?? []).length > 0)
 
   return (
     <>
@@ -190,7 +284,34 @@ export function Decks({ folderId }: { folderId: string | null }) {
             <FolderPlus className="size-4" /> New folder
           </button>
         </div>
-        {shown.length === 0 ? (
+        {modules.length > 0 && (
+          <section className="mb-8">
+            <h2 className="mb-3 text-[0.95rem] font-semibold">Courses</h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {modules.map((c) => {
+                const mine = moduleDecks.get(c.id) ?? []
+                const cards = mine.reduce((n, d) => n + d.card_count, 0)
+                const due = mine.reduce((n, d) => n + d.due_count, 0)
+                const known = mine.reduce((n, d) => n + Math.max(0, d.reviewed_count - d.due_count), 0)
+                return (
+                  <Card key={c.id} onClick={() => go({ name: 'decks', courseId: c.id })} className="flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-[1.05rem] leading-snug font-semibold">{c.name}</h3>
+                      <ChevronRight className="mt-1 size-4 shrink-0 text-muted" />
+                    </div>
+                    <div className="text-[0.88rem] text-muted">
+                      {mine.length} deck{mine.length === 1 ? '' : 's'} · {cards} card{cards === 1 ? '' : 's'}
+                    </div>
+                    <ProgressBar value={cards ? known / cards : 0} />
+                    <div className={cx('text-[0.85rem] font-semibold', due ? 'text-accent' : 'font-normal text-muted')}>{due ? `${due} card${due === 1 ? '' : 's'} due` : 'Nothing due'}</div>
+                  </Card>
+                )
+              })}
+            </div>
+          </section>
+        )}
+        {modules.length > 0 && shown.length > 0 && <h2 className="mb-3 text-[0.95rem] font-semibold">Other decks</h2>}
+        {modules.length > 0 && shown.length === 0 ? null : shown.length === 0 ? (
           <Empty title={decks.length ? 'No decks match' : 'No decks yet'}>
             {decks.length ? 'Try another filter.' : IS_SITE ? 'Decks you make in the app show up here once you’ve signed in. You can also make one here.' : 'Create a deck, import a StudySmarter export, or drop a PDF to generate flashcards with AI.'}
             {!decks.length && (

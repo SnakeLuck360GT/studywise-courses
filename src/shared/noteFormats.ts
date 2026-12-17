@@ -178,6 +178,29 @@ export function exportObsidian(note: ExportNote): ExportResult {
   return { markdown: `${fm}${markdown}\n`, files }
 }
 
+/**
+ * Plain Markdown, for any app: properties in frontmatter, the title as the
+ * first heading, images as ordinary links into attachments/ (with `up` in
+ * front when the note sits in a subfolder of an export).
+ */
+export function exportMarkdown(note: ExportNote, up = ''): ExportResult {
+  const { data, body } = parseFrontmatter(note.content)
+  const props: Record<string, string | string[]> = { ...data }
+  if (note.module) props.module = note.module
+  if (note.type) props.type = note.type
+  if (note.week) props.week = note.week
+  const { markdown, files } = collectFiles(body.trim(), note.title, (path, alt) => `![${alt}](${up}${path.split('/').map(encodeURIComponent).join('/')})`)
+  const fm = Object.keys(props).length
+    ? `---\n${Object.entries(props)
+        .map(([k, v]) => (Array.isArray(v) ? `${k}:\n${v.map((x) => `  - ${yamlValue(x)}`).join('\n')}` : `${k}: ${yamlValue(v)}`))
+        .join('\n')}\n---\n\n`
+    : ''
+  // The title, unless the note already starts with it.
+  const first = /^#\s+(.+)$/m.exec(markdown)?.[1]?.trim()
+  const heading = note.title.trim() && !(markdown.trimStart().startsWith('#') && first?.toLowerCase() === note.title.trim().toLowerCase()) ? `# ${note.title.trim()}\n\n` : ''
+  return { markdown: `${fm}${heading}${markdown}\n`, files }
+}
+
 const NOTION_ICONS: Record<string, string> = { tip: '💡', hint: '💡', important: '❗', warning: '⚠️', caution: '⚠️', danger: '🛑', error: '🛑', bug: '🐛', question: '❓', faq: '❓', help: '❓', success: '✅', check: '✅', done: '✅', example: '📌', quote: '💬', info: 'ℹ️', todo: '☑️', abstract: '📋', summary: '📋', tldr: '📋' }
 
 /**

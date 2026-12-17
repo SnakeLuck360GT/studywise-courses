@@ -58,6 +58,8 @@ export interface MobileApi {
   resetLibrary(): Promise<void>
   /** A studywise-file:// image → a URL an <img> can show (cached on the phone), or null. */
   fileUrl(url: string): Promise<string | null>
+  /** Keep a file made here (an export): Downloads on Android, a download on the website. Says where it went, or null if you didn't. */
+  saveFile(input: { name: string; mime: string; base64: string }): Promise<string | null>
   /** Ollama on the phone, for study features without the computer. */
   ai: {
     status(): Promise<PhoneAiStatus>

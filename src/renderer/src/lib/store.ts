@@ -11,7 +11,8 @@ import { api } from './api'
 
 export type Route =
   | { name: 'home' }
-  | { name: 'decks'; folderId?: string | null }
+  /** courseId: that module's decks, week by week. */
+  | { name: 'decks'; folderId?: string | null; courseId?: string }
   | { name: 'deck'; id: string; cardId?: string }
   /**
    * With courseId, reviews the due cards from every week of that course (deckId is unused).

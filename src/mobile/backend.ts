@@ -29,6 +29,7 @@ import { idb } from './idb'
 import * as code from './codeRun'
 import type { CodeAddonId, RunRequest } from '@shared/codeAddons'
 import { choosePhoneFiles } from './pickFiles'
+import { saveFile } from './saveFile'
 import { isOffline, OfflineError } from '../main/offline'
 import { OFFLINE_SETTING } from '@shared/offline'
 import { SITE_NO_AI } from '@shared/mobile'
@@ -382,6 +383,7 @@ export function installBackend(): void {
       location.reload()
     },
     fileUrl: (url) => phone.fileUrl(url),
+    saveFile: (i) => saveFile(PLATFORM, i),
     ai: {
       status: async () => phoneAiStatus(),
       configure: async (i) => configurePhoneAi(i),

@@ -305,5 +305,6 @@ export const CHANNELS = [
   'io.importNotes',
   'io.exportLibrary',
   'io.importLibrary',
+  'io.saveExport',
   'io.exportNote',
 ] as const

@@ -1335,6 +1335,15 @@ export const handlers = {
      * to it in attachments/) or Notion (a .zip with the note and its images when
      * there are any, ready for Notion's Markdown import; a plain .md otherwise).
      */
+    /** A file made in the app window (notes as Markdown, a folder as a .zip): where to keep it, then saved there. */
+    saveExport: h(z.object({ name: z.string().min(1).max(200), base64: z.string().max(400_000_000) }), async (i, ctx) => {
+      const ext = extname(i.name).slice(1).toLowerCase()
+      const filters = ext === 'zip' ? [{ name: 'Zip', extensions: ['zip'] }] : ext === 'md' ? [{ name: 'Markdown', extensions: ['md'] }] : []
+      const file = await pickSave(winOf(ctx), safeName(i.name), filters)
+      if (!file) return null
+      writeFileSync(file, Buffer.from(i.base64, 'base64'))
+      return file
+    }),
     exportNote: h(z.object({ noteId: id, format: z.enum(['obsidian', 'notion']).default('obsidian') }), async (i, ctx) => {
       const n = repo.getNote(i.noteId)
       const out = i.format === 'notion' ? exportNotion(n) : exportObsidian(n)

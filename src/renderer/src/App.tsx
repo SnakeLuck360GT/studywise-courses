@@ -567,7 +567,7 @@ function Page({ route }: { route: Route }) {
     case 'home':
       return <Home />
     case 'decks':
-      return <Decks folderId={route.folderId ?? null} />
+      return <Decks folderId={route.folderId ?? null} courseId={route.courseId} />
     case 'deck':
       return <DeckPage id={route.id} focusCardId={route.cardId} />
     case 'flashcards':
