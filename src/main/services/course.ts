@@ -141,7 +141,7 @@ type RawCourseRow = Omit<CourseRow, 'private' | 'focus' | 'revision_guides' | 't
   cram?: string | null
   code_lang?: string | null
 }
-type WeekRow = Omit<Week, 'recall_off' | 'private' | 'test' | 'walkthrough' | 'error_at' | 'priority' | 'learnt' | 'revised' | 'confidence'> & {
+type WeekRow = Omit<Week, 'recall_off' | 'private' | 'test' | 'walkthrough' | 'error_at' | 'priority' | 'learnt' | 'revised' | 'confidence' | 'struggling'> & {
   error_at?: string | null
   outline: string | null
   recall_off: number
@@ -153,6 +153,7 @@ type WeekRow = Omit<Week, 'recall_off' | 'private' | 'test' | 'walkthrough' | 'e
   learnt?: number | null
   revised?: number | null
   confidence?: number | null
+  struggling?: number | null
 }
 type TopicRow = {
   id: string
@@ -170,6 +171,7 @@ type TopicRow = {
   updated_at: string
   note_id: string | null
   walkthrough?: string | null
+  struggling?: number | null
   level: string | null
   versions: string | null
   /** {level: ModelChoice}: the model each level was written with. */
@@ -217,10 +219,11 @@ const toTopic = (r: TopicRow, counts: Map<string, number>): Topic => ({
   level: rowLevel(r),
   levels: writtenLevels(r),
   walkthrough: json<Walkthrough | null>(r.walkthrough ?? null, null),
+  struggling: !!r.struggling,
   updated_at: r.updated_at
 })
 
-const toWeek = ({ outline: _o, recall_off, private: p, planned_with: _p, test, walkthrough, error_at, priority, learnt, revised, confidence, ...w }: WeekRow): Week => ({
+const toWeek = ({ outline: _o, recall_off, private: p, planned_with: _p, test, walkthrough, error_at, priority, learnt, revised, confidence, struggling, ...w }: WeekRow): Week => ({
   ...w,
   error_at: error_at ?? null,
   recall_off: !!recall_off,
@@ -230,7 +233,8 @@ const toWeek = ({ outline: _o, recall_off, private: p, planned_with: _p, test, w
   priority: !!priority,
   learnt: !!learnt,
   revised: !!revised,
-  confidence: confidence ?? null
+  confidence: confidence ?? null,
+  struggling: !!struggling
 })
 const toCourseRow = ({ test: _old, ...r }: RawCourseRow): CourseRow => ({
   ...r,
@@ -940,6 +944,8 @@ export async function mergeWeeks(
       )
       // Its coding walkthrough comes too, unless the topic has its own.
       if (t.row.walkthrough && !into.row.walkthrough) d.prepare('UPDATE topics SET walkthrough = ? WHERE id = ?').run(t.row.walkthrough, into.row.id)
+      // Struggling with either copy is struggling with the topic.
+      if (t.row.struggling && !into.row.struggling) d.prepare('UPDATE topics SET struggling = 1 WHERE id = ?').run(into.row.id)
       // Its recall cards are the merged topic's now; its saved notes are replaced by the merged topic's.
       d.prepare("UPDATE cards SET source = json_set(source, '$.ref', ?) WHERE json_extract(source, '$.type') = 'topic' AND json_extract(source, '$.ref') = ?").run(into.row.id, t.row.id)
       d.prepare('DELETE FROM topics WHERE id = ?').run(t.row.id)
@@ -962,6 +968,11 @@ export async function mergeWeeks(
     if (!target.walkthrough && w.walkthrough) {
       getDb().prepare('UPDATE weeks SET walkthrough = ? WHERE id = ?').run(w.walkthrough, targetId)
       target.walkthrough = w.walkthrough
+    }
+    // Struggling with either week is struggling with the merged one.
+    if (w.struggling && !target.struggling) {
+      setWeekTrack(targetId, { struggling: true })
+      target.struggling = 1
     }
     moveTopicNotes(w, targetId)
     deleteWeek(w.id)
@@ -3066,12 +3077,12 @@ export function reviewCards(deckIds: string[]): Card[] {
   return out
 }
 
-/** Mark a week in the tracker: priority, learnt, revised, confidence (1-5, or null to clear). */
+/** Mark a week: priority, learnt, revised, struggling (!), confidence (1-5, or null to clear). */
 export function setWeekTrack(weekId: string, t: WeekTrack): Week {
   weekRow(weekId)
   const set: string[] = []
   const vals: (number | null)[] = []
-  for (const k of ['priority', 'learnt', 'revised'] as const) {
+  for (const k of ['priority', 'learnt', 'revised', 'struggling'] as const) {
     if (t[k] !== undefined) (set.push(`${k} = ?`), vals.push(t[k] ? 1 : 0))
   }
   if (t.confidence !== undefined) {
@@ -3084,6 +3095,11 @@ export function setWeekTrack(weekId: string, t: WeekTrack): Week {
   return toWeek(weekRow(weekId))
 }
 
+/** Mark a topic as one you're struggling with (!), or not. Its week's own mark stays as it is. */
+export function setTopicStruggling(topicId: string, on: boolean): void {
+  if (!getDb().prepare('UPDATE topics SET struggling = ? WHERE id = ?').run(on ? 1 : 0, topicId).changes) throw new Error('Topic not found')
+}
+
 /**
  * Every course with its weeks in order (what you've marked, topics done,
  * cards and what's due), and the decks that aren't a course's weeks: for the
@@ -3093,12 +3109,13 @@ export function tracker(): { courses: TrackerCourse[]; decks: TrackerDeck[] } {
   const db = getDb()
   const due = repo.dueCountsByDeck()
   const cardsBy = new Map((db.prepare('SELECT deck_id, COUNT(*) n FROM cards GROUP BY deck_id').all() as { deck_id: string; n: number }[]).map((r) => [r.deck_id, r.n]))
-  const topics = db.prepare('SELECT week_id, progress FROM topics').all() as { week_id: string; progress: string }[]
-  const topicsBy = new Map<string, { n: number; done: number }>()
+  const topics = db.prepare('SELECT week_id, progress, struggling FROM topics').all() as { week_id: string; progress: string; struggling: number }[]
+  const topicsBy = new Map<string, { n: number; done: number; struggling: number }>()
   for (const t of topics) {
-    const x = topicsBy.get(t.week_id) ?? { n: 0, done: 0 }
+    const x = topicsBy.get(t.week_id) ?? { n: 0, done: 0, struggling: 0 }
     x.n++
     if (json<Partial<TopicProgress>>(t.progress, {}).done) x.done++
+    if (t.struggling) x.struggling++
     topicsBy.set(t.week_id, x)
   }
   const weekRows = db.prepare('SELECT * FROM weeks').all() as WeekRow[]
@@ -3109,7 +3126,7 @@ export function tracker(): { courses: TrackerCourse[]; decks: TrackerDeck[] } {
     const weeks = sortWeeks(weekRows.filter((w) => w.course_id === c.id)).map((r) => {
       const w = toWeek(r)
       if (w.deck_id) inCourse.add(w.deck_id)
-      const tp = topicsBy.get(w.id) ?? { n: 0, done: 0 }
+      const tp = topicsBy.get(w.id) ?? { n: 0, done: 0, struggling: 0 }
       return {
         id: w.id,
         label: w.label,
@@ -3119,8 +3136,10 @@ export function tracker(): { courses: TrackerCourse[]; decks: TrackerDeck[] } {
         learnt: w.learnt,
         revised: w.revised,
         confidence: w.confidence,
+        struggling: w.struggling,
         topic_count: tp.n,
         done_count: tp.done,
+        struggling_topics: tp.struggling,
         card_count: w.deck_id ? (cardsBy.get(w.deck_id) ?? 0) : 0,
         due_count: w.deck_id ? (due.get(w.deck_id) ?? 0) : 0
       }

@@ -2,17 +2,20 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 
 let dir: string
 let svc: typeof import('../../src/main/services/course')
 let repo: typeof import('../../src/main/db/repo')
 let closeDb: () => void
+let getDb: typeof import('../../src/main/db')['getDb']
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sw-tracker-'))
   process.env.STUDYWISE_DATA_DIR = dir
   const db = await import('../../src/main/db')
   closeDb = db.closeDb
+  getDb = db.getDb
   db.openDb(join(dir, 't.db'))
   repo = await import('../../src/main/db/repo')
   svc = await import('../../src/main/services/course')
@@ -70,11 +73,79 @@ describe('tracker and review priority', () => {
     const course = svc.createCourse({ name: 'Databases', level: 'second-year' })
     const w = svc.addWeek(course.id, 'Week 1')
     const before = share.weekContentHash(w.id)
-    svc.setWeekTrack(w.id, { priority: true, learnt: true, revised: true, confidence: 2 })
+    svc.setWeekTrack(w.id, { priority: true, learnt: true, revised: true, confidence: 2, struggling: true })
     // Marking a week isn't new content to publish.
     expect(share.weekContentHash(w.id)).toBe(before)
     const { json } = await share.weekZip(w.id)
     const sent = json.week as Record<string, unknown>
-    for (const k of ['priority', 'learnt', 'revised', 'confidence']) expect(sent[k]).toBeUndefined()
+    for (const k of ['priority', 'learnt', 'revised', 'confidence', 'struggling']) expect(sent[k]).toBeUndefined()
+  })
+
+  /** A written topic in a week, as sharing one would bring it in. */
+  const addTopic = (courseId: string, weekId: string, key: string, title: string) => {
+    const id = randomUUID()
+    const heading = `About ${title}`
+    getDb()
+      .prepare("INSERT INTO topics (id, course_id, week_id, key, position, plan, status, error, content, progress, updated_at) VALUES (?, ?, ?, ?, 0, ?, 'ready', NULL, ?, '{}', ?)")
+      .run(
+        id,
+        courseId,
+        weekId,
+        key,
+        JSON.stringify({ id: key, title, goal: '', sections: [heading], needs: [], sources: [], minutes: 5 }),
+        JSON.stringify({ title, goal: '', sections: [{ heading, notes: `Notes on ${title}.`, figure: null, questions: [] }], check: [] }),
+        new Date().toISOString()
+      )
+    return id
+  }
+
+  it('marks weeks and topics as struggling, separately, and counts them in the tracker', () => {
+    const course = svc.createCourse({ name: 'Networks', level: 'second-year' })
+    const w = svc.addWeek(course.id, 'Week 1')
+    const a = addTopic(course.id, w.id, 'w1t1', 'Routing')
+    const b = addTopic(course.id, w.id, 'w1t2', 'Congestion')
+    const week = () => svc.getCourse(course.id).weeks[0]
+    const row = () => svc.tracker().courses.find((c) => c.id === course.id)!.weeks[0]
+    expect(week().struggling).toBe(false)
+    expect(week().topics.map((t) => t.struggling)).toEqual([false, false])
+
+    svc.setTopicStruggling(a, true)
+    expect(week().struggling).toBe(false)
+    expect(svc.getTopic(a).struggling).toBe(true)
+    expect(svc.getTopic(b).struggling).toBe(false)
+    expect(row()).toMatchObject({ struggling: false, struggling_topics: 1 })
+
+    svc.setWeekTrack(w.id, { struggling: true })
+    expect(row()).toMatchObject({ struggling: true, struggling_topics: 1, priority: false, learnt: false })
+    // Starting the topic again doesn't clear its mark.
+    svc.resetTopicProgress(a)
+    expect(svc.getTopic(a).struggling).toBe(true)
+
+    svc.setTopicStruggling(a, false)
+    svc.setWeekTrack(w.id, { struggling: false })
+    expect(row()).toMatchObject({ struggling: false, struggling_topics: 0 })
+    expect(() => svc.setTopicStruggling('nope', true)).toThrow()
+  })
+
+  it('keeps a topic’s mark out of a shared week, and through merging weeks', async () => {
+    const share = await import('../../src/main/services/weekShare')
+    const course = svc.createCourse({ name: 'Compilers', level: 'second-year' })
+    const w1 = svc.addWeek(course.id, 'Week 1')
+    const w2 = svc.addWeek(course.id, 'Week 1 again')
+    const mine = addTopic(course.id, w1.id, 'w1t1', 'Parsing')
+    const same = addTopic(course.id, w2.id, 'w2t1', 'Parsing')
+    const before = share.weekContentHash(w2.id)
+    svc.setTopicStruggling(same, true)
+    svc.setWeekTrack(w2.id, { struggling: true })
+    expect(share.weekContentHash(w2.id)).toBe(before)
+    const { json } = await share.weekZip(w2.id)
+    expect(json.topics).toHaveLength(1)
+    expect((json.topics[0] as Record<string, unknown>).struggling).toBeUndefined()
+
+    await svc.mergeWeeks(w1.id, [w2.id])
+    const merged = svc.getCourse(course.id).weeks
+    expect(merged).toHaveLength(1)
+    expect(merged[0].struggling).toBe(true)
+    expect(merged[0].topics.map((t) => [t.id, t.struggling])).toEqual([[mine, true]])
   })
 })

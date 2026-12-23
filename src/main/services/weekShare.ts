@@ -136,9 +136,9 @@ function weekRows(weekId: string) {
   const course = d.prepare('SELECT * FROM courses WHERE id = ?').get(week.course_id) as Row
   const courseDir = join(paths.courses, String(course.id))
   const files = (d.prepare('SELECT * FROM course_files WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map((f): Row & { path: string } => ({ ...f, path: zipPath(relative(courseDir, String(f.path))) }))
-  // Your progress and the link to your own copy of the notes stay with you.
+  // Your progress, which topics you marked as struggling with, and the link to your own copy of the notes stay with you.
   // Every level of detail a topic is written at goes, without your progress on it.
-  const topics = (d.prepare('SELECT * FROM topics WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map(({ walkthrough, ...t }) => {
+  const topics = (d.prepare('SELECT * FROM topics WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map(({ walkthrough, struggling: _s, ...t }) => {
     // Left out when there isn't one, so weeks without them look the same as before they existed (and don't count as changed).
     const walk = walkthroughWithoutProgress(walkthrough)
     return { ...t, progress: '{}', note_id: null, versions: noProgress(t.versions), content: jsonWithoutAdded(t.content), plan: jsonWithoutAdded(t.plan, 'plan'), ...(walk ? { walkthrough: walk } : {}) }
@@ -157,8 +157,8 @@ export async function weekZip(weekId: string, onProgress?: (fraction: number) =>
     exportedAt: new Date().toISOString(),
     course: { name: String(course.name), module: String(course.module ?? ''), level: String(course.level ?? '') },
     // Whether it's private on your computer is yours, like the deck it's in.
-    // Your tracker marks (priority, learnt, revised, confidence) are yours: they don't go in a shared week.
-    week: { ...week, deck_id: null, private: undefined, priority: undefined, learnt: undefined, revised: undefined, confidence: undefined },
+    // Your tracker marks (priority, learnt, revised, confidence, struggling) are yours: they don't go in a shared week.
+    week: { ...week, deck_id: null, private: undefined, priority: undefined, learnt: undefined, revised: undefined, confidence: undefined, struggling: undefined },
     files,
     topics,
     cards,
@@ -185,7 +185,7 @@ export function weekContentHash(weekId: string, courseTests?: SharedCourseTest[]
   const drop = (r: Row, keys: string[]) => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k)))
   const content = {
     course: { name: String(course.name), module: String(course.module ?? ''), level: String(course.level ?? '') },
-    week: drop(week, ['id', 'course_id', 'deck_id', 'private', 'recall_off', 'priority', 'learnt', 'revised', 'confidence', 'created_at']),
+    week: drop(week, ['id', 'course_id', 'deck_id', 'private', 'recall_off', 'priority', 'learnt', 'revised', 'confidence', 'struggling', 'created_at']),
     topics: topics.map((t) => drop(t, ['course_id', 'week_id', 'updated_at'])),
     cards: cards.map((c) => drop(c, ['deck_id', 'dormant', 'created_at', 'updated_at'])),
     files: files.map((f) => {

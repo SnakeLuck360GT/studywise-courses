@@ -42,7 +42,7 @@ export function useTracker(): [Tracker | null, (f: (t: Tracker) => Tracker) => v
 export async function saveWeek(
   update: (f: (t: Tracker) => Tracker) => void,
   week: TrackerWeek,
-  patch: Partial<Pick<TrackerWeek, 'priority' | 'learnt' | 'revised' | 'confidence'>>
+  patch: Partial<Pick<TrackerWeek, 'priority' | 'learnt' | 'revised' | 'confidence' | 'struggling'>>
 ): Promise<void> {
   const apply = (p: typeof patch) => update((t) => ({ ...t, courses: t.courses.map((c) => ({ ...c, weeks: c.weeks.map((w) => (w.id === week.id ? { ...w, ...p } : w)) })) }))
   apply(patch)

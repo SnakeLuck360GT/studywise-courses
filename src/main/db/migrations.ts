@@ -410,6 +410,10 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX code_tests_course ON code_tests(course_id, written_at);
   ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 28), { seen: true })}
+  `,
+  /* 29: a week, and a topic in it, can be marked as one you're struggling with (!) */ `
+  ALTER TABLE weeks ADD COLUMN struggling INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE topics ADD COLUMN struggling INTEGER NOT NULL DEFAULT 0;
   `
 ]
 

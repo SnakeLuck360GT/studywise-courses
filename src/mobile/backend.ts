@@ -149,6 +149,7 @@ const local: Record<string, Fn> = {
   'courses.rateCard': (i: { topicId: string; front: string; cardId?: string; rating: 1 | 2 | 3 | 4 }) => course.rateTopicCard(i.topicId, i.front, i.rating, i.cardId),
   'courses.setWeekRecall': (i: { weekId: string; on: boolean }) => course.setWeekRecall(i.weekId, i.on),
   'courses.setWeekTrack': ({ weekId, ...t }: { weekId: string } & WeekTrack) => course.setWeekTrack(weekId, t),
+  'courses.setTopicStruggling': (i: { topicId: string; on: boolean }) => course.setTopicStruggling(i.topicId, i.on),
   'courses.tracker': () => course.tracker(),
   'courses.reviewCards': (i: { deckIds: string[] }) => course.reviewCards(i.deckIds),
   'courses.setExamDate': (i: { courseId: string; date: string | null }) => course.setExamDate(i.courseId, i.date),

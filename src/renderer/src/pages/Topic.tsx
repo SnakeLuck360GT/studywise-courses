@@ -31,6 +31,7 @@ import { insertRetry, retryPosition } from '@shared/retry'
 import { GREENS_TO_PASS, RED_GAP, nextPile, type PileRating } from '@shared/cardPile'
 import { DEFAULT_SCHEDULER } from '@shared/scheduler'
 import { SUBMIT_EVENT } from '../learn/Questions'
+import { StruggleMark, markTopicStruggling } from '../components/Struggling'
 import { VoiceButton } from '../components/VoiceButton'
 import { useReadAloud } from '../lib/voice'
 
@@ -584,6 +585,11 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
                 ))}
           </div>
         </div>
+        <StruggleMark
+          on={topic.struggling}
+          label={content.title}
+          onChange={(v) => void markTopicStruggling(topic.id, v).then((ok) => ok && setTopic((t) => (t?.id === topic.id ? { ...t, struggling: v } : t)))}
+        />
         {/* A test is from memory: no notes, and nothing to rewrite mid-test. */}
         {!test && (
           <>

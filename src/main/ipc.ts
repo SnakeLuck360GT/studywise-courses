@@ -867,11 +867,13 @@ export const handlers = {
     removeCards: h(z.object({ cardIds: z.array(id).max(2000) }), (i) => course.removeTopicCards(i.cardIds)),
     /** Turn a week's recall on or off (its cards stay). */
     setWeekRecall: h(z.object({ weekId: id, on: z.boolean() }), (i) => course.setWeekRecall(i.weekId, i.on)),
-    /** Tracker: mark a week as a priority, learnt, revised, or how confident you are (1-5, null clears it). */
+    /** Mark a week as a priority, learnt, revised, one you're struggling with, or how confident you are (1-5, null clears it). */
     setWeekTrack: h(
-      z.object({ weekId: id, priority: z.boolean().optional(), learnt: z.boolean().optional(), revised: z.boolean().optional(), confidence: z.number().int().min(1).max(5).nullable().optional() }),
+      z.object({ weekId: id, priority: z.boolean().optional(), learnt: z.boolean().optional(), revised: z.boolean().optional(), struggling: z.boolean().optional(), confidence: z.number().int().min(1).max(5).nullable().optional() }),
       ({ weekId, ...t }) => course.setWeekTrack(weekId, t)
     ),
+    /** Mark a topic as one you're struggling with, or not. */
+    setTopicStruggling: h(z.object({ topicId: id, on: z.boolean() }), (i) => course.setTopicStruggling(i.topicId, i.on)),
     /** Every course's weeks (with what you've marked and what's due), and the decks outside courses. */
     tracker: h(none, () => course.tracker()),
     /** Due cards from the decks you picked, priority weeks first. */

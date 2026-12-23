@@ -58,6 +58,7 @@ import { AddNotesModal } from '../components/AddNotes'
 import { JobBar, JobLive, JobPercent, JobStage } from '../components/JobLive'
 import { useJobWhere, useRunningJob } from '../lib/jobs'
 import { PrivatePill } from '../components/Visibility'
+import { StruggleMark, markTopicStruggling, markWeekStruggling } from '../components/Struggling'
 import { IS_MOBILE } from '../lib/platform'
 
 export { runningJob } from '../lib/jobs'
@@ -294,6 +295,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 <CodeXml className="size-4" /> Coding walkthrough
               </Button>
             )}
+            <StruggleMark on={w.struggling} label={w.label} onChange={(v) => void markWeekStruggling(w.id, v).then((ok) => ok && reload())} />
             <Menu
               trigger={(open) => (
                 <Button variant="ghost" size="icon" onClick={open} aria-label={`${w.label} options`}>
@@ -980,6 +982,7 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
           )}
         </button>
         <div className="ml-auto flex shrink-0 items-center gap-2 text-[0.85rem] text-muted">
+          <StruggleMark on={t.struggling} label={t.content?.title ?? t.plan.title} onChange={(v) => void markTopicStruggling(t.id, v).then((ok) => ok && reload())} />
           {t.plan.minutes > 0 && (
             <span className="hidden items-center gap-1 sm:flex">
               <Clock className="size-3.5" /> {t.plan.minutes} min

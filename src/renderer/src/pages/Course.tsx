@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, Timer, RotateCcw, History, ListChecks } from 'lucide-react'
+import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, Timer, RotateCcw, History, ListChecks, CircleAlert } from 'lucide-react'
 import { looksLikeCoding, mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { declinedMarketWeek, marketMatches, offerMarketWeek, publishAllToMarket, setCourseVisibility } from '../lib/market'
@@ -12,6 +12,7 @@ import { api, errorText } from '../lib/api'
 import { askText, confirmDialog } from '../lib/dialogs'
 import { useWrongCount } from '../lib/wrongCards'
 import { Shell, PageTitle } from '../components/Shell'
+import { StruggleMark, markWeekStruggling } from '../components/Struggling'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
 import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle, cx } from '../components/ui'
 import { FileDrop } from './Courses'
@@ -248,7 +249,7 @@ export function CoursePage({ id }: { id: string }) {
       {c.weeks.length > 0 && (
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
           {sortWeeks(c.weeks, order).map((w) => (
-            <WeekRow key={w.id} c={c} w={w} made={made.has(w.id)} />
+            <WeekRow key={w.id} c={c} w={w} made={made.has(w.id)} reload={() => void load()} />
           ))}
         </ul>
       )}
@@ -644,13 +645,14 @@ function useMadeWeeks(c: CourseFull | null): Set<string> {
   return made
 }
 
-function WeekRow({ c, w, made }: { c: CourseFull; w: WeekFull; made: boolean }) {
+function WeekRow({ c, w, made, reload }: { c: CourseFull; w: WeekFull; made: boolean; reload: () => void }) {
   const go = useStore((s) => s.go)
   const planning = useAnyRunning((j) => j.kind === 'course_outline' && j.meta?.weekId === w.id) || w.status === 'planning'
   const writingIds = useStore((s) => runningTopicIds(s.jobs))
   const writing = w.topics.filter((t) => t.status === 'writing' || writingIds.includes(`|${t.id}|`)).length
   const ready = w.topics.filter((t) => t.status === 'ready').length
   const done = w.topics.filter((t) => t.progress.done).length
+  const hard = w.topics.filter((t) => t.struggling).length
   const reading = isReadingWeek(w.label)
   const status = planning
     ? { text: 'Planning…', tone: 'accent' as const }
@@ -673,11 +675,9 @@ function WeekRow({ c, w, made }: { c: CourseFull; w: WeekFull; made: boolean }) 
     w.card_count ? `${w.card_count} flashcard${w.card_count === 1 ? '' : 's'}` : null
   ].filter(Boolean)
   return (
-    <li>
-      <button
-        onClick={() => go({ name: 'week', courseId: c.id, weekId: w.id })}
-        className="group flex w-full items-center gap-4 px-4 py-3.5 text-left transition-colors hover:bg-surface-2 sm:px-5"
-      >
+    <li className="group flex items-center pl-2 transition-colors hover:bg-surface-2 sm:pl-3">
+      <StruggleMark on={w.struggling} label={w.label} onChange={(v) => void markWeekStruggling(w.id, v).then((ok) => ok && reload())} />
+      <button onClick={() => go({ name: 'week', courseId: c.id, weekId: w.id })} className="flex min-w-0 flex-1 items-center gap-4 py-3.5 pr-4 pl-2 text-left sm:pr-5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate font-semibold">{w.label}</span>
@@ -707,7 +707,14 @@ function WeekRow({ c, w, made }: { c: CourseFull; w: WeekFull; made: boolean }) 
               </span>
             )}
           </div>
-          <div className="mt-0.5 truncate text-[0.88rem] text-muted">{facts.join(' · ')}</div>
+          <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[0.88rem] text-muted">
+            <span className="truncate">{facts.join(' · ')}</span>
+            {hard > 0 && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-bad" title={`You’re struggling with ${hard} topic${hard === 1 ? '' : 's'} in this week`}>
+                <CircleAlert className="size-3.5" /> {hard} topic{hard === 1 ? '' : 's'}
+              </span>
+            )}
+          </div>
         </div>
         {w.topics.length > 0 && <ProgressBar value={done / w.topics.length} className="hidden h-1.5 w-28 shrink-0 sm:block" />}
         <ChevronRight className="size-4 shrink-0 text-muted transition-transform duration-200 group-hover:translate-x-0.5" />

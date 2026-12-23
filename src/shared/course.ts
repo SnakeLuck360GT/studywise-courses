@@ -617,6 +617,8 @@ export interface Topic {
   levels: NoteLevel[]
   /** Its own coding walkthrough (separate from its week's), when one has been written. */
   walkthrough: Walkthrough | null
+  /** Marked (!): you're struggling with it. Separate from its week's mark. */
+  struggling: boolean
   updated_at: string
 }
 
@@ -656,11 +658,14 @@ export interface Week {
   learnt: boolean
   revised: boolean
   confidence: number | null
+  /** Marked (!): you're struggling with it. Its topics have their own marks. */
+  struggling: boolean
   created_at: string
 }
 
-/** What you can mark on a week in the tracker. */
+/** What you can mark on a week, in the tracker or on its pages. */
 export interface WeekTrack {
+  struggling?: boolean
   priority?: boolean
   learnt?: boolean
   revised?: boolean
@@ -679,8 +684,11 @@ export interface TrackerWeek {
   learnt: boolean
   revised: boolean
   confidence: number | null
+  struggling: boolean
   topic_count: number
   done_count: number
+  /** Topics in it marked as ones you're struggling with. */
+  struggling_topics: number
   card_count: number
   due_count: number
 }

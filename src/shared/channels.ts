@@ -144,6 +144,7 @@ export const CHANNELS = [
   'courses.removeCards',
   'courses.setWeekRecall',
   'courses.setWeekTrack',
+  'courses.setTopicStruggling',
   'courses.tracker',
   'courses.reviewCards',
   'courses.setVisibility',
