@@ -1363,3 +1363,33 @@ h1, h2, h3 {
     column-gap: 1rem;
   }
 }
+
+/* A worksheet on paper (pages/Worksheets): the page itself is left out. */
+.print-sheet {
+  display: none;
+}
+@media print {
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
+  html:has(.print-sheet),
+  body:has(> .print-sheet) {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+  .print-sheet {
+    --ink: #000;
+    --muted: #333;
+    --line: #999;
+    --surface: #fff;
+    --surface-2: #fff;
+    display: block;
+    color: #000;
+    font-size: 11pt;
+  }
+  .print-question {
+    break-inside: avoid;
+    margin-bottom: 0.6cm;
+  }
+}

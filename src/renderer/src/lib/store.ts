@@ -42,6 +42,9 @@ export type Route =
    */
   | { name: 'coursetest'; courseId: string; tab?: 'tests' | 'cram' | 'revise' | 'new'; testId?: string }
   | { name: 'cram'; courseId: string; paperId?: string; view?: 'take' | 'review'; from?: 'tests' }
+  /** A course's worksheets (done on paper, marked from photos), and writing a new one. */
+  | { name: 'worksheets'; courseId: string }
+  | { name: 'worksheet'; id: string }
   /** Every course's tests in one place: week tests, end-of-course tests, cram papers and coding tests. */
   | { name: 'tests'; courseId?: string }
   /**

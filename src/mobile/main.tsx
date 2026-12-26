@@ -7,6 +7,7 @@ import { installBackend, startUpdates } from './backend'
 import { startAutoSync } from './phoneSync'
 import { persistStorage } from './idb'
 import { setupNative } from './native'
+import { openLink } from './links'
 import { SITE_PHONE_QUERY } from '@shared/mobile'
 import { startInstall, startOffline } from '../renderer/src/lib/install'
 
@@ -29,6 +30,8 @@ async function boot() {
   if (!__SITE__) startUpdates()
   // The app reads window.studywise when its modules load, so import it now.
   const [{ StrictMode, createElement }, { createRoot }, { App }] = await Promise.all([import('react'), import('react-dom/client'), import('../renderer/src/App')])
+  // Opened from a worksheet's QR code or link: straight to it, and a clean address after.
+  if (__SITE__ && (await openLink(location.href))) history.replaceState(null, '', location.pathname)
   createRoot(document.getElementById('root')!).render(createElement(StrictMode, null, createElement(App)))
 }
 

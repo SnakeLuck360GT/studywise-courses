@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { getDb, uid, now } from '../db'
 import { COURSE_TEST_EXAMPLE_CHARS, courseTestExamples, type CourseTestDraft, type CourseTestSetup } from '@shared/course'
 import { MAX_EXAMPLE_IMAGES, MAX_EXAMPLE_IMAGE_CHARS, MAX_EXAMPLE_TEXT, codeExampleId, exampleGroup, typedExampleId, type CourseExample, type ExampleGroup } from '@shared/cram'
+import { parsePage } from '@shared/worksheet'
 
 const IMAGE_DATA = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/
 
@@ -87,6 +88,20 @@ export function addExamples(courseId: string, items: { kind: 'text' | 'image'; n
     }
   })()
   return rows(courseId)
+}
+
+/** A past paper's pages as pictures (PNG data URLs), the first `max` of them, to add as examples. Computer only. */
+export async function pdfPages(data: string, max: number): Promise<{ pages: string[]; total: number }> {
+  const file = parsePage(data)
+  if (file?.mime !== 'application/pdf') throw new Error('That isn’t a PDF.')
+  const { PDFParse } = await import('pdf-parse')
+  const parser = new PDFParse({ data: Buffer.from(file.base64, 'base64') })
+  try {
+    const shots = await parser.getScreenshot({ first: Math.max(1, max), desiredWidth: 1300, imageBuffer: false, imageDataUrl: true })
+    return { pages: shots.pages.map((p) => p.dataUrl), total: shots.total }
+  } finally {
+    await parser.destroy()
+  }
 }
 
 export function removeExample(id: string): void {

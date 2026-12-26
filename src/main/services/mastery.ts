@@ -7,6 +7,7 @@ import { getCourse } from './course'
 import { listTests, listWeekTests } from './courseTestStore'
 import { getCram } from './cram'
 import { listCodeTests } from './codeTests'
+import { worksheetEvidence } from './worksheets'
 import { CODE_TESTS_SETTING, cleanCodeTests } from '@shared/codeTest'
 import { topicMastery, dueChecks, isStale, type AskedQuestion, type Evidence, type TopicMapData } from '@shared/mastery'
 import { daysUntil, type Cram } from '@shared/cram'
@@ -65,6 +66,8 @@ export function courseEvidence(courseId: string, c: CourseFull = getCourse(cours
       const topic = t ? (t.content?.title ?? t.plan.title) : (w.walkthrough?.steps[Number(step)]?.topic ?? '')
       if (topic) out.push({ topic, got: q.ok ? 1 : 0, of: 1, at: g.at })
     }
+  // Worksheets marked from photos of your work.
+  out.push(...worksheetEvidence(courseId))
   return out
 }
 

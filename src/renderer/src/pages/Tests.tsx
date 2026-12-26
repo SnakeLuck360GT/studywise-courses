@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, ChevronRight, ClipboardCheck, CodeXml, FileText, Flame, GraduationCap, History, ListChecks, Play, Plus, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronRight, ClipboardCheck, CodeXml, FileText, Flame, GraduationCap, History, ListChecks, PencilLine, Play, Plus, RotateCcw } from 'lucide-react'
 import type { CourseFull } from '@shared/course'
 import { TopicMap } from '../components/TopicMap'
 import { CODE_TESTS_SETTING, CODE_TEST_LEVEL_INFO, cleanCodeTests, codeTestSummary, savedCodeTestSummary, type CodeTestGo, type SavedCodeTest } from '@shared/codeTest'
@@ -7,6 +7,7 @@ import { api, errorText } from '../lib/api'
 import { useStore } from '../lib/store'
 import { IS_MOBILE, IS_SITE } from '../lib/platform'
 import { Shell, PageTitle } from '../components/Shell'
+import type { WorksheetSummary } from '@shared/worksheet'
 import { CodeTestHistory, openCodeTest } from '../components/CodeTestHistory'
 import { Button, Card, Empty, Pill, cx } from '../components/ui'
 
@@ -68,6 +69,7 @@ export function TestsPage({ courseId }: { courseId?: string }) {
   const [courses, setCourses] = useState<CourseFull[] | null>(null)
   const [codeGoes, setCodeGoes] = useState<Record<string, CodeTestGo[]>>({})
   const [codeTests, setCodeTests] = useState<Record<string, SavedCodeTest[]>>({})
+  const [sheets, setSheets] = useState<Record<string, WorksheetSummary[]>>({})
   const [history, setHistory] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -77,7 +79,9 @@ export function TestsPage({ courseId }: { courseId?: string }) {
       .then(async ([list, settings]) => {
         const full = await Promise.all(list.map((c) => api.courses.get({ id: c.id }).catch(() => null)))
         const code = await Promise.all(list.map((c) => api.courses.codeTests({ courseId: c.id }).catch((): SavedCodeTest[] => [])))
+        const papers = await Promise.all(list.map((c) => api.courses.worksheets({ courseId: c.id }).catch((): WorksheetSummary[] => [])))
         if (!live) return
+        setSheets(Object.fromEntries(list.map((c, i) => [c.id, papers[i]])))
         setCourses(full.filter((c): c is CourseFull => !!c))
         setCodeGoes(cleanCodeTests(settings[CODE_TESTS_SETTING]))
         setCodeTests(Object.fromEntries(list.map((c, i) => [c.id, code[i]])))
@@ -182,7 +186,7 @@ export function TestsPage({ courseId }: { courseId?: string }) {
             </Button>
           }
         >
-          {c.module && c.module !== c.name ? `${c.module}: its` : 'Its'} end-of-course tests, week tests, cram papers and coding tests, and what you know topic by topic.
+          {c.module && c.module !== c.name ? `${c.module}: its` : 'Its'} end-of-course tests, week tests, cram papers, worksheets and coding tests, and what you know topic by topic.
         </PageTitle>
         {stats}
         <div className="grid gap-4 md:grid-cols-2">
@@ -282,6 +286,38 @@ export function TestsPage({ courseId }: { courseId?: string }) {
           </Section>
 
           <Section
+            icon={<PencilLine className="size-4" />}
+            title="Worksheets"
+            count={sheets[c.id]?.length ? String(sheets[c.id].length) : undefined}
+            footer={
+              <Footer>
+                {[
+                  <Button key="all" size="sm" variant="outline" onClick={() => go({ name: 'worksheets', courseId: c.id })}>
+                    {IS_SITE ? 'All worksheets' : 'Make a worksheet'} <ArrowRight className="size-4" />
+                  </Button>
+                ]}
+              </Footer>
+            }
+          >
+            {sheets[c.id]?.length ? (
+              <div className="max-h-80 overflow-y-auto pr-1">
+                {sheets[c.id].map((w) => (
+                  <Row
+                    key={w.id}
+                    title={w.name}
+                    sub={w.waiting ? 'Being marked' : `${w.questions} questions · ${w.marks} marks`}
+                    last={pct(w.last)}
+                    best={null}
+                    action={{ label: w.last ? 'Go over it' : 'Open', primary: !w.goes, run: () => go({ name: 'worksheet', id: w.id }) }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="py-2 text-[0.88rem] text-muted">None yet. Written questions to do on paper, marked from photos of your working.</p>
+            )}
+          </Section>
+
+          <Section
             icon={<CodeXml className="size-4" />}
             title="Coding tests"
             count={code.length ? String(code.length) : undefined}
@@ -346,7 +382,7 @@ export function TestsPage({ courseId }: { courseId?: string }) {
 
   return (
     <Shell wide>
-      <PageTitle title="Tests">Every test for your courses, a card per module. Open one for its end-of-course tests, week tests, cram papers and coding tests, and its topic map.</PageTitle>
+      <PageTitle title="Tests">Every test for your courses, a card per module. Open one for its end-of-course tests, week tests, cram papers, worksheets and coding tests, and its topic map.</PageTitle>
 
       {!courses.length ? (
         <Empty icon={<GraduationCap className="size-7" />} title="No courses yet">

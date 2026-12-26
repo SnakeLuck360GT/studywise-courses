@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, Compass, CheckCircle2, Clock, Flame, GraduationCap, ListChecks, RotateCcw, Sparkles, Timer, Trash2, X, XCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Compass, CheckCircle2, Clock, Flame, GraduationCap, ListChecks, PencilLine, RotateCcw, Sparkles, Timer, Trash2, X, XCircle } from 'lucide-react'
 import {
   COURSE_TEST_KINDS,
   COURSE_TEST_KIND_INFO,
@@ -33,6 +33,7 @@ import {
 } from '@shared/cram'
 import type { SavedCourseTest } from '@shared/courseTests'
 import { TopicMap, useTopicMap } from '../components/TopicMap'
+import { CourseCooked } from '../components/Cooked'
 import type { Mark } from '@shared/questions'
 import { useStore, toast } from '../lib/store'
 import { api, errorText } from '../lib/api'
@@ -282,6 +283,7 @@ function CramHome({
 
   return (
     <div className="flex flex-col gap-7 pb-10">
+      <CourseCooked courseId={c.id} examDate={c.exam_date} />
       {writing}
       {!writing && firstDiagnostic && (
         <div className="pop-in flex flex-wrap items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft/40 px-5 py-4">
@@ -488,7 +490,20 @@ function CramHome({
         )}
       </div>
 
-      <TopicMap courseId={c.id} map={map} note="From every cram paper, test and coding test on this course. About half of each paper goes on shaky and untested topics, a quarter re-checks earlier questions that are due (guesses straight away, right answers after a gap), and a quarter on topics not tested lately." />
+      <button
+        type="button"
+        onClick={() => useStore.getState().go({ name: 'worksheets', courseId: c.id })}
+        className="flex items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4 text-left transition-colors hover:border-[color-mix(in_oklab,var(--ink)_25%,transparent)]"
+      >
+        <PencilLine className="size-5 shrink-0 text-accent" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Worksheets</span>
+          <span className="block text-[0.88rem] text-muted">Written maths and long answers on paper, marked from photos of your working.</span>
+        </span>
+        <ArrowRight className="size-4 text-muted" />
+      </button>
+
+      <TopicMap courseId={c.id} map={map} note="From every cram paper, test, worksheet and coding test on this course. About half of each paper goes on shaky and untested topics, a quarter re-checks earlier questions that are due (guesses straight away, right answers after a gap), and a quarter on topics not tested lately." />
 
       {fromMarket.length > 0 && (
         <section>

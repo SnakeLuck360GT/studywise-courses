@@ -61,6 +61,7 @@ const pages = {
   weekTest: () => import('./pages/WeekTest'),
   courseTest: () => import('./pages/CourseTest'),
   cram: () => import('./pages/Cram'),
+  worksheets: () => import('./pages/Worksheets'),
   walkthrough: () => import('./pages/Walkthrough'),
   settings: () => import('./pages/Settings'),
   profile: () => import('./pages/Profile')
@@ -70,6 +71,8 @@ const TopicPage = lazy(() => pages.topic().then((m) => ({ default: m.TopicPage }
 const WeekTestPage = lazy(() => pages.weekTest().then((m) => ({ default: m.WeekTestPage })))
 const CourseTestPage = lazy(() => pages.courseTest().then((m) => ({ default: m.CourseTestPage })))
 const CramPage = lazy(() => pages.cram().then((m) => ({ default: m.CramPage })))
+const WorksheetsPage = lazy(() => pages.worksheets().then((m) => ({ default: m.WorksheetsPage })))
+const WorksheetPage = lazy(() => pages.worksheets().then((m) => ({ default: m.WorksheetPage })))
 const WalkthroughPage = lazy(() => pages.walkthrough().then((m) => ({ default: m.WalkthroughPage })))
 const Settings = lazy(() => pages.settings().then((m) => ({ default: m.Settings })))
 const ProfilePage = lazy(() => pages.profile().then((m) => ({ default: m.ProfilePage })))
@@ -227,6 +230,18 @@ export function App() {
             const n = (j.result as { questions?: number } | null)?.questions
             const courseId = String(j.meta?.courseId ?? '')
             if (first) toast(`${j.title.replace(/^Cram paper: /, '')}: your paper is ready${n ? ` (${n} questions)` : ''}`, 'good', st.route.name === 'cram' ? undefined : { label: 'Open', run: () => st.go({ name: 'cram', courseId }) })
+          }
+          if (j.kind === 'course_worksheet' || j.kind === 'course_worksheet_mark') {
+            if (j.status !== 'done' || first) st.bump()
+            const r = j.result as { worksheetId?: string; questions?: number; score?: number; total?: number } | null
+            const wid = String(j.meta?.worksheetId ?? '')
+            const here = st.route.name === 'worksheet' && st.route.id === wid
+            if (first)
+              toast(
+                j.kind === 'course_worksheet' ? `${j.title.replace(/^Worksheet: /, '')}: your worksheet is ready (${r?.questions ?? 0} questions)` : `${j.title.replace(/^Marking: /, '')}: marked, ${r?.score}/${r?.total}`,
+                'good',
+                here || !wid ? undefined : { label: 'Open', run: () => st.go({ name: 'worksheet', id: wid }) }
+              )
           }
           if (j.kind === 'course_walkthrough') {
             if (j.status !== 'done' || first) st.bump()
@@ -458,6 +473,8 @@ export function App() {
           .catch((err) => toast(errorText(err), 'bad'))
         return
       }
+      // A worksheet's page takes what's dropped on it as your answers.
+      if (here.name === 'worksheet') return
       const week = all.find((p) => /\.studyweek$/i.test(p))
       if (week) return void importSharedWeek({ file: week })
       const lib = all.find((p) => /\.studywise$/i.test(p))
@@ -540,7 +557,7 @@ export function App() {
       <AchievementSlides />
       <TermsGate />
       {onboarding && (IS_MOBILE ? <MobileOnboarding onDone={() => setOnboarding(false)} /> : <Onboarding onDone={() => setOnboarding(false)} />)}
-      {dragging && !IS_MOBILE && (
+      {dragging && !IS_MOBILE && route.name !== 'worksheet' && (
         <div className="fade-in pointer-events-none fixed inset-3 z-[70] grid place-items-center rounded-xl border-4 border-dashed border-accent bg-accent-soft/80 backdrop-blur-sm">
           <div className="pop-in flex flex-col items-center gap-3 text-center">
             <FileUp className="size-12 text-accent" />
@@ -602,6 +619,10 @@ function Page({ route }: { route: Route }) {
       return <CourseTestPage key={`${route.courseId}:${route.tab ?? ''}:${route.testId ?? ''}`} courseId={route.courseId} tab={route.tab} testId={route.testId} />
     case 'cram':
       return <CramPage key={`${route.courseId}:${route.paperId ?? ''}:${route.view ?? ''}`} courseId={route.courseId} paperId={route.paperId} open={route.view} from={route.from} />
+    case 'worksheets':
+      return <WorksheetsPage key={route.courseId} courseId={route.courseId} />
+    case 'worksheet':
+      return <WorksheetPage key={route.id} id={route.id} />
     case 'walkthrough':
       return <WalkthroughPage key={route.topicId ?? route.weekId} courseId={route.courseId} weekId={route.weekId} topicId={route.topicId} />
     case 'topic':

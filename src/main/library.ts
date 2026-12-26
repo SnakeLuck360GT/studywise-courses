@@ -48,11 +48,11 @@ export interface LibraryCounts {
   reviews: number
 }
 
-/** Tables in insert order (parents first). The last two are progress. */
-const CONTENT_TABLES = ['folders', 'decks', 'cards', 'notes', 'note_decks', 'courses', 'weeks', 'course_files', 'topics', 'course_examples', 'course_tests', 'code_tests'] as const
-const PROGRESS_TABLES = ['review_state', 'review_log'] as const
+/** Tables in insert order (parents first), then the ones that are progress. */
+const CONTENT_TABLES = ['folders', 'decks', 'cards', 'notes', 'note_decks', 'courses', 'weeks', 'course_files', 'topics', 'course_examples', 'course_tests', 'code_tests', 'worksheets'] as const
+const PROGRESS_TABLES = ['review_state', 'review_log', 'worksheet_submissions', 'worksheet_pages'] as const
 /** Tables whose `id` column is a UUID that gets replaced on import. */
-const ID_TABLES = ['folders', 'decks', 'cards', 'notes', 'courses', 'weeks', 'course_files', 'topics', 'course_examples', 'course_tests', 'code_tests']
+const ID_TABLES = ['folders', 'decks', 'cards', 'notes', 'courses', 'weeks', 'course_files', 'topics', 'course_examples', 'course_tests', 'code_tests', 'worksheets', 'worksheet_submissions', 'worksheet_pages']
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 
@@ -76,6 +76,8 @@ export async function exportLibrary(file: string, opts: { includeProgress: boole
   if (opts.includeProgress) {
     tables.review_state = d.prepare('SELECT * FROM review_state').all() as Row[]
     tables.review_log = (d.prepare('SELECT * FROM review_log').all() as Row[]).map(({ id: _id, ...r }) => r)
+    // Worksheets you've handed in (photos of your work, and the marks): yours, so only with your progress.
+    for (const t of ['worksheet_submissions', 'worksheet_pages'] as const) tables[t] = d.prepare(`SELECT * FROM ${t}`).all() as Row[]
   } else {
     // A fresh start: every topic unstarted.
     tables.topics = tables.topics.map((t) => ({ ...t, progress: '{}' }))

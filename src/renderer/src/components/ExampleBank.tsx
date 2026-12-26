@@ -4,38 +4,15 @@ import { EXAMPLE_IMAGE_EXT, EXAMPLE_TEXT_EXT, MAX_EXAMPLE_IMAGES, exampleGroup, 
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { IS_MOBILE } from '../lib/platform'
+import { shrinkImage, shrinkUrl } from '../lib/image'
+import { readPdf } from './WorksheetHandIn'
+import { MAX_PDF_BYTES } from '@shared/worksheet'
 import { Button, InfoTip, Textarea, cx } from './ui'
 
-/** Screenshots are shrunk to this many pixels on their long side: plenty to read a question, small enough to sync. */
-const IMAGE_MAX_SIDE = 1800
-
 const isImage = (f: File) => f.type.startsWith('image/') || EXAMPLE_IMAGE_EXT.some((x) => f.name.toLowerCase().endsWith(x))
+/** A past paper as a PDF: its pages are added as pictures (the computer turns them into those). */
+const isPdf = (f: File) => !IS_MOBILE && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name))
 const isText = (f: File) => EXAMPLE_TEXT_EXT.some((x) => f.name.toLowerCase().endsWith(x))
-
-/** A picture as a JPEG data URL, shrunk to fit IMAGE_MAX_SIDE. */
-async function shrink(file: File): Promise<string> {
-  const url = URL.createObjectURL(file)
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const i = new Image()
-      i.onload = () => res(i)
-      i.onerror = () => rej(new Error(`${file.name} couldn’t be opened as a picture.`))
-      i.src = url
-    })
-    const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
-    const g = canvas.getContext('2d')!
-    // Screenshots with see-through parts would go black as a JPEG.
-    g.fillStyle = '#fff'
-    g.fillRect(0, 0, canvas.width, canvas.height)
-    g.drawImage(img, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/jpeg', 0.88)
-  } finally {
-    URL.revokeObjectURL(url)
-  }
-}
 
 /** Typed examples waiting to be saved (they save a moment after you stop typing), by their row id. */
 const pending = new Map<string, () => Promise<void>>()
@@ -126,18 +103,30 @@ export function ExampleBank({ courseId, onCount, group = 'exam', pasteAnywhere }
 
   const add = async (list: FileList | File[]): Promise<boolean> => {
     const files = [...list]
-    const ok = files.filter((f) => isImage(f) || isText(f))
-    if (ok.length < files.length) toast('Examples can be screenshots (PNG, JPEG, WebP) or Markdown/text files.', 'bad')
+    const ok = files.filter((f) => isImage(f) || isText(f) || isPdf(f))
+    if (ok.length < files.length) toast(IS_MOBILE ? 'Examples can be screenshots (PNG, JPEG, WebP) or Markdown/text files.' : 'Examples can be PDFs, screenshots (PNG, JPEG, WebP) or Markdown/text files.', 'bad')
     if (!ok.length) return false
     setBusy(true)
     try {
-      const out = await Promise.all(
-        ok.map(async (f, i) =>
-          isImage(f)
-            ? { kind: 'image' as const, name: f.name && f.name !== 'image.png' ? f.name : `Screenshot ${new Date().toLocaleString()}${ok.length > 1 ? ` (${i + 1})` : ''}`, data: await shrink(f) }
-            : { kind: 'text' as const, name: f.name, data: await f.text() }
-        )
+      const out: { kind: 'image' | 'text'; name: string; data: string }[] = await Promise.all(
+        ok
+          .filter((f) => !isPdf(f))
+          .map(async (f, i) =>
+            isImage(f)
+              ? { kind: 'image' as const, name: f.name && f.name !== 'image.png' ? f.name : `Screenshot ${new Date().toLocaleString()}${ok.length > 1 ? ` (${i + 1})` : ''}`, data: await shrinkImage(f) }
+              : { kind: 'text' as const, name: f.name, data: await f.text() }
+          )
       )
+      for (const f of ok.filter(isPdf)) {
+        if (f.size > MAX_PDF_BYTES) throw new Error(`${f.name} is too big (12 MB at most).`)
+        // Adding the same paper again takes the old pages' place.
+        const pageOf = (n: string) => n.startsWith(`${f.name}, page `)
+        const room = MAX_EXAMPLE_IMAGES - (items ?? []).filter((e) => e.kind === 'image' && !pageOf(e.name)).length - out.filter((o) => o.kind === 'image').length
+        if (room < 1) throw new Error(`At most ${MAX_EXAMPLE_IMAGES} screenshots and pages. Remove some first.`)
+        const { pages, total } = await api.courses.pdfPages({ data: await readPdf(f), max: room })
+        for (const [i, p] of pages.entries()) out.push({ kind: 'image', name: `${f.name}, page ${i + 1}`, data: await shrinkUrl(p, f.name) })
+        if (total > pages.length) toast(`Added the first ${pages.length} of ${f.name}’s ${total} pages: ${MAX_EXAMPLE_IMAGES} is the most a course can keep.`)
+      }
       setItems((await api.courses.addExamples({ courseId, items: out.filter((x) => x.data.trim()), group })).filter((e) => exampleGroup(e) === group))
       return true
     } catch (e) {
@@ -223,17 +212,17 @@ export function ExampleBank({ courseId, onCount, group = 'exam', pasteAnywhere }
           <PenLine className="size-4" /> {open ? 'Done typing' : typed.trim() ? `Typed questions · ${typed.trim().length.toLocaleString()} chars` : 'Type some'}
         </Button>
         <Button size="sm" variant="outline" loading={busy} onClick={() => fileRef.current?.click()}>
-          {IS_MOBILE ? <ImagePlus className="size-4" /> : <Upload className="size-4" />} Add screenshots or files
+          {IS_MOBILE ? <ImagePlus className="size-4" /> : <Upload className="size-4" />} Add {IS_MOBILE ? 'screenshots or files' : 'a past paper or screenshots'}
         </Button>
         {!IS_MOBILE && count === 0 && <span className="text-[0.82rem] text-muted">{pasteAnywhere ? 'or paste a screenshot anywhere on this page' : 'or drop or paste a screenshot here'}</span>}
         <InfoTip label="About adding examples">
-          {IS_MOBILE ? 'Photos or screenshots of past papers' : 'Screenshots of past papers (paste them, or drop them here)'}, or {group === 'code' ? '.md, .txt or code files' : '.md files'}. Kept with the course for {group === 'code' ? 'its coding tests and the coding questions in its tests and cram papers' : 'its tests and cram papers'}.
+          {IS_MOBILE ? 'Photos or screenshots of past papers' : 'Past papers as PDFs or screenshots (paste them, or drop them here)'}, or {group === 'code' ? '.md, .txt or code files' : '.md files'}. Kept with the course for {group === 'code' ? 'its coding tests and the coding questions in its tests and cram papers' : 'its tests and cram papers'}.
         </InfoTip>
         <input
           ref={fileRef}
           type="file"
           multiple
-          accept={[...EXAMPLE_TEXT_EXT, ...EXAMPLE_IMAGE_EXT, 'image/*'].join(',')}
+          accept={[...EXAMPLE_TEXT_EXT, ...EXAMPLE_IMAGE_EXT, 'image/*', ...(IS_MOBILE ? [] : ['.pdf'])].join(',')}
           className="hidden"
           onChange={(e) => {
             if (e.target.files) void add(e.target.files)

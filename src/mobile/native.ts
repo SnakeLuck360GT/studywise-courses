@@ -8,6 +8,7 @@ import { App } from '@capacitor/app'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { saveNow } from './db'
 import { syncNow } from './phoneSync'
+import { openLink } from './links'
 
 export function setupNative(): void {
   if (!Capacitor.isNativePlatform()) return
@@ -27,6 +28,9 @@ export function setupNative(): void {
     if (st.route.name !== 'home') return st.go({ name: 'home' })
     void App.minimizeApp()
   })
+
+  // A worksheet's studywise:// link (from the website it was scanned to), also when it's what started the app.
+  void App.addListener('appUrlOpen', ({ url }) => void openLink(url))
 
   void App.addListener('pause', () => void saveNow())
   void App.addListener('resume', () => void syncNow())

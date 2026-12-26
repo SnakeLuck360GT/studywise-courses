@@ -414,6 +414,38 @@ export const MIGRATIONS: string[] = [
   /* 29: a week, and a topic in it, can be marked as one you're struggling with (!) */ `
   ALTER TABLE weeks ADD COLUMN struggling INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE topics ADD COLUMN struggling INTEGER NOT NULL DEFAULT 0;
+  `,
+  /* 30: worksheets done on paper: the questions and mark scheme (JSON; device: the computer that wrote it, which marks it), each go handed in with its marks, and its photos or PDFs as data URLs, a row each */ `
+  CREATE TABLE worksheets (
+    id TEXT PRIMARY KEY,
+    course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    name TEXT NOT NULL DEFAULT '',
+    setup TEXT NOT NULL,
+    questions TEXT NOT NULL,
+    device TEXT NOT NULL DEFAULT '',
+    written_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX worksheets_course ON worksheets(course_id, written_at);
+  CREATE TABLE worksheet_submissions (
+    id TEXT PRIMARY KEY,
+    worksheet_id TEXT NOT NULL REFERENCES worksheets(id) ON DELETE CASCADE,
+    note TEXT NOT NULL DEFAULT '',
+    pages INTEGER NOT NULL,
+    result TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX worksheet_submissions_sheet ON worksheet_submissions(worksheet_id, created_at);
+  CREATE TABLE worksheet_pages (
+    id TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES worksheet_submissions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL
+  );
+  CREATE INDEX worksheet_pages_submission ON worksheet_pages(submission_id, position);
+  ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 30), { seen: true })}
   `
 ]
 

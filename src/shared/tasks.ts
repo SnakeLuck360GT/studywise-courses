@@ -33,6 +33,8 @@ export const TASKS = [
   'course_code_test',
   'course_code_review',
   'course_walk_help',
+  'course_worksheet',
+  'course_worksheet_mark',
   'voice_tag'
 ] as const
 export type TaskId = (typeof TASKS)[number]
@@ -336,6 +338,24 @@ export const TASK_INFO: Record<TaskId, TaskInfo> = {
     defaultModel: 'opus',
     modes: ['json'],
     variables: ['module', 'level', 'weeks', 'language', 'count', 'kinds', 'difficulty', 'examples', 'walk_style', 'files', 'source_text', 'instructions'],
+    streams: false,
+    long: true
+  },
+  course_worksheet: {
+    id: 'course_worksheet',
+    label: 'Course: write a worksheet to do on paper',
+    defaultModel: 'opus',
+    modes: ['json'],
+    variables: ['module', 'level', 'count', 'plan', 'style', 'difficulty', 'examples', 'asked', 'source_text', 'instructions'],
+    streams: false,
+    long: true
+  },
+  course_worksheet_mark: {
+    id: 'course_worksheet_mark',
+    label: 'Course: mark a handwritten worksheet from photos or a PDF',
+    defaultModel: 'opus',
+    modes: ['json'],
+    variables: ['module', 'level', 'questions', 'note'],
     streams: false,
     long: true
   },

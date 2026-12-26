@@ -15,7 +15,7 @@ export type PageId = 'home' | 'courses' | 'tests' | 'decks' | 'notes' | 'market'
 export const PAGES: { id: PageId; label: string; command: string; match: string[] }[] = [
   { id: 'home', label: 'Home', command: 'go.home', match: ['home'] },
   { id: 'courses', label: 'Courses', command: 'go.courses', match: ['courses', 'course', 'week', 'topic', 'walkthrough'] },
-  { id: 'tests', label: 'Tests', command: 'go.tests', match: ['tests', 'weektest', 'coursetest', 'cram', 'codetest'] },
+  { id: 'tests', label: 'Tests', command: 'go.tests', match: ['tests', 'weektest', 'coursetest', 'cram', 'codetest', 'worksheets', 'worksheet'] },
   { id: 'decks', label: 'Decks', command: 'go.decks', match: ['decks', 'deck', 'flashcards', 'learn'] },
   { id: 'notes', label: 'Notes', command: 'go.notes', match: ['notes'] },
   { id: 'market', label: 'Marketplace', command: 'go.market', match: ['market'] },

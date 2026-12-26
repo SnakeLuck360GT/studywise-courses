@@ -492,6 +492,33 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       }
       return { text: JSON.stringify(out), structured: out }
     }
+    case 'course_worksheet': {
+      const lines = [...v('plan').matchAll(/^\d+\. (.*)$/gm)].map((m) => m[1].trim())
+      const out = {
+        title: 'Photon energy practice',
+        questions: (lines.length ? lines : ['A topic']).map((topic, i) => ({
+          topic,
+          q: `Light of frequency $${i + 5} \\times 10^{14}$ Hz hits a metal with work function $2.0 \\times 10^{-19}$ J. Find the maximum kinetic energy of the electrons it frees. [3 marks]`,
+          answer: `$$E = hf = 6.63 \\times 10^{-34} \\times ${i + 5} \\times 10^{14}$$\n\nThen $E_k = hf - \\phi$.`,
+          points: ['Method: uses $E = hf$', 'Method: takes away the work function', 'Accuracy: the right energy, in joules']
+        }))
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
+    case 'course_worksheet_mark': {
+      // Every question read, with all but its last mark given.
+      const qs = v('questions').split(/^== QUESTION \d+.*$/m).slice(1)
+      const out = {
+        marks: (qs.length ? qs : ['']).map((q, i) => ({
+          n: i + 1,
+          read: '$E = hf$ then $E_k = hf - \\phi$',
+          got: Array.from({ length: Math.max(0, [...q.matchAll(/^\d+\. /gm)].length - 1) }, (_, k) => k + 1),
+          feedback: 'Good method. You left the unit off the final answer.'
+        })),
+        overall: 'Your method is solid all the way through. Units cost you the most, so write them on every final answer.'
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
     case 'course_code_test': {
       // As many of each kind as asked, on the weeks given, at the difficulty asked; SQL when the notes are, otherwise Python.
       const kinds = [...v('kinds').matchAll(/^-\s*(\d+)\s*×\s*"(\w+)"/gm)].flatMap((m) => Array.from({ length: Number(m[1]) }, () => m[2]))

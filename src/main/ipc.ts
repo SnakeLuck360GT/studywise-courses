@@ -21,6 +21,10 @@ import * as explain from './services/explain'
 import * as course from './services/course'
 import * as dedupe from './services/dedupe'
 import * as cram from './services/cram'
+import * as worksheets from './services/worksheets'
+import { markWaiting, startMarking, startWorksheet } from './services/worksheetMarking'
+import { cookedMeters } from './services/cooked'
+import { MAX_PAGES, MAX_PAGE_CHARS, WORKSHEET_COUNT, WORKSHEET_MARKS_MAX, WORKSHEET_STYLES } from '@shared/worksheet'
 import * as mastery from './services/mastery'
 import * as courseTests from './services/courseTests'
 import * as examples from './services/examples'
@@ -165,6 +169,13 @@ const cramSetup = z.object({
   dailyMinutes: z.number().min(CRAM_MINUTES.min).max(CRAM_MINUTES.max),
   wholeClock: z.boolean().optional(),
   kinds: z.array(z.enum(COURSE_TEST_KINDS)).min(1).max(3),
+  difficulty: z.enum(COURSE_TEST_LEVELS),
+  instructions: z.string().max(4000)
+})
+const worksheetSetup = z.object({
+  weekIds: z.array(id).max(200),
+  count: z.number().int().min(WORKSHEET_COUNT.min).max(WORKSHEET_COUNT.max),
+  style: z.enum(WORKSHEET_STYLES),
   difficulty: z.enum(COURSE_TEST_LEVELS),
   instructions: z.string().max(4000)
 })
@@ -681,6 +692,7 @@ export const handlers = {
     /** Example questions kept with the course (text, files and screenshots), for its test and cram papers. */
     examples: h(z.object({ courseId: id }), (i) => examples.listExamples(i.courseId)),
     addExamples: h(z.object({ courseId: id, items: z.array(exampleItem).min(1).max(MAX_EXAMPLE_IMAGES + 30), group: z.enum(['exam', 'code']).optional() }), (i) => examples.addExamples(i.courseId, i.items, i.group)),
+    pdfPages: h(z.object({ data: z.string().max(MAX_PAGE_CHARS), max: z.number().int().min(1).max(MAX_EXAMPLE_IMAGES) }), (i) => examples.pdfPages(i.data, i.max)),
     removeExample: h(z.object({ id }), (i) => examples.removeExample(i.id)),
     setTypedExamples: h(z.object({ courseId: id, text: z.string().max(MAX_EXAMPLE_TEXT), group: z.enum(['exam', 'code']).optional() }), (i) => examples.setTypedExamples(i.courseId, i.text, i.group)),
     /** Cram mode: timed past papers, one sitting or a paper a day until the exam. */
@@ -704,6 +716,24 @@ export const handlers = {
       market.queueCourseTests(i.courseId)
       return r
     }),
+    /** "How cooked am I": topics a day to reach your target, for each exam coming up (or one course's). */
+    cooked: h(z.object({ courseId: id.optional() }).optional(), (i) => cookedMeters(i?.courseId)),
+    /** Worksheets done on paper: photos or a PDF of your answers are handed in on any device, and marked here. */
+    worksheets: h(z.object({ courseId: id }), (i) => worksheets.listWorksheets(i.courseId)),
+    worksheet: h(z.object({ id }), (i) => worksheets.getWorksheet(i.id)),
+    writeWorksheet: h(z.object({ courseId: id, setup: worksheetSetup, model: examModel }), (i) => startWorksheet(i.courseId, i.setup, i.model)),
+    renameWorksheet: h(z.object({ id, name: z.string().max(200) }), (i) => worksheets.renameWorksheet(i.id, i.name)),
+    deleteWorksheet: h(z.object({ id }), (i) => worksheets.deleteWorksheet(i.id)),
+    worksheetPages: h(z.object({ submissionId: id }), (i) => worksheets.submissionPages(i.submissionId)),
+    handInWorksheet: h(z.object({ id, note: z.string().max(2000).default(''), pages: z.array(z.object({ name: z.string().max(300), data: z.string().max(MAX_PAGE_CHARS) })).min(1).max(MAX_PAGES) }), (i) => {
+      const s = worksheets.handIn(i.id, i)
+      markWaiting()
+      return s
+    }),
+    /** Mark a go now: one written on another computer, one that failed, or again. */
+    markWorksheet: h(z.object({ submissionId: id }), (i) => startMarking(i.submissionId)),
+    setWorksheetMark: h(z.object({ submissionId: id, question: z.number().int().min(0).max(100), got: z.array(z.number().int().min(0)).max(WORKSHEET_MARKS_MAX) }), (i) => worksheets.setWorksheetMark(i.submissionId, i.question, i.got)),
+    deleteWorksheetGo: h(z.object({ submissionId: id }), (i) => worksheets.deleteSubmission(i.submissionId)),
     /** A course's coding tests (written by Claude from the weeks picked), newest first. */
     codeTests: h(z.object({ courseId: id }), (i) => codeTests.listCodeTests(i.courseId)),
     codeTest: h(z.object({ testId: id }), (i) => codeTests.getCodeTest(i.testId)),

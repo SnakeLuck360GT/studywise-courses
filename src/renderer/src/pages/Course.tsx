@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, Timer, RotateCcw, History, ListChecks, CircleAlert } from 'lucide-react'
+import { SlidersHorizontal, Sparkles, Play, Layers, MoreHorizontal, Pencil, Trash2, Plus, ChevronRight, BellOff, CalendarDays, Scissors, StickyNote, Store, Globe, Lock, Copy, Merge, BookOpen, X, GraduationCap, Timer, RotateCcw, History, ListChecks, CircleAlert, PencilLine } from 'lucide-react'
 import { looksLikeCoding, mergeDuplicateWeeks, offerPlan, writeTopics } from '../lib/courseFlows'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { declinedMarketWeek, marketMatches, offerMarketWeek, publishAllToMarket, setCourseVisibility } from '../lib/market'
@@ -155,6 +155,11 @@ export function CoursePage({ id }: { id: string }) {
                     {topics.length > 0 && (
                       <MenuItem icon={<Timer className="size-4" />} onClick={() => (close(), go({ name: 'cram', courseId: c.id }))}>
                         Cram mode…
+                      </MenuItem>
+                    )}
+                    {topics.length > 0 && (
+                      <MenuItem icon={<PencilLine className="size-4" />} onClick={() => (close(), go({ name: 'worksheets', courseId: c.id }))}>
+                        Worksheets…
                       </MenuItem>
                     )}
                     <MenuItem icon={<CalendarDays className="size-4" />} onClick={() => (close(), setExamOpen(true))}>

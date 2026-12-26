@@ -42,7 +42,11 @@ export const SYNC_TABLES: SyncTable[] = [
   // End-of-course tests you keep, each with your goes at it and a go in progress (so you can carry on on another device).
   { name: 'course_tests', pk: ['id'], since: 26 },
   // Coding tests Claude wrote, each with your goes at it and a go in progress.
-  { name: 'code_tests', pk: ['id'], since: 28 }
+  { name: 'code_tests', pk: ['id'], since: 28 },
+  // Worksheets, the goes you hand in, and their photos (data URLs): handed in on a phone or the website, marked on the computer.
+  { name: 'worksheets', pk: ['id'], since: 30 },
+  { name: 'worksheet_submissions', pk: ['id'], since: 30 },
+  { name: 'worksheet_pages', pk: ['id'], since: 30 }
 ]
 
 /**
@@ -80,6 +84,8 @@ export const SYNCED_SETTINGS: Record<string, 'map' | 'list' | 'value'> = {
   'home.tasks': 'map',
   // Whether Home shows the exam countdown.
   'home.examCountdown': 'value',
+  // The mark you're aiming for in each course's exam ("How cooked am I"), by course.
+  'cram.targets': 'map',
   // Your profile picture, banner, name style, active pet, and whether rewards are on.
   'profile.prefs': 'map',
   // Flashcards: every device schedules your cards the same way, so progress made on one

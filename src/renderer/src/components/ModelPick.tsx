@@ -9,8 +9,8 @@ export const EXAM_MODELS = ['opus', 'sonnet'] as const
 export type ExamModel = (typeof EXAM_MODELS)[number]
 
 /** Each kind of exam remembers its own pick, starting from the model its task usually uses. */
-const EXAM_TASK: Record<ExamKind, TaskId> = { cram: 'course_test_write', course: 'course_test_write', week: 'course_week_test', code: 'course_code_test' }
-export type ExamKind = 'cram' | 'course' | 'week' | 'code'
+const EXAM_TASK: Record<ExamKind, TaskId> = { cram: 'course_test_write', course: 'course_test_write', week: 'course_week_test', code: 'course_code_test', worksheet: 'course_worksheet' }
+export type ExamKind = 'cram' | 'course' | 'week' | 'code' | 'worksheet'
 
 const key = (kind: ExamKind) => `studywise.examModel.${kind}`
 const isExamModel = (v: unknown): v is ExamModel => EXAM_MODELS.includes(v as ExamModel)

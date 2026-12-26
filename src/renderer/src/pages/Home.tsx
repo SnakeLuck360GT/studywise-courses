@@ -14,6 +14,7 @@ import { ResumeCard, useResumable } from '../components/ResumeCard'
 import { TaskBanner } from '../components/MarketRequests'
 import { DeadlinesPanel } from '../components/DeadlinesPanel'
 import { ExamCountdown } from '../components/ExamCountdown'
+import { HomeCooked } from '../components/Cooked'
 import { HomeSecret } from '../components/HomeSecret'
 import { InstallCard } from '../components/InstallApp'
 import { HOME_PANEL_SETTING } from '@shared/deadlines'
@@ -174,6 +175,8 @@ export function Home() {
 
       {/* Days to each exam, when turned on (Courses, or Settings → Home). */}
       <ExamCountdown home />
+      {/* Topics a day for each exam coming up, and today's. */}
+      <HomeCooked />
 
       {/* The website: put it on the home screen (until put away; it stays in Settings). */}
       <InstallCard dismissible className="mb-10" />

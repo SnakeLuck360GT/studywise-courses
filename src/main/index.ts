@@ -19,6 +19,7 @@ import { onJobEvent, runningJobCount, setUsageProbe } from './jobs'
 import { startUsageLearning } from './services/usageEstimate'
 import { startMarketLive, stopMarketLive } from './services/marketLive'
 import { sendExistingCourseTests } from './services/market'
+import { markWaiting } from './services/worksheetMarking'
 import { startMakeNudges } from './services/makeNudge'
 import { requestTitle, type MakeNudge } from '@shared/market'
 import { activeProvider } from './ai/models'
@@ -306,7 +307,10 @@ app.whenReady().then(async () => {
     rpc: runHandler,
     onSynced: (received) => {
       broadcast({ type: 'sync', received })
-      if (received) updateBadge()
+      if (!received) return
+      updateBadge()
+      // Worksheets handed in on the phone.
+      markWaiting()
     }
   })
   if (repo.getSetting<boolean>('sync.enabled', false)) void startSyncServer()
@@ -318,6 +322,7 @@ app.whenReady().then(async () => {
     onReceived: (received) => {
       broadcast({ type: 'sync', received })
       updateBadge()
+      markWaiting()
     }
   })
   startLinkSync()
@@ -329,6 +334,7 @@ app.whenReady().then(async () => {
     onReceived: (received) => {
       broadcast({ type: 'sync', received })
       updateBadge()
+      markWaiting()
     }
   })
   startCloudSync()
@@ -336,6 +342,8 @@ app.whenReady().then(async () => {
 
   // Weeks you asked for on the marketplace, offered the moment they're done.
   startMarketLive({ onReady: (requests) => broadcast({ type: 'market:ready', requests }) })
+  // Worksheets handed in while the app was closed (or cut off part way through marking).
+  setTimeout(markWaiting, 8000)
   // End-of-course tests written before they went up automatically: sent up once, a little after launch.
   setTimeout(() => {
     try {
