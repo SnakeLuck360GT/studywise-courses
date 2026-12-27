@@ -65,8 +65,8 @@ test('the meter, and a worksheet handed in as a photo and marked', async () => {
   await win.getByRole('heading', { name: 'Optics 101', level: 3 }).click()
   await win.getByRole('button', { name: 'Start cramming…' }).click()
 
-  // No exam yet: set one two days off, and the meter says how many topics a day.
-  await win.getByLabel('Exam date').fill(new Date(Date.now() + 2 * 86_400_000).toLocaleDateString('en-CA'))
+  // No exam yet: set one six days off, four of them to revise, and the meter says how many topics a day.
+  await win.getByLabel('Exam date').fill(new Date(Date.now() + 6 * 86_400_000).toLocaleDateString('en-CA'))
   await win.getByRole('button', { name: 'Set exam date' }).click()
   await expect(win.getByRole('meter', { name: 'How cooked you are' })).toBeVisible()
   await expect(win.getByText('3 topics a day')).toBeVisible()
@@ -74,6 +74,8 @@ test('the meter, and a worksheet handed in as a photo and marked', async () => {
   await win.getByLabel('The mark you’re aiming for').selectOption('40')
   await expect(win.getByText('1 topic a day')).toBeVisible()
   await win.getByLabel('The mark you’re aiming for').selectOption('70')
+  await to('Courses')
+  await expect(win.getByRole('group', { name: 'Exams, soonest first' })).toBeVisible()
   await to('Home')
   await expect(win.getByRole('meter')).toHaveCount(1)
   await shot('2-home')
@@ -133,13 +135,18 @@ test('the meter, and a worksheet handed in as a photo and marked', async () => {
   await win.getByRole('heading', { name: 'Optics 101', level: 3 }).click()
   await expect(win.getByText('Photon energy practice', { exact: true })).toBeVisible()
   await shot('10-tests')
-  // One for a single topic, from its row in the week.
+  // One for a whole week, from its page: a question on each of its six topics, listed there once written.
   await win.getByRole('button', { name: 'Open the course' }).click()
   await win.getByText('Week 1', { exact: true }).first().click()
-  const row = win.getByRole('listitem').filter({ hasText: 'The work function' }).first()
   await shot('11-week')
-  await row.getByRole('button', { name: 'Add a worksheet' }).click()
-  await row.getByRole('button', { name: 'Worksheet', exact: true }).click({ timeout: 20000 })
-  await expect(win.getByRole('list', { name: 'Questions' }).locator('> li')).toHaveCount(3)
-  await expect(win.getByText('The work function')).toHaveCount(3)
+  // The one written above was for every week, so it isn't this week's.
+  await expect(win.getByRole('region', { name: 'Worksheets' })).toHaveCount(0)
+  await win.getByRole('button', { name: 'Add a worksheet' }).click()
+  const mine = win.getByRole('region', { name: 'Worksheets' }).getByRole('button', { name: /Week 1 worksheet/ })
+  await expect(mine).toContainText('6 questions', { timeout: 20000 })
+  await mine.scrollIntoViewIfNeeded()
+  await shot('12-week-sheet')
+  await mine.click()
+  await expect(win.getByRole('list', { name: 'Questions' }).locator('> li')).toHaveCount(6)
+  for (const t of ['Light as particles', 'De Broglie waves']) await expect(win.getByText(t)).toHaveCount(1)
 })

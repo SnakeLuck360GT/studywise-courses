@@ -21,15 +21,19 @@ export const WORKSHEET_STYLE_INFO: Record<WorksheetStyle, { label: string; promp
   mix: { label: 'A mix', prompt: 'A mix: working-out questions (calculations, proofs, running an algorithm by hand) where the topic has them, and short written questions where it doesn’t.' }
 }
 export const WORKSHEET_COUNT = { min: 1, max: 20, usual: 6 } as const
-/** Questions on one topic's worksheet. */
-export const TOPIC_WORKSHEET_COUNT = 3
+/** A whole week's worksheet: a question on every topic (at least 4), each short enough to get through them all. */
+export const weekWorksheetSetup = (weekId: string, topics: number): WorksheetSetup =>
+  cleanWorksheetSetup({
+    weekIds: [weekId],
+    count: Math.max(4, topics),
+    style: 'mix',
+    instructions: 'This covers a whole week in one sitting, so keep each question short: about 3 to 6 marks, on the most examinable part of its topic.'
+  })
 export const WORKSHEET_MARKS_MAX = 20
 
 export interface WorksheetSetup {
   /** The weeks it covers; empty for every week with topics. */
   weekIds: string[]
-  /** Just these topics (a topic's own worksheet, from its week's page); empty for all of the weeks'. */
-  topicIds: string[]
   count: number
   style: WorksheetStyle
   difficulty: CourseTestLevel
@@ -39,7 +43,6 @@ export interface WorksheetSetup {
 export function cleanWorksheetSetup(s: Partial<WorksheetSetup>): WorksheetSetup {
   return {
     weekIds: Array.isArray(s.weekIds) ? s.weekIds.filter((x) => typeof x === 'string') : [],
-    topicIds: Array.isArray(s.topicIds) ? s.topicIds.filter((x) => typeof x === 'string') : [],
     count: Math.max(WORKSHEET_COUNT.min, Math.min(WORKSHEET_COUNT.max, Math.round(Number(s.count) || WORKSHEET_COUNT.usual))),
     style: WORKSHEET_STYLES.includes(s.style as WorksheetStyle) ? s.style! : 'maths',
     difficulty: COURSE_TEST_LEVELS.includes(s.difficulty as CourseTestLevel) ? s.difficulty! : 'examples',
@@ -50,15 +53,17 @@ export function cleanWorksheetSetup(s: Partial<WorksheetSetup>): WorksheetSetup 
 /**
  * The topic of each question: the ones you need most first, less so once a
  * worksheet has asked about them. Topics you need about as much as each other
- * are spread over the course, so a short worksheet isn't all Week 1.
+ * are spread over the course, so a short worksheet isn't all Week 1. With
+ * enough questions to go round, every topic gets one first.
  * `needs` is in course order, and so is what comes back.
  */
 export function worksheetTopics(count: number, needs: Map<string, number>, asked: readonly string[] = []): string[] {
   const topics = [...needs.keys()]
   if (!topics.length) return []
   const times = topics.map((t) => asked.filter((a) => a === t).length)
-  const picks: number[] = []
-  for (let k = 0; k < count; k++) {
+  const picks: number[] = count >= topics.length ? topics.map((_, i) => i) : []
+  for (const i of picks) times[i]++
+  while (picks.length < count) {
     const used = topics.flatMap((_, i) => (times[i] ? [i] : []))
     const gap = (i: number) => Math.min(...used.map((u) => Math.abs(u - i)), topics.length)
     const worth = (i: number) => Math.round((10 * (needs.get(topics[i]) ?? 0)) / (1 + times[i]))
@@ -67,6 +72,14 @@ export function worksheetTopics(count: number, needs: Map<string, number>, asked
     times[best]++
   }
   return picks.sort((a, b) => a - b).map((i) => topics[i])
+}
+
+/** Questions written in one AI call, at most. */
+export const WORKSHEET_PART = 5
+/** A worksheet's plan cut into parts of about the same size, in order. */
+export function worksheetParts(plan: readonly string[]): string[][] {
+  const n = Math.ceil(plan.length / WORKSHEET_PART)
+  return Array.from({ length: n }, (_, i) => plan.slice(Math.round((i * plan.length) / n), Math.round(((i + 1) * plan.length) / n)))
 }
 
 export interface WorksheetQuestion {
@@ -133,8 +146,8 @@ export interface WorksheetSummary {
   id: string
   course_id: string
   name: string
-  /** The topics it was made for, when it's not for whole weeks. */
-  topicIds: string[]
+  /** The weeks it covers; empty for every week. */
+  weekIds: string[]
   questions: number
   marks: number
   written_at: string

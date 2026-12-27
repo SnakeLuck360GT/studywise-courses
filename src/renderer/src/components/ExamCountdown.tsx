@@ -16,7 +16,7 @@ export interface Exam {
   revising: boolean
 }
 
-const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 
 /** Exams still to come, soonest first. */
 export function upcomingExams(courses: CourseSummary[]): Exam[] {
@@ -48,7 +48,7 @@ function Tile({ e, first }: { e: Exam; first: boolean }) {
       onClick={() => go({ name: 'course', id: e.course.id })}
       title={`Open ${e.course.name}`}
       className={cx(
-        'flex min-w-0 flex-col gap-1 rounded-xl border px-4 py-3 text-left transition-colors',
+        'flex w-56 shrink-0 snap-start flex-col gap-1 rounded-xl border px-4 py-3 text-left transition-colors',
         first ? 'border-accent/40 bg-accent-soft hover:bg-accent-soft/70' : 'border-line bg-surface hover:border-[color-mix(in_oklab,var(--ink)_22%,transparent)]'
       )}
     >
@@ -151,7 +151,7 @@ export function ExamCountdown({ courses: given, home = false }: { courses?: Cour
         </div>
       </div>
       {exams.length ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
+        <div className="flex snap-x gap-3 overflow-x-auto pb-2" role="group" aria-label="Exams, soonest first" tabIndex={0}>
           {exams.map((e, i) => (
             <Tile key={e.course.id} e={e} first={i === 0} />
           ))}

@@ -6,7 +6,8 @@
 // whether you've learnt it. Going over a topic properly is taken to bring it to
 // CRAMMED. So the fewest topics that bring the average up to your target are
 // the ones with the most to gain, and that's the plan: those topics, shared
-// over the days left. It's a rough guide, not a prediction.
+// over the days left before the last few, which are kept for revising (see
+// REVISE_DAYS): this is only the learning. It's a rough guide, not a prediction.
 //
 // The plan is worked out as things stood at the start of the day, so finishing
 // a topic ticks one off today instead of moving the goalposts.
@@ -37,13 +38,14 @@ export interface CookedTopic {
   canTest: boolean
 }
 
-export type CookedLevel = 'raw' | 'warm' | 'simmering' | 'cooked' | 'burnt'
-export const COOKED_INFO: Record<CookedLevel, { label: string; about: string; tone: 'good' | 'warn' | 'bad' }> = {
-  raw: { label: 'Not cooked', about: 'You’re on track. Keep it ticking over.', tone: 'good' },
-  warm: { label: 'Warming up', about: 'Very doable, as long as you do a bit every day.', tone: 'good' },
-  simmering: { label: 'Simmering', about: 'Doable, but don’t skip days.', tone: 'warn' },
-  cooked: { label: 'Cooked', about: 'It’s going to take proper days of work. Start with today’s topics.', tone: 'bad' },
-  burnt: { label: 'Burnt to a crisp', about: 'More than fits comfortably. Do the topics below in order: they’re worth the most marks.', tone: 'bad' }
+/** Days kept before each exam to revise it: learning has to be done by then. */
+export const REVISE_DAYS = 4
+
+export type CookedLevel = 'not' | 'kinda' | 'very'
+export const COOKED_INFO: Record<CookedLevel, { label: string; tone: 'good' | 'warn' | 'bad' }> = {
+  not: { label: 'Not cooked', tone: 'good' },
+  kinda: { label: 'Kinda cooked', tone: 'warn' },
+  very: { label: 'Very cooked', tone: 'bad' }
 }
 
 export interface CookedPick {
@@ -63,6 +65,8 @@ export interface Cooked {
   examDate: string
   /** Whole days until the exam (0: it's today). */
   days: number
+  /** Days left to learn in, before the ones kept to revise; 0 once those have started. */
+  learnDays: number
   target: number
   /** 0–100: how full the meter is. */
   score: number
@@ -84,7 +88,8 @@ const expected = (learnt: boolean, known: number | null) => (known !== null ? kn
 
 /** How cooked so many topics a day is, 0–100: 1 a day is about 25, 2 about 45, 4 about 70, 8 about 90. */
 export const cookedScore = (perDay: number) => (perDay <= 0 ? 0 : Math.round(100 * (1 - Math.exp(-perDay / 3.4))))
-export const cookedLevel = (score: number): CookedLevel => (score < 12 ? 'raw' : score < 35 ? 'warm' : score < 60 ? 'simmering' : score < 88 ? 'cooked' : 'burnt')
+/** Up to about one topic a day is fine; past about three it's a lot. */
+export const cookedLevel = (score: number): CookedLevel => (score < 30 ? 'not' : score < 62 ? 'kinda' : 'very')
 
 export function cooked(input: { courseId: string; name: string; examDate: string; days: number; target?: number; topics: readonly CookedTopic[] }): Cooked {
   const { topics } = input
@@ -105,8 +110,9 @@ export function cooked(input: { courseId: string; name: string; examDate: string
     total += CRAMMED - before[i]
   }
   const outOfReach = total < need - 1e-9
-  // The exam's own day isn't a day to cram, unless it's all that's left.
-  const days = Math.max(1, input.days)
+  const learnDays = Math.max(0, input.days - REVISE_DAYS)
+  // Into the revision days with topics still to learn: they're shared over what's left (the exam's own day only if it's all there is).
+  const days = learnDays || Math.max(1, input.days)
   // Done today: learnt since this morning, or tested and clearly better.
   const isDone = (i: number) => (topics[i].learnt && !topics[i].learntBefore) || now[i] >= Math.min(CRAMMED, Math.max(LEARNT, before[i] + 0.1))
   const done = plan.filter(isDone)
@@ -116,12 +122,14 @@ export function cooked(input: { courseId: string; name: string; examDate: string
   const next = plan.filter((i) => !isDone(i)).slice(0, Math.max(0, perDay - done.length))
   const pick = (i: number): CookedPick => ({ id: topics[i].id, title: topics[i].title, week: topics[i].week, todo: topics[i].learntBefore || topics[i].knownBefore !== null ? 'practise' : 'learn', canTest: topics[i].canTest, done: isDone(i) })
   // Doing today's topics cools you down straight away.
-  const score = cookedScore(left / days)
+  // Topics still to learn in the revision days count as if they were all due now.
+  const score = cookedScore(left / Math.max(1, learnDays))
   return {
     courseId: input.courseId,
     name: input.name,
     examDate: input.examDate,
     days: input.days,
+    learnDays,
     target,
     score,
     level: cookedLevel(score),

@@ -22,6 +22,7 @@ import {
   cleanWorksheetSetup,
   parsePage,
   worksheetMarks,
+  worksheetParts,
   worksheetResult,
   worksheetTopics,
   type AiWorksheet,
@@ -106,7 +107,7 @@ export function listWorksheets(courseId: string): WorksheetSummary[] {
       id: w.id,
       course_id: w.course_id,
       name: w.name,
-      topicIds: w.setup.topicIds,
+      weekIds: w.setup.weekIds,
       questions: w.questions.length,
       marks: worksheetMarks(w),
       written_at: w.written_at,
@@ -215,63 +216,79 @@ export async function writeWorksheet(courseId: string, input: Partial<WorksheetS
   const c = getCourse(courseId)
   ctx.meta({ courseId })
   const cleaned = cleanWorksheetSetup(input)
-  const setup = { ...cleaned, weekIds: cleaned.weekIds.filter((id) => c.weeks.some((w) => w.id === id)), topicIds: cleaned.topicIds.filter((id) => c.weeks.some((w) => w.topics.some((t) => t.id === id))) }
-  if (cleaned.topicIds.length && !setup.topicIds.length) throw new Error('That topic isn’t in the course any more.')
-  // One topic's own worksheet: its week's page shows it being written there.
-  if (setup.topicIds.length === 1) ctx.meta({ courseId, topicId: setup.topicIds[0] })
-  const only = new Set(setup.topicIds)
-  const weeks = courseTestTopics(courseId, setup).flatMap((w) => {
-    const topics = only.size ? w.topics.filter((t) => only.has(t.id)) : w.topics
-    return topics.length ? [{ ...w, topics }] : []
-  })
+  const setup = { ...cleaned, weekIds: cleaned.weekIds.filter((id) => c.weeks.some((w) => w.id === id)) }
+  if (cleaned.weekIds.length && !setup.weekIds.length) throw new Error('That week isn’t in the course any more.')
+  // One week's worksheet: its page shows it being written.
+  if (setup.weekIds.length === 1) ctx.meta({ courseId, weekId: setup.weekIds[0] })
+  const weeks = courseTestTopics(courseId, setup)
   if (!weeks.length) throw new Error('Plan some weeks first: worksheets are made from their topics.')
   const live = ctx.live ?? (() => {})
   ctx.progress(`Writing a worksheet for ${c.name}…`)
   live({ stage: 'Working out what to ask…', percent: 0.03 })
   const at = new Date()
-  const titles = only.size ? weeks.flatMap((w) => w.topics.map((t) => t.content?.title ?? t.plan.title)) : courseTopicTitles(c, setup.weekIds)
+  const titles = courseTopicTitles(c, setup.weekIds)
   const asked = (getDb().prepare('SELECT questions FROM worksheets WHERE course_id = ? ORDER BY written_at DESC LIMIT 6').all(courseId) as { questions: string }[]).flatMap((r) => parse<WorksheetQuestion[]>(r.questions, []))
   const picked = worksheetTopics(setup.count, new Map(topicMastery(titles, courseEvidence(courseId, c), at).map((m) => [m.topic, topicNeed(m, at)])), asked.map((q) => q.topic))
-  const source = await courseTestSource(weeks, courseId, { asked: picked, chars: testSourceChars(picked.length) })
   const examples = testExamplesForAI(courseId, undefined, false)
   const level = setup.difficulty === 'examples' && !examples.text ? 'medium' : setup.difficulty
   const deckId = ensureWeekDeck(weeks[0].week.id)
-  live({ stage: 'Sending it to Claude…', percent: 0.08, log: [`${picked.length} questions`] })
-  const r = await runAI<AiWorksheet>({
-    task: 'course_worksheet',
-    vars: {
-      module: c.module || c.name,
-      level: c.level,
-      count: String(picked.length),
-      plan: picked.map((t, i) => `${i + 1}. ${t}`).join('\n'),
-      style: WORKSHEET_STYLE_INFO[setup.style].prompt,
-      difficulty: `${COURSE_TEST_LEVEL_INFO[level].label}. ${COURSE_TEST_LEVEL_INFO[level].about}`,
-      examples: examples.text || '(None: write them exam-style.)',
-      asked: asked.slice(0, 40).map((q) => `- ${q.q.replace(/\s+/g, ' ').slice(0, 160)}`).join('\n') || '(None yet.)',
-      source_text: source,
-      instructions: priorityInstructions(setup.instructions)
-    },
-    files: examples.files.length ? examples.files : undefined,
-    deckId,
-    model: pickedModel('course_worksheet', deckId, model),
-    signal: ctx.signal,
-    onEvent: listTracker(live, 0.08, 0.97, { key: 'q', expected: picked.length, noun: 'question' })
-  }).finally(examples.done)
   const known = new Map(titles.map((t) => [t.toLowerCase(), t]))
-  const all = r.data.questions
-  const questions = all.flatMap((q, i): WorksheetQuestion[] => {
-    const points = q.points.map((p) => p.trim()).filter(Boolean).slice(0, WORKSHEET_MARKS_MAX)
-    if (!q.q.trim() || !points.length) return []
-    // The course's own title for the topic, so its marks count on the topic map.
-    const topic = known.get(q.topic.trim().toLowerCase()) ?? (all.length === picked.length ? picked[i] : q.topic.trim())
-    return [{ topic, q: q.q.trim(), answer: q.answer.trim(), points }]
+  // A long one is written in parts, at the same time: worked answers take a while, and all of them in one call can run out of time.
+  const parts = worksheetParts(picked)
+  live({ stage: 'Sending it to Claude…', percent: 0.08, log: [`${picked.length} questions`] })
+  // One part failing stops the others: half a worksheet isn't kept, so they'd be written for nothing.
+  const stop = new AbortController()
+  const signal = AbortSignal.any([ctx.signal, stop.signal])
+  const done = parts.map(() => 0)
+  const write = async (plan: string[], part: number) => {
+    const progress: typeof live = ({ percent, ...patch }) => {
+      if (typeof percent === 'number') done[part] = percent
+      live({ ...patch, percent: done.reduce((n, p) => n + p, 0) / parts.length })
+    }
+    const r = await runAI<AiWorksheet>({
+      task: 'course_worksheet',
+      vars: {
+        module: c.module || c.name,
+        level: c.level,
+        count: String(plan.length),
+        plan: plan.map((t, i) => `${i + 1}. ${t}`).join('\n'),
+        style: WORKSHEET_STYLE_INFO[setup.style].prompt,
+        difficulty: `${COURSE_TEST_LEVEL_INFO[level].label}. ${COURSE_TEST_LEVEL_INFO[level].about}`,
+        examples: examples.text || '(None: write them exam-style.)',
+        asked: asked.slice(0, 40).map((q) => `- ${q.q.replace(/\s+/g, ' ').slice(0, 160)}`).join('\n') || '(None yet.)',
+        source_text: await courseTestSource(weeks, courseId, { asked: plan, chars: testSourceChars(plan.length) }),
+        instructions: priorityInstructions(setup.instructions)
+      },
+      files: examples.files.length ? examples.files : undefined,
+      deckId,
+      model: pickedModel('course_worksheet', deckId, model),
+      signal,
+      onEvent: listTracker(progress, 0.08, 0.97, { key: 'q', expected: plan.length, noun: 'question' })
+    })
+    const all = r.data.questions
+    const questions = all.flatMap((q, i): WorksheetQuestion[] => {
+      const points = q.points.map((p) => p.trim()).filter(Boolean).slice(0, WORKSHEET_MARKS_MAX)
+      if (!q.q.trim() || !points.length) return []
+      // The course's own title for the topic, so its marks count on the topic map.
+      const topic = known.get(q.topic.trim().toLowerCase()) ?? (all.length === plan.length ? plan[i] : q.topic.trim())
+      return [{ topic, q: q.q.trim(), answer: q.answer.trim(), points }]
+    })
+    return { title: r.data.title.trim(), questions }
+  }
+  const jobs = parts.map((p, i) => write(p, i).catch((e) => (stop.abort(), Promise.reject(e))))
+  const written = await Promise.all(jobs).finally(async () => {
+    await Promise.allSettled(jobs)
+    examples.done()
   })
+  const questions = written.flatMap((w) => w.questions)
+  // Each part names itself after its own topics, so one in parts is named for what it covers.
+  const title = written.length === 1 ? written[0].title : setup.weekIds.length === 1 ? `${weeks[0].week.label} worksheet` : ''
   if (!questions.length) throw new Error('Claude didn’t write any usable questions. Try again.')
   const id = uid()
   const t = now()
   getDb()
     .prepare('INSERT INTO worksheets (id, course_id, name, setup, questions, device, written_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, courseId, (r.data.title.trim() || 'Worksheet').slice(0, 200), JSON.stringify(setup), JSON.stringify(questions), device, t, t)
+    .run(id, courseId, (title || 'Worksheet').slice(0, 200), JSON.stringify(setup), JSON.stringify(questions), device, t, t)
   ctx.meta({ courseId, worksheetId: id })
   return { worksheetId: id, questions: questions.length }
 }

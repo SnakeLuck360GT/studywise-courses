@@ -6,7 +6,7 @@ import Database from 'better-sqlite3'
 import { encode } from 'uqr'
 import { migrate } from '../../src/main/db/migrations'
 import { applyChanges, changesSince, ensureBackfill, type SqlDb } from '../../src/main/sync/engine'
-import { parsePage, worksheetAppLink, worksheetFromLink, worksheetLink, worksheetTopics } from '../../src/shared/worksheet'
+import { parsePage, worksheetAppLink, worksheetFromLink, worksheetLink, worksheetParts, weekWorksheetSetup, worksheetTopics } from '../../src/shared/worksheet'
 
 let dir: string
 let db: typeof import('../../src/main/db')
@@ -67,6 +67,29 @@ describe('what a worksheet asks about', () => {
     expect(worksheetTopics(2, new Map(needs).set('t4', 1.9).set('t5', 1.8))).toEqual(['t4', 't5'])
     expect(worksheetTopics(4, new Map([['a', 1], ['b', 1]]))).toEqual(['a', 'a', 'b', 'b'])
     expect(worksheetTopics(3, new Map())).toEqual([])
+    // Enough to go round: even a topic you know well gets one.
+    expect(worksheetTopics(3, new Map([['weak', 1.9], ['known', 0.2]]))).toEqual(['weak', 'weak', 'known'])
+  })
+})
+
+describe('a long worksheet', () => {
+  it('is written in even parts of at most five, in order', () => {
+    const plan = (n: number) => Array.from({ length: n }, (_, i) => `q${i}`)
+    expect(worksheetParts(plan(3))).toEqual([plan(3)])
+    for (const n of [5, 6, 11, 16, 20]) {
+      const parts = worksheetParts(plan(n))
+      expect(parts.flat()).toEqual(plan(n))
+      expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(5)
+    }
+    expect(worksheetParts(plan(16)).map((p) => p.length)).toEqual([4, 4, 4, 4])
+  })
+  it('comes out as one, named after its week', async () => {
+    const weekId = (db.getDb().prepare('SELECT week_id FROM topics LIMIT 1').get() as { week_id: string }).week_id
+    const r = await ws.writeWorksheet(courseId, { weekIds: [weekId], count: 12 }, ctx(), 'this-mac')
+    const w = ws.getWorksheet(r.worksheetId)
+    expect(w.questions).toHaveLength(12)
+    expect(w.name).toBe('Week 1 worksheet')
+    ws.deleteWorksheet(w.id)
   })
 })
 
@@ -141,14 +164,15 @@ describe('worksheets', () => {
     expect(ws.waitingSubmissions('this-mac')).toEqual(['s-phone'])
     phone.close()
   })
-  it('can be for just one topic', async () => {
+  it('can be for a whole week, with a question on every topic', async () => {
     const meta: Record<string, unknown>[] = []
-    const r = await ws.writeWorksheet(courseId, { topicIds: ['t1'], count: 3 }, { ...ctx(), meta: (m: Record<string, unknown>) => void meta.push(m) }, 'this-mac')
-    expect(ws.getWorksheet(r.worksheetId).questions.map((q) => q.topic)).toEqual(Array(3).fill('The work function'))
-    expect(ws.listWorksheets(courseId).find((w) => w.id === r.worksheetId)?.topicIds).toEqual(['t1'])
-    expect(meta).toContainEqual({ courseId, topicId: 't1' })
-    // A topic that's gone doesn't turn into a worksheet on the whole course.
-    await expect(ws.writeWorksheet(courseId, { topicIds: ['gone'] }, ctx(), 'this-mac')).rejects.toThrow(/isn’t in the course/)
+    const weekId = (db.getDb().prepare('SELECT week_id FROM topics LIMIT 1').get() as { week_id: string }).week_id
+    const r = await ws.writeWorksheet(courseId, weekWorksheetSetup(weekId, 2), { ...ctx(), meta: (m: Record<string, unknown>) => void meta.push(m) }, 'this-mac')
+    expect(new Set(ws.getWorksheet(r.worksheetId).questions.map((q) => q.topic))).toEqual(new Set(['Photons', 'The work function']))
+    expect(ws.listWorksheets(courseId).find((w) => w.id === r.worksheetId)?.weekIds).toEqual([weekId])
+    expect(meta).toContainEqual({ courseId, weekId })
+    // A week that's gone doesn't turn into a worksheet on the whole course.
+    await expect(ws.writeWorksheet(courseId, { weekIds: ['gone'] }, ctx(), 'this-mac')).rejects.toThrow(/isn’t in the course/)
     ws.deleteWorksheet(r.worksheetId)
   })
   it('take their goes and photos with them when deleted', () => {
@@ -175,9 +199,9 @@ describe('the meters', () => {
     const { setExamDate } = await import('../../src/main/services/course')
     const now = new Date()
     expect(cookedMeters(undefined, now)).toEqual([])
-    setExamDate(courseId, new Date(now.getTime() + 3 * 86_400_000).toLocaleDateString('en-CA'))
+    setExamDate(courseId, new Date(now.getTime() + 7 * 86_400_000).toLocaleDateString('en-CA'))
     const [m] = cookedMeters(undefined, now)
-    expect(m).toMatchObject({ courseId, days: 3, target: 70, topics: 2, left: 2, perDay: 1, now: 20 })
+    expect(m).toMatchObject({ courseId, days: 7, learnDays: 3, target: 70, topics: 2, left: 2, perDay: 1, now: 20 })
     setExamDate(courseId, '2020-01-01')
     expect(cookedMeters(undefined, now)).toEqual([])
   })

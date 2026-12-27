@@ -174,7 +174,6 @@ const cramSetup = z.object({
 })
 const worksheetSetup = z.object({
   weekIds: z.array(id).max(200),
-  topicIds: z.array(id).max(200).default([]),
   count: z.number().int().min(WORKSHEET_COUNT.min).max(WORKSHEET_COUNT.max),
   style: z.enum(WORKSHEET_STYLES),
   difficulty: z.enum(COURSE_TEST_LEVELS),

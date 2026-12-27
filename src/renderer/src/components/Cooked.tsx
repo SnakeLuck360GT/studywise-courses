@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, ChevronDown, Circle, CookingPot, Flame, Snowflake, ThermometerSun, type LucideIcon } from 'lucide-react'
-import { COOKED_INFO, TARGETS, TARGET_SETTING, type Cooked, type CookedLevel, type CookedPick } from '@shared/cooked'
+import { CheckCircle2, ChevronDown, Circle, Frown, Meh, Smile, type LucideIcon } from 'lucide-react'
+import { COOKED_INFO, REVISE_DAYS, TARGETS, TARGET_SETTING, type Cooked, type CookedLevel, type CookedPick } from '@shared/cooked'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { Button, InfoTip, Input, Select, cx } from './ui'
@@ -8,7 +8,7 @@ import { Button, InfoTip, Input, Select, cx } from './ui'
 // "How cooked am I": how many topics a day it takes to get the mark you want
 // in an exam that's coming up, and today's ones to do (see @shared/cooked).
 
-const ICON: Record<CookedLevel, LucideIcon> = { raw: Snowflake, warm: ThermometerSun, simmering: CookingPot, cooked: Flame, burnt: Flame }
+const ICON: Record<CookedLevel, LucideIcon> = { not: Smile, kinda: Meh, very: Frown }
 const FILL = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad' } as const
 const INK = { good: 'text-good', warn: 'text-warn', bad: 'text-bad' } as const
 
@@ -73,14 +73,14 @@ function Meter({ m, title }: { m: Cooked; /** On Home: the course's name, and sh
   const info = COOKED_INFO[m.level]
   const Icon = ICON[m.level]
   const when = m.days === 0 ? 'today' : m.days === 1 ? 'tomorrow' : `${m.days} days`
-  const pace = m.perDay ? `${topics(m.perDay)} ${m.days > 1 ? 'a day' : 'today'}` : 'On track'
+  const pace = m.perDay ? `${topics(m.perDay)} ${(m.learnDays || m.days) > 1 ? 'a day' : 'today'}` : 'On track'
   const line = (
     <>
       <span className="flex min-w-0 flex-1 basis-40 items-baseline gap-2">
         {title && <span className="truncate font-medium">{m.name}</span>}
         <span className="shrink-0 text-[0.82rem] text-muted tabular">{title ? when : daysLeft(m.days)}</span>
       </span>
-      <span className="flex w-36 shrink-0 items-center gap-1.5 text-[0.86rem]">
+      <span className="flex w-32 shrink-0 items-center gap-1.5 text-[0.86rem]">
         <Icon className={cx('size-4 shrink-0', INK[info.tone])} />
         <span className="truncate">{info.label}</span>
       </span>
@@ -115,7 +115,7 @@ function Meter({ m, title }: { m: Cooked; /** On Home: the course's name, and sh
             <span className="min-w-0 flex-1 basis-52">
               {m.perDay === 0
                 ? `You’re already at about ${m.target}%. Do a timed paper to make sure it sticks.`
-                : `${m.today.length > 5 ? `And ${m.today.length - 5} more today. ` : ''}${m.doneToday >= m.perDay ? 'All done for today. ' : ''}${m.left} of ${m.topics} topics left, about ${m.now}% ready.${m.outOfReach ? ` Even all of them might land just under ${m.target}%.` : ''}`}
+                : `${m.today.length > 5 ? `And ${m.today.length - 5} more today. ` : ''}${m.doneToday >= m.perDay ? 'All done for today. ' : ''}${m.left} of ${m.topics} topics left, about ${m.now}% ready. ${m.learnDays ? `${m.learnDays} day${m.learnDays === 1 ? '' : 's'} to learn them, then ${REVISE_DAYS} to revise.` : 'You’re into your revision days, so do these first.'}${m.outOfReach ? ` Even all of them might land just under ${m.target}%.` : ''}`}
             </span>
             {title && (
               <button type="button" className="font-medium text-accent hover:underline" onClick={() => go({ name: 'cram', courseId: m.courseId })}>
@@ -138,7 +138,7 @@ function Meter({ m, title }: { m: Cooked; /** On Home: the course's name, and sh
 
 const About = () => (
   <InfoTip label="About the meter">
-    A rough guide, not a prediction. Each topic counts for the mark you’d likely get on it: from your papers, tests and worksheets, or a guess from whether you’ve learnt it. It picks the fewest topics that would bring your average up to your target, weakest first, and shares them over the days left.
+    A rough guide, not a prediction. Each topic counts for the mark you’d likely get on it: from your papers, tests and worksheets, or a guess from whether you’ve learnt it. It picks the fewest topics that would bring your average up to your target, weakest first, and shares them over the days left, keeping the last {REVISE_DAYS} before each exam for revising.
   </InfoTip>
 )
 
