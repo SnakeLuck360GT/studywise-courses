@@ -56,6 +56,28 @@ export function seededRandom(seed: string): () => number {
 }
 
 /**
+ * A random order for things to sort into groups (groups[i] is where i goes),
+ * so the order gives nothing away: they're written group by group, or taking
+ * turns, and a plain shuffle of a few can land on either. Those, and the order
+ * they were in, are dealt again (a few sets are too small to avoid them all).
+ */
+export function mixedOrder(groups: string[], rand: () => number): number[] {
+  const start = groups.map((_, i) => i)
+  const kinds = new Set(groups).size
+  const tells = (o: number[]) => {
+    const g = o.map((i) => groups[i])
+    const runs = g.filter((x, i) => i === 0 || x !== g[i - 1]).length
+    return runs === kinds || g.every((x, i) => i < kinds || x === g[i - kinds]) || o.every((x, i) => x === i)
+  }
+  let order = start
+  for (let i = 0; i < 40; i++) {
+    order = shuffleList(start, rand)
+    if (!tells(order)) break
+  }
+  return order
+}
+
+/**
  * The same Learn question with its answers in new places, for when a missed
  * question comes back: multiple-choice options move (the right one always
  * moves), and choices, sort items and match columns are reshuffled. The id
@@ -74,7 +96,7 @@ export function reshuffleLearnQuestion(q: LearnQuestion, seed: string): LearnQue
     case 'choice_blank':
       return { ...q, id, payload: { ...q.payload, choices: q.payload.choices.map((c) => shuffleList(c, rand)) } }
     case 'categorize':
-      return { ...q, id, payload: { ...q.payload, items: shuffleList(q.payload.items, rand) } }
+      return { ...q, id, payload: { ...q.payload, items: mixedOrder(q.payload.items.map((i) => i.category), rand).map((k) => q.payload.items[k]) } }
     default:
       return { ...q, id }
   }

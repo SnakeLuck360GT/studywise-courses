@@ -2,7 +2,8 @@ import type { CourseTestAttempt, CourseTestInfo, CourseTestProgress, RevisionGui
 import { z } from 'zod'
 import { normalizeAnswer, blankMatches, markInCode, verdictFor } from './marking'
 import type { BlankSegment } from './blanks'
-import type { LearnQuestion, LearnAnswer, Mark } from './questions'
+import { mixedOrder, type LearnQuestion, type LearnAnswer, type Mark } from './questions'
+import { mathsIn } from './markdownTame'
 import type { Thresholds } from './types'
 import { AiExercise, ExampleDb, type Exercise, type Walkthrough } from './walkthrough'
 import type { Cram } from './cram'
@@ -1024,10 +1025,13 @@ function shuffled(n: number, rand: () => number): number[] {
   return order
 }
 
-/** Every multiple-choice question with its options shuffled, and each spot-the-wrong-word question at one of its versions. */
+/** Every multiple-choice question with its options shuffled, sort questions with their items mixed, and each spot-the-wrong-word question at one of its versions. */
 export function shuffleMcqs(qs: CourseQuestion[], rand: () => number = Math.random): CourseQuestion[] {
-  return qs.map((q) => (q.type === 'mcq' ? reorderMcq(q, shuffled(q.options.length, rand)) : q.type === 'wrong_word' ? pickWrongWord(q, rand) : q))
+  return qs.map((q) => (q.type === 'mcq' ? reorderMcq(q, shuffled(q.options.length, rand)) : q.type === 'wrong_word' ? pickWrongWord(q, rand) : q.type === 'sort' ? mixSort(q, rand) : q))
 }
+
+/** A sort question with its items in an order that doesn't show where they go. */
+const mixSort = (q: Extract<CourseQuestion, { type: 'sort' }>, rand: () => number): CourseQuestion => ({ ...q, items: mixedOrder(q.items.map((i) => normalizeAnswer(i.bucket)), rand).map((k) => q.items[k]) })
 
 export type WrongWordVersion = { text: string; wrong: string; correct: string }
 type WrongWordQuestion = Extract<CourseQuestion, { type: 'wrong_word' }>
@@ -1067,11 +1071,32 @@ export function moveAnswer(options: string[], answer: number, rand: () => number
 /** The same course question with its answers in new places, for when it comes back. */
 export function reshuffleQuestion(q: CourseQuestion, rand: () => number = Math.random): CourseQuestion {
   if (q.type === 'mcq' && isMultiSelect(q)) return reorderMcq(q, shuffled(q.options.length, rand))
-  return q.type === 'mcq' ? { ...q, ...moveAnswer(q.options, q.answer, rand) } : q.type === 'wrong_word' ? pickWrongWord(q, rand, true) : q
+  return q.type === 'mcq' ? { ...q, ...moveAnswer(q.options, q.answer, rand) } : q.type === 'wrong_word' ? pickWrongWord(q, rand, true) : q.type === 'sort' ? mixSort(q, rand) : q
 }
 
 // ---------------------------------------------------------------------------
 // fill_blank: "Passing tests is [[evidence|support]] of correctness, not [[proof]]."
+
+/**
+ * The text between blanks, each piece with its formatting whole: `code` or
+ * **bold** that goes across a blank is closed before it and opened after.
+ */
+export function blankTexts(segments: BlankSegment[]): string[] {
+  const open = { '`': false, '**': false }
+  return segments.map((s) => {
+    if (s.type !== 'text') return ''
+    let t = s.value
+    for (const m of ['`', '**'] as const) {
+      const odd = (t.split(m).length - 1) % 2 === 1
+      if (open[m]) t = m + t
+      if (odd) open[m] = !open[m]
+      if (open[m]) t += m
+    }
+    // Bold has to hug its words, and marks with nothing in them go.
+    t = t.replace(/\*\*(\s*)([^*]*?)(\s*)\*\*/g, (_, a: string, x: string, b: string) => (x ? `${a}**${x}**${b}` : a + b)).replaceAll('``', '')
+    return t
+  })
+}
 
 export function parseBlanks(text: string): { segments: BlankSegment[]; answers: string[]; alternatives: string[][] } {
   const segments: BlankSegment[] = []
@@ -1094,8 +1119,26 @@ export function parseBlanks(text: string): { segments: BlankSegment[]; answers: 
 }
 
 // wrong_word: the sentence split into tappable words (punctuation stays attached).
+// $maths$ is one word however long, and `code` or **bold** over several words is on each of them, so each can be drawn by itself.
 export function wordTokens(text: string): string[] {
-  return text.split(/\s+/).filter(Boolean)
+  const GAP = '\u{E001}'
+  let s = text.replace(/\s+/g, ' ')
+  for (const [a, b] of mathsIn(s)) s = s.slice(0, a) + s.slice(a, b).replace(/ /g, GAP) + s.slice(b)
+  s = s.replace(/`([^`]+)`/g, (_, c: string) => c.trim().split(' ').map((w) => `\`${w}\``).join(' ')).replace(/\*\*(?! )([^*]+)(?<! )\*\*/g, (_, c: string) => c.split(' ').map((w) => `**${w}**`).join(' '))
+  return s.split(' ').filter(Boolean).map((w) => w.replaceAll(GAP, ' '))
+}
+/**
+ * Which of a sentence's words is the wrong one: the word itself, or the one
+ * it's part of ("0.5", "imm[10]" and "p(x)" have more to them than letters and
+ * digits, or sit inside a longer word). -1 when it isn't there.
+ */
+export function wrongWordIndex(text: string, wrong: string): number {
+  const words = wordTokens(text)
+  const plain = (s: string) => s.replace(/`|\*\*/g, '')
+  const exact = words.findIndex((w) => tokenIs(w, wrong))
+  if (exact >= 0) return exact
+  const part = words.findIndex((w) => wordRe(wrong).test(w))
+  return part >= 0 ? part : words.findIndex((w) => plain(w).includes(plain(wrong)))
 }
 export function tokenIs(token: string, word: string): boolean {
   return normalizeAnswer(token.replace(/[^\p{L}\p{N}'’-]/gu, '')) === normalizeAnswer(word)
@@ -1167,7 +1210,7 @@ export function markCourseAnswer(q: CourseQuestion, a: CourseAnswer, t?: Thresho
   switch (q.type) {
     case 'wrong_word': {
       if (a.type !== 'wrong_word') throw new Error('Answer does not match the question')
-      const ok = tokenIs(wordTokens(q.text)[a.index] ?? '', q.wrong)
+      const ok = a.index === wrongWordIndex(q.text, q.wrong)
       return { score: ok ? 10 : 0, verdict: ok ? 'correct' : 'wrong', by: 'code' }
     }
     case 'order': {

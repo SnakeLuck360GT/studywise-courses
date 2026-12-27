@@ -43,6 +43,8 @@ test('review: three key-only buttons from the start, rate without flipping, clic
     else if (!(await win.getByText('Welcome to Studywise.').isVisible())) break
     await win.waitForTimeout(300)
   }
+  // The daily pop-up.
+  await win.getByRole('button', { name: 'Let’s go' }).click()
   await win.evaluate(async () => {
     const api = (globalThis as unknown as { studywise: Api }).studywise
     const d = await api.decks.create({ name: 'Physics' })

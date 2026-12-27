@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, GripVertical, X as XIcon } from 'lucide-react'
-import { asLearnQuestion, isMultiSelect, mcqAnswers, tokenIs, wordTokens, type CourseAnswer, type CourseQuestion } from '@shared/course'
+import { asLearnQuestion, isMultiSelect, mcqAnswers, wordTokens, wrongWordIndex, type CourseAnswer, type CourseQuestion } from '@shared/course'
 import type { LearnAnswer, Mark } from '@shared/questions'
-import { Markdown } from '../components/Markdown'
+import { InlineMarkdown, Markdown } from '../components/Markdown'
 import { Button, Kbd, cx } from '../components/ui'
 import { QuestionView, SUBMIT_EVENT } from './Questions'
 
@@ -40,7 +40,7 @@ export function WrongWord({ q, mark, answer, onAnswer, disabled }: Props<'wrong_
   const tokens = useMemo(() => wordTokens(q.text), [q.text])
   const picked = answer?.type === 'wrong_word' ? answer.index : null
   const [sel, setSel] = useState<number | null>(picked)
-  const realIdx = tokens.findIndex((t) => tokenIs(t, q.wrong))
+  const realIdx = wrongWordIndex(q.text, q.wrong)
   useSubmit(() => sel !== null && onAnswer({ type: 'wrong_word', index: sel }), !disabled)
   return (
     <div className="flex flex-col gap-5">
@@ -59,16 +59,29 @@ export function WrongWord({ q, mark, answer, onAnswer, disabled }: Props<'wrong_
                   !mark && 'hover:bg-accent-soft',
                   !mark && sel === i && 'bg-accent-soft',
                   isReal && 'bg-bad-soft text-bad line-through decoration-2',
-                  wrongPick && 'shake bg-surface-2'
+                  wrongPick && 'shake bg-surface-2 ring-2 ring-bad'
                 )}
               >
-                {t}
+                <InlineMarkdown>{t}</InlineMarkdown>
               </button>
-              {isReal && <span className="pop-in mx-1 rounded-lg bg-good-soft px-1.5 font-semibold text-good">{q.correct}</span>}{' '}
+              {isReal && <span className="pop-in mx-1 rounded-lg bg-good-soft px-1.5 font-semibold text-good"><InlineMarkdown>{q.correct}</InlineMarkdown></span>}{' '}
             </span>
           )
         })}
       </div>
+      {mark && (mark.verdict !== 'correct' || realIdx < 0) && (
+        <div className="text-[0.95rem]">
+          The wrong word is{' '}
+          <span className="font-semibold text-bad">
+            <InlineMarkdown>{q.wrong}</InlineMarkdown>
+          </span>
+          . It should be{' '}
+          <span className="font-semibold text-good">
+            <InlineMarkdown>{q.correct}</InlineMarkdown>
+          </span>
+          .
+        </div>
+      )}
     </div>
   )
 }

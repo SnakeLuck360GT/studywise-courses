@@ -47,6 +47,8 @@ test('create a deck, add cards, and finish a Learn session', async () => {
     else if (!(await win.getByText('Welcome to Studywise.').isVisible())) break
     await win.waitForTimeout(300)
   }
+  // The daily pop-up.
+  await win.getByRole('button', { name: 'Let’s go' }).click()
   await expect(win.getByRole('heading', { name: 'Welcome to Studywise.' })).toHaveCount(0)
   await expect(win.locator('[data-modal]')).toHaveCount(0)
   await expect(win.getByRole('heading', { level: 1 })).toContainText(/No decks|due/)

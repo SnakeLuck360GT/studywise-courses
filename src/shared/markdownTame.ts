@@ -17,8 +17,24 @@ const FENCE = /^(\s*)(`{3,}|~{3,})/
 /** `*` between two letters or digits (any script) is an asterisk, not emphasis. */
 const tameStars = (line: string) => line.replace(/(?<=[\p{L}\p{N}])\*(?=[\p{L}\p{N}])/gu, '\\*')
 
-/** Escapes the dollars on one line (code spans already masked) that can't be maths, and asterisks inside words outside the maths. */
-function tameLine(line: string): string {
+/**
+ * What's between two dollars reads as code, not maths: MongoDB's operators and
+ * fields ({"$or": [{"age": {"$gte": 3}}]}, $and/$or) have dollars that pair up.
+ * Curly brackets left open can't be maths (KaTeX would only show an error), a
+ * straight double quote isn't used in it, and neither starts a word straight
+ * after a word like "and".
+ */
+function readsAsCode(body: string, next: string): boolean {
+  let depth = 0
+  for (const ch of body.replace(/\\[\s\S]/g, '')) {
+    if (ch === '{') depth++
+    else if (ch === '}' && --depth < 0) return true
+  }
+  return depth !== 0 || (body.includes('"') && !body.includes('\\')) || (/^[a-z]{2,}/.test(body) && /[A-Za-z]/.test(next))
+}
+
+/** Escapes the dollars on one line (code spans already masked) that can't be maths, and asterisks inside words outside the maths. `maths` collects where the maths is. */
+function tameLine(line: string, maths?: [number, number][]): string {
   const out: string[] = []
   let i = 0
   const escaped = (k: number) => {
@@ -46,7 +62,8 @@ function tameLine(line: string): string {
     const close = nextLone(open + 1)
     const opens = open + 1 < line.length && !/\s/.test(line[open + 1])
     const closes = close > open + 1 && !/\s/.test(line[close - 1]) && !/\d/.test(line[close + 1] ?? '')
-    if (opens && closes) {
+    if (opens && closes && !readsAsCode(line.slice(open + 1, close), line[close + 1] ?? '')) {
+      maths?.push([open, close + 1])
       out.push(tameStars(line.slice(i, open)), line.slice(open, close + 1))
       i = close + 1
       from = close + 1
@@ -104,4 +121,19 @@ export function tameMarkdown(md: string): string {
     lines[k] = restore(tameLine(masked))
   }
   return lines.join('\n')
+}
+
+/** Where the $inline maths$ is in one line of text (as [start, end) positions), leaving out dollars that aren't maths and anything in code. */
+export function mathsIn(line: string): [number, number][] {
+  const out: [number, number][] = []
+  tameLine(line.replace(/(`+)(?:(?!\1)[\s\S])*?\1/g, (m) => '\u{E000}'.repeat(m.length)), out)
+  return out
+}
+
+/** One line of Markdown with what would start a list, heading, quote or rule ("- x", "2.", "# x", "> x", "---") as just text. */
+export function inlineText(text: string): string {
+  return text
+    .replace(/\s*\n\s*/g, ' ')
+    .replace(/^(?=[-+*](?:\s|$)|#{1,6}(?:\s|$)|>|([-*_])(?:\s*\1){2,}\s*$)/, '\\')
+    .replace(/^(\d+)(?=[.)](?:\s|$))/, '$1\\')
 }

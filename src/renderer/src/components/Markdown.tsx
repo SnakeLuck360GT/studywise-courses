@@ -7,7 +7,7 @@ import rehypeKatex from 'rehype-katex'
 import { cx } from './ui'
 import { remarkObsidian, NOTE_LINK } from './obsidianMarkdown'
 import { parseFrontmatter } from '@shared/noteFormats'
-import { tameMarkdown } from '@shared/markdownTame'
+import { inlineText, tameMarkdown } from '@shared/markdownTame'
 import { isPlainText, plainParagraphs } from '../lib/plainText'
 import { api } from '../lib/api'
 import { useStore, toast } from '../lib/store'
@@ -149,7 +149,7 @@ export const Markdown = memo(function Markdown({ children, className, streaming 
     <div className={cx('md', className)}>
       <Properties data={data} />
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks, [remarkMath, { singleDollarTextMath: true }], remarkObsidian]}
+        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkBreaks, [remarkMath, { singleDollarTextMath: true }], remarkObsidian]}
         rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: 'ignore', errorColor: 'inherit' }]]}
         urlTransform={(url) => (/^(https?:|studywise-file:|studywise-note:|data:image\/|#)/.test(url) ? url : '')}
         components={{
@@ -209,3 +209,16 @@ export const Markdown = memo(function Markdown({ children, className, streaming 
     </div>
   )
 })
+
+/** Markdown inside a line of text (a chip, a word, part of a sentence): formatting, code and maths, never a list, heading or paragraph of its own. */
+export function InlineMarkdown({ children, className }: { children: string; className?: string }) {
+  const [, before, text, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(children)!
+  const line = inlineText(text)
+  return (
+    <>
+      {before}
+      {line && <Markdown className={cx('md-inline', className)}>{line}</Markdown>}
+      {after}
+    </>
+  )
+}

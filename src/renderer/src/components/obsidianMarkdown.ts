@@ -29,7 +29,8 @@ function calloutize(bq: Node): void {
   bq.children!.unshift({ type: 'paragraph', data: { hName: fold ? 'summary' : 'div', hProperties: { className: ['callout-title'] } }, children: [{ type: 'text', value: title }] })
 }
 
-const INLINE = /%%[\s\S]*?%%|==([^=\n]+?)==|\[\[([^\]|\n]+?)(?:\|([^\]\n]+))?\]\]/g
+// ==highlight== hugs its words and stands apart from others: "a == b and c == d" (or a==b) is code, not a highlight.
+const INLINE = /%%[\s\S]*?%%|(?<![\p{L}\p{N})\]"'!<>=])==(?!\s)([^=\n]+?)(?<!\s)==(?![\p{L}\p{N}(\["'=])|\[\[([^\]|\n]+?)(?:\|([^\]\n]+))?\]\]/gu
 
 function splitText(value: string): Node[] | null {
   if (!/%%|==|\[\[/.test(value)) return null
@@ -49,9 +50,34 @@ function splitText(value: string): Node[] | null {
   return out
 }
 
+const TAGS = 'u|sub|sup|b|strong|i|em|mark|kbd|small'
+const OPEN = new RegExp(`^<(${TAGS})>$`, 'i')
+
+/** The few HTML tags people write in notes (<u>, <sub>, <br>…) do what they say instead of showing as text. Only these, with no attributes. */
+function tagify(children: Node[]): Node[] {
+  const out: Node[] = []
+  for (let i = 0; i < children.length; i++) {
+    const c = children[i]
+    if (c.type === 'html' && /^<br\s*\/?>$/i.test(c.value ?? '')) {
+      out.push({ type: 'break' })
+      continue
+    }
+    const tag = c.type === 'html' ? OPEN.exec(c.value ?? '')?.[1].toLowerCase() : undefined
+    const end = tag ? children.findIndex((x, j) => j > i && x.type === 'html' && x.value?.toLowerCase() === `</${tag}>`) : -1
+    if (end < 0) {
+      out.push(c)
+      continue
+    }
+    out.push({ type: 'highlight', data: { hName: tag! }, children: tagify(children.slice(i + 1, end)) })
+    i = end
+  }
+  return out
+}
+
 function walk(node: Node): void {
   if (node.type === 'blockquote') calloutize(node)
   if (!node.children) return
+  if (node.children.some((c) => c.type === 'html')) node.children = tagify(node.children)
   const next: Node[] = []
   for (const child of node.children) {
     // Text inside links keeps its brackets; code is never a 'text' node.

@@ -620,6 +620,12 @@ button {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+/* Formatting inside a line (a word, a chip): no box or paragraph of its own. */
+.md.md-inline,
+.md.md-inline > p {
+  display: inline;
+  margin: 0;
+}
 .md > :first-child {
   margin-top: 0;
 }

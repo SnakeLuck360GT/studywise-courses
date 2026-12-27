@@ -123,7 +123,11 @@ export function Learn({ deckId, cardIds }: { deckId: string; cardIds?: string[] 
   // A missed question that comes back has its answers in new places.
   const asked = questions[base]
   const retryNo = turn?.retry ?? 0
-  const q = useMemo(() => (asked && retryNo > 0 ? reshuffleLearnQuestion(asked, `retry${retryNo}`) : asked), [asked, retryNo])
+  const q = useMemo(() => {
+    if (!asked || retryNo > 0) return asked && reshuffleLearnQuestion(asked, `retry${retryNo}`)
+    // Things to sort come written group by group: mixed the first time too.
+    return asked.type === 'categorize' ? { ...reshuffleLearnQuestion(asked, session?.id ?? ''), id: asked.id } : asked
+  }, [asked, retryNo, session?.id])
   const slot = slots[idx] ?? emptySlot()
   const patchSlot = (i: number, p: Partial<Slot>) => setSlots((cur) => ({ ...cur, [i]: { ...(cur[i] ?? emptySlot()), ...p } }))
 

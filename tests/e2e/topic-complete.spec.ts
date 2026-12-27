@@ -52,6 +52,7 @@ test('mark a topic complete from its week, then not complete, with Undo', async 
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  await win.getByRole('button', { name: 'Let’s go' }).click()
 
   const file = join(dir, 'optics.studyweek')
   writeFileSync(file, await studyweek())

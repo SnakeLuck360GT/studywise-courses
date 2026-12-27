@@ -3,7 +3,8 @@ import { keyLabel } from '@shared/keymap'
 import { Check, X as XIcon, GripVertical } from 'lucide-react'
 import type { LearnQuestion, LearnAnswer, Mark, PayloadOf } from '@shared/questions'
 import type { BlankSegment } from '@shared/blanks'
-import { Markdown } from '../components/Markdown'
+import { blankTexts } from '@shared/course'
+import { InlineMarkdown, Markdown } from '../components/Markdown'
 import { Button, Kbd, Textarea, cx } from '../components/ui'
 
 export interface QProps<T extends LearnQuestion['type']> {
@@ -238,7 +239,12 @@ const curve = (a: Pt, b: Pt): string => {
  * dashed, with the right answer under each wrong term.
  */
 export function MatchPairs({ q, mark, answer, onAnswer, disabled }: QProps<'match_pairs'>) {
-  const rights = useMemo(() => shuffled(q.payload.pairs.map((p, i) => ({ text: p.right, i })), q.id), [q])
+  const rights = useMemo(() => {
+    const all = q.payload.pairs.map((p, i) => ({ text: p.right, i }))
+    const mixed = shuffled(all, q.id)
+    // Not each meaning level with its term.
+    return mixed.every((x, i) => x.i === i) ? [...mixed.slice(1), mixed[0]] : mixed
+  }, [q])
   const [mapping, setMapping] = useState<Record<number, number>>(answer?.type === 'match_pairs' ? answer.mapping : {})
   const [left, setLeft] = useState<number | null>(null)
   const wrong = new Set(mark?.detail?.wrongItems ?? [])
@@ -340,7 +346,7 @@ export function MatchPairs({ q, mark, answer, onAnswer, disabled }: QProps<'matc
               )}
             >
               <Markdown>{p.left}</Markdown>
-              {mark && wrong.has(i) && <div className="mt-1 text-[0.82rem] font-medium text-good">→ {p.right}</div>}
+              {mark && wrong.has(i) && <div className="mt-1 text-[0.82rem] font-medium text-good">→ <InlineMarkdown>{p.right}</InlineMarkdown></div>}
             </button>
           ))}
         </div>
@@ -401,8 +407,8 @@ export function Categorize({ q, mark, answer, onAnswer, disabled }: QProps<'cate
       )}
     >
       {!disabled && <GripVertical className="size-3.5 text-muted" />}
-      <span>{q.payload.items[i].text}</span>
-      {mark && wrong.has(i) && <span className="text-[0.78rem] font-semibold text-good">→ {q.payload.items[i].category}</span>}
+      <InlineMarkdown>{q.payload.items[i].text}</InlineMarkdown>
+      {mark && wrong.has(i) && <span className="text-[0.78rem] font-semibold text-good">→ <InlineMarkdown>{q.payload.items[i].category}</InlineMarkdown></span>}
     </div>
   )
 
@@ -433,7 +439,7 @@ export function Categorize({ q, mark, answer, onAnswer, disabled }: QProps<'cate
             className={cx('flex min-h-40 flex-col gap-2 rounded-xl border-2 border-dashed p-3 transition-colors duration-300', over === cat || picked !== null ? 'border-accent bg-accent-soft/50' : 'border-line')}
           >
             <div className="flex items-center justify-between px-1 font-semibold">
-              {cat} {!disabled && <Kbd className="text-muted">{ci + 1}</Kbd>}
+              <span><InlineMarkdown>{cat}</InlineMarkdown></span> {!disabled && <Kbd className="text-muted">{ci + 1}</Kbd>}
             </div>
             <div className="flex flex-wrap gap-2">
               {q.payload.items.map((_, i) =>
@@ -464,12 +470,13 @@ function BlankSentence({
   render: (blankIndex: number) => React.ReactNode
 }) {
   let b = 0
+  const texts = blankTexts(segments)
   return (
     <div className="text-[clamp(1.1rem,2.2vw,1.45rem)] leading-[2.2] font-medium">
       {segments.map((s, i) =>
         s.type === 'text' ? (
           <span key={i} className="whitespace-pre-wrap">
-            {s.value.replace(/\*\*/g, '')}
+            <InlineMarkdown>{texts[i]}</InlineMarkdown>
           </span>
         ) : (
           <span key={i} className="mx-1 inline-block align-baseline">
@@ -514,7 +521,7 @@ export function FillBlank({ q, mark, answer, onAnswer, disabled }: QProps<'fill_
                 blanks ? (blanks[i] ? 'border-good bg-good-soft text-good' : 'shake border-bad bg-bad-soft text-bad') : 'border-line'
               )}
             />
-            {blanks && !blanks[i] && <span className="text-center text-[0.8rem] leading-tight font-semibold text-good">{q.payload.answers[i]}</span>}
+            {blanks && !blanks[i] && <span className="text-center text-[0.8rem] leading-tight font-semibold text-good"><InlineMarkdown>{q.payload.answers[i] ?? ''}</InlineMarkdown></span>}
           </span>
         )}
       />
@@ -558,7 +565,7 @@ export function ChoiceBlank({ q, mark, answer, onAnswer, disabled }: QProps<'cho
                 </option>
               ))}
             </select>
-            {blanks && !blanks[i] && <span className="text-center text-[0.8rem] leading-tight font-semibold text-good">{q.payload.answers[i]}</span>}
+            {blanks && !blanks[i] && <span className="text-center text-[0.8rem] leading-tight font-semibold text-good"><InlineMarkdown>{q.payload.answers[i] ?? ''}</InlineMarkdown></span>}
           </span>
         )}
       />
