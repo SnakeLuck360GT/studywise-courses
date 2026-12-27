@@ -35,7 +35,7 @@ const shot = async (name: string) => {
 
 test.beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'sw-e2e-worksheet-'))
-  const env = { ...process.env, AI_MOCK: '1', STUDYWISE_DATA_DIR: dir } as Record<string, string>
+  const env = { ...process.env, AI_MOCK: '1', STUDYWISE_DATA_DIR: dir, STUDYWISE_DROPS_URL: 'http://127.0.0.1:9' } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
   app = await electron.launch({ args: ['.'], env })
   win = await app.firstWindow()
@@ -99,8 +99,10 @@ test('the meter, and a worksheet handed in as a photo and marked', async () => {
   await expect(win.getByRole('list', { name: 'Questions' }).locator('> li')).toHaveCount(3)
   await shot('4-worksheet')
   // At the bottom, by where you'd add photos (it's at the top too).
-  await win.getByRole('region', { name: 'Hand in your answers' }).getByRole('button', { name: 'Hand in on phone' }).click()
-  await expect(win.getByRole('img', { name: /QR code/ })).toBeVisible()
+  await win.getByRole('region', { name: 'Hand in your answers' }).getByRole('button', { name: 'Send from my phone or iPad' }).click()
+  // No upload server here: it says so, rather than showing a code that goes nowhere.
+  await expect(win.getByText(/Couldn’t reach 127\.0\.0\.1/)).toBeVisible()
+  await expect(win.getByRole('img', { name: /QR code/ })).toHaveCount(0)
   await shot('5-qr')
   await win.keyboard.press('Escape')
 

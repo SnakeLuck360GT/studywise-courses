@@ -11,6 +11,7 @@ import { worksheetEvidence } from './worksheets'
 import { CODE_TESTS_SETTING, cleanCodeTests } from '@shared/codeTest'
 import { topicMastery, dueChecks, isStale, type AskedQuestion, type Evidence, type TopicMapData } from '@shared/mastery'
 import { daysUntil, type Cram } from '@shared/cram'
+import { questionPoints } from '@shared/handout'
 import type { CourseFull } from '@shared/course'
 
 /** The course's topic titles, in course order (each once). */
@@ -66,6 +67,15 @@ export function courseEvidence(courseId: string, c: CourseFull = getCourse(cours
       const topic = t ? (t.content?.title ?? t.plan.title) : (w.walkthrough?.steps[Number(step)]?.topic ?? '')
       if (topic) out.push({ topic, got: q.ok ? 1 : 0, of: 1, at: g.at })
     }
+  // Handout questions: your latest go at each.
+  for (const t of c.weeks.flatMap((w) => w.topics)) {
+    const h = t.handout
+    if (!h) continue
+    for (const [i, r] of Object.entries(h.results ?? {})) {
+      const q = h.blocks[Number(i)]
+      if (q?.type === 'question') out.push({ topic: t.content?.title ?? t.plan.title, got: r.got.length, of: questionPoints(q).length, at: r.at })
+    }
+  }
   // Worksheets marked from photos of your work.
   out.push(...worksheetEvidence(courseId))
   return out

@@ -19,7 +19,8 @@ import { getSetting, setSetting } from '../db/repo'
 import { addFiles, addWeek, createCourse, deleteWeek, getCourse, listCourses, planWeek, updateWeekFrom, writeTopic } from './course'
 import { importWeek, weekZip } from './weekShare'
 import { writeWalkthrough } from './walkthrough'
-import { MarketError, addWalkthroughTo, contributeTo, copies, download, isWeekPrivate, json, linkedCourses, listCourses as listMarketCourses, marketAuth, publish, recordAdded, request, send, test, updateFromMarket } from './market'
+import { writeHandout } from './handouts'
+import { MarketError, addHandoutTo, addWalkthroughTo, topicsNamed, contributeTo, copies, download, isWeekPrivate, json, linkedCourses, listCourses as listMarketCourses, marketAuth, publish, recordAdded, request, send, test, updateFromMarket } from './market'
 import type { JobContext } from '../jobs'
 import { AUTO_REQUEST_SETTING, IMPORTED_WEEKS_SETTING, READING_WEEK, REQUESTS_DELIVERED_SETTING, TEACHING_WEEKS, WEEKS_PER_MODULE, requestTitle, sameCourse, weekNumber, type MarketTask, type MissingInfo, type MissingWeek, type SlidesWanted, type WeekRequest } from '@shared/market'
 
@@ -173,7 +174,7 @@ export async function askForMyWeek(weekId: string): Promise<WeekRequest> {
 
 /** Today's task (the marketplace hands one out if there's a week waiting), and whether you get tasks at all. */
 export async function todayTask(): Promise<{ task: MarketTask | null; on: boolean }> {
-  return request<{ task: MarketTask | null; on: boolean }>('/api/tasks/today')
+  return request<{ task: MarketTask | null; on: boolean }>('/api/tasks/today?handouts=1')
 }
 
 export async function skipTask(id: string): Promise<MarketTask> {
@@ -215,7 +216,7 @@ function part(ctx: JobContext, from: number, to: number): JobContext {
 }
 
 /** The rest of a published week to write (asked for, or made partway by someone who ran out): written into that week, not a new one. */
-const finishing = (r: WeekRequest) => r.kind === 'write' || r.kind === 'walk' || (r.kind === 'week' && r.status === 'open' && !!r.weekId)
+const finishing = (r: WeekRequest) => r.kind === 'write' || r.kind === 'walk' || r.kind === 'hand' || (r.kind === 'week' && r.status === 'open' && !!r.weekId)
 
 /** Bring the request's material here: the week to make it in. */
 async function prepareWeek(r: WeekRequest, ctx: JobContext): Promise<string> {
@@ -294,6 +295,7 @@ export async function runTask(taskId: string, ctx: JobContext): Promise<{ week: 
   const courseId = (getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(weekId) as { course_id: string }).course_id
   ctx.meta({ weekId, courseId })
   if (r.kind === 'walk') return walkTask(taskId, r, weekId, courseId, ctx)
+  if (r.kind === 'hand') return handTask(taskId, r, weekId, ctx)
   const topics = () => getCourse(courseId).weeks.find((w) => w.id === weekId)!.topics
 
   if (!topics().length) {
@@ -370,6 +372,25 @@ async function walkTask(taskId: string, r: WeekRequest, weekId: string, courseId
   await request(`/api/tasks/${taskId}/done`, post())
   setSetting(TASK_WEEKS_SETTING, Object.fromEntries(Object.entries(taskWeeks()).filter(([k]) => k !== taskId)))
   ctx.progress(`Made ${requestTitle(r)} for ${r.votes === 1 ? 'the person' : `the ${r.votes} people`} who asked. Thanks!`)
+  return { week: `${r.course} · ${r.label}`, topics: 0, partial: false }
+}
+
+/** A handout for one topic: written on your copy of the week (unless it has one already), then added to that topic on the marketplace, for everyone. */
+async function handTask(taskId: string, r: WeekRequest, weekId: string, ctx: JobContext): Promise<{ week: string; topics: number; partial: boolean }> {
+  const topic = topicsNamed(weekId, r.topic ?? '')[0]
+  if (!topic) throw new Error(`Your copy of ${r.label} has no topic called “${r.topic}”. Update it from the marketplace, then try again.`)
+  if (!topic.handout) await writeHandout(topic.id, part(ctx, 0.05, 0.9))
+  ctx.progress('Adding it to the week on the marketplace')
+  ctx.live?.({ stage: 'Adding it to the marketplace…', percent: 0.93 })
+  try {
+    await addHandoutTo(r.weekId!, topic.id)
+  } catch (e) {
+    // Someone added one a moment before you: that one stands, and yours stays in your copy.
+    if (!(e instanceof MarketError && e.status === 409)) throw e
+  }
+  await request(`/api/tasks/${taskId}/done`, post())
+  setSetting(TASK_WEEKS_SETTING, Object.fromEntries(Object.entries(taskWeeks()).filter(([k]) => k !== taskId)))
+  ctx.progress(`Wrote ${requestTitle(r)}. Everyone with that week gets it. Thanks!`)
   return { week: `${r.course} · ${r.label}`, topics: 0, partial: false }
 }
 

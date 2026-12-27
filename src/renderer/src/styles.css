@@ -1370,6 +1370,227 @@ h1, h2, h3 {
   }
 }
 
+/* A handout as printed (components/HandoutPaper): black on white in Arial, whatever the theme. */
+.handout-paper {
+  --ink: #000;
+  --muted: #333;
+  --line: #000;
+  --surface: #fff;
+  --surface-2: #fff;
+  --bg: #fff;
+  --ink-pen: #1d3f9c;
+  padding: 1.4cm;
+  min-width: 17cm;
+  background: #fff;
+  color: #000;
+  font: 11pt/1.45 Arial, Helvetica, sans-serif;
+  color-scheme: light;
+}
+.handout-paper .hp-md,
+.handout-paper .hp-md * ,
+.handout-paper .hp-hint * {
+  font-size: inherit;
+  max-width: none;
+}
+.handout-paper .katex,
+.handout-paper .katex * {
+  font-size: revert-layer;
+}
+.handout-paper .hp-md {
+  flex: 1;
+  min-width: 0;
+}
+.handout-paper .hp-md > :first-child,
+.handout-paper .hp-hint > :first-child {
+  margin-top: 0;
+}
+.handout-paper .hp-md > :last-child,
+.handout-paper .hp-hint > :last-child {
+  margin-bottom: 0;
+}
+.handout-paper > table {
+  width: 100%;
+  margin-bottom: 0.7cm;
+  border-collapse: collapse;
+}
+.handout-paper > table td,
+.handout-paper > table th {
+  border: 1px solid #000;
+  padding: 0.18cm 0.28cm;
+  text-align: left;
+}
+.handout-paper > table th {
+  background: #ddd;
+}
+.handout-paper .hp-title {
+  font-size: 15pt;
+  font-weight: 700;
+}
+.handout-paper h2 {
+  margin: 0.8cm 0 0.3cm;
+  font-size: 15pt;
+  font-weight: 700;
+  break-after: avoid;
+}
+.handout-paper h3 {
+  margin: 0 0 0.2cm;
+  font-size: 12pt;
+  font-weight: 700;
+}
+.handout-paper ul {
+  list-style: square;
+}
+.handout-paper .hp-notes,
+.handout-paper .hp-question {
+  margin: 0.4cm 0;
+  display: flow-root;
+}
+.handout-paper .hp-box {
+  margin: 0.4cm 0;
+  border: 1.5px solid #000;
+  border-radius: 0.45cm;
+  padding: 0.3cm 0.5cm;
+  break-inside: avoid;
+}
+.handout-paper .hp-hint {
+  float: right;
+  width: 28%;
+  margin: 0 0 0.2cm 0.5cm;
+  border: 1px solid #000;
+  border-radius: 0.45cm;
+  padding: 0.2cm 0.3cm;
+  font-size: 9.5pt;
+  break-inside: avoid;
+}
+.handout-paper .hp-code {
+  float: right;
+  clear: right;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0 0 0.15cm 0.4cm;
+  color: #000;
+  font-size: 7pt;
+  line-height: 1.2;
+  text-decoration: none;
+}
+.handout-paper .hp-practice {
+  border: 1.5px solid #000;
+  padding: 0.35cm 0.45cm;
+}
+.handout-paper .hp-steps {
+  margin: 0.25cm 0;
+  padding: 0;
+  list-style: none;
+}
+.handout-paper .hp-steps > li {
+  display: flex;
+  gap: 0.35cm;
+  margin: 0.25cm 0;
+  break-inside: avoid;
+}
+.handout-paper .hp-steps > li > div {
+  flex: 1;
+  min-width: 0;
+}
+.handout-paper .hp-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 0.62cm;
+  height: 0.62cm;
+  border: 1px solid #000;
+  border-radius: 50%;
+  font-size: 0.85em;
+}
+/* What's written on the board, set apart from what's said. */
+.handout-paper .hp-board {
+  margin-top: 0.12cm;
+  border-left: 2px solid #000;
+  padding-left: 0.35cm;
+}
+.handout-paper .hp-start {
+  break-inside: avoid;
+  break-after: avoid;
+  display: flow-root;
+}
+.handout-paper .hp-part {
+  margin-top: 0.3cm;
+  break-inside: avoid;
+}
+.handout-paper .hp-row {
+  display: flex;
+  gap: 0.3cm;
+}
+.handout-paper .hp-letter {
+  flex: none;
+}
+.handout-paper .hp-gap {
+  height: var(--gap);
+}
+.handout-paper .hp-ink {
+  --ink: var(--ink-pen);
+  color: var(--ink-pen);
+  padding: 0.25cm 0 0.35cm 0.6cm;
+}
+.handout-paper .hp-ticks {
+  list-style: none;
+  padding: 0;
+}
+.handout-paper .hp-ticks li {
+  display: flex;
+  gap: 0.2cm;
+}
+.handout-paper .hp-answer ul {
+  margin: 0.15cm 0 0;
+  padding-left: 0.5cm;
+}
+.handout-paper .hp-answers {
+  break-before: page;
+}
+.handout-paper .hp-columns {
+  columns: 2;
+  column-gap: 0.9cm;
+  font-size: 9.5pt;
+}
+.handout-paper .hp-answer {
+  margin-bottom: 0.4cm;
+}
+.handout-paper .hp-answer .hp-row {
+  break-inside: avoid;
+  margin-top: 0.1cm;
+}
+.print-sheet .handout-paper {
+  min-width: 0;
+  /* Or the right-hand borders are cut off at the edge of the printable page. */
+  padding: 0 1.5px;
+}
+.handout-paper .hp-board p,
+.handout-paper .hp-ink p,
+.handout-paper .hp-answer p {
+  margin: 0.08cm 0;
+}
+.handout-paper .hp-md th,
+.handout-paper .hp-md td {
+  height: 0.75cm;
+  padding: 0.08cm 0.25cm;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.handout-paper .hp-answer th,
+.handout-paper .hp-answer td {
+  height: auto;
+  padding: 0.05cm 0.15cm;
+}
+.handout-paper .hp-md img,
+.handout-paper .hp-md svg:not(.katex svg) {
+  max-height: 5.5cm;
+}
+.handout-paper .hp-answer > b {
+  display: block;
+  break-after: avoid;
+}
+
 /* A worksheet on paper (pages/Worksheets): the page itself is left out. */
 .print-sheet {
   display: none;
@@ -1382,7 +1603,8 @@ h1, h2, h3 {
   body:has(> .print-sheet) {
     height: auto;
     overflow: visible;
-    background: #fff;
+    background: #fff !important;
+    color-scheme: light;
   }
   .print-sheet {
     --ink: #000;

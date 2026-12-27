@@ -52,6 +52,7 @@ test('Courses tab opens the Courses page, with Continue for a topic left partway
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  await win.getByRole('button', { name: 'Let’s go' }).click()
 
   const file = join(dir, 'optics.studyweek')
   writeFileSync(file, await studyweek())

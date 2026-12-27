@@ -45,6 +45,8 @@ export type Route =
   /** A course's worksheets (done on paper, marked from photos), and writing a new one. */
   | { name: 'worksheets'; courseId: string }
   | { name: 'worksheet'; id: string }
+  /** A topic's handout: the lesson step by step, or the whole thing as a PDF. */
+  | { name: 'handout'; topicId: string }
   /** Every course's tests in one place: week tests, end-of-course tests, cram papers and coding tests. */
   | { name: 'tests'; courseId?: string }
   /**

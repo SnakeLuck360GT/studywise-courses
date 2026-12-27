@@ -1,3 +1,4 @@
+import type { Handout } from './handout'
 import type { CourseTestAttempt, CourseTestInfo, CourseTestProgress, RevisionGuide } from './courseTests'
 import { z } from 'zod'
 import { normalizeAnswer, blankMatches, markInCode, verdictFor } from './marking'
@@ -618,6 +619,8 @@ export interface Topic {
   levels: NoteLevel[]
   /** Its own coding walkthrough (separate from its week's), when one has been written. */
   walkthrough: Walkthrough | null
+  /** Its handout (aims, notes and questions to do on paper or an iPad), when one has been written. */
+  handout: Handout | null
   /** Marked (!): you're struggling with it. Separate from its week's mark. */
   struggling: boolean
   updated_at: string

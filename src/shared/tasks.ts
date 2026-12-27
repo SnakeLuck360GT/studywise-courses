@@ -35,6 +35,9 @@ export const TASKS = [
   'course_walk_help',
   'course_worksheet',
   'course_worksheet_mark',
+  'course_handout',
+  'course_handout_mark',
+  'course_question_help',
   'voice_tag'
 ] as const
 export type TaskId = (typeof TASKS)[number]
@@ -358,6 +361,33 @@ export const TASK_INFO: Record<TaskId, TaskInfo> = {
     variables: ['module', 'level', 'questions', 'note'],
     streams: false,
     long: true
+  },
+  course_handout: {
+    id: 'course_handout',
+    label: 'Course: write a topic’s handout',
+    defaultModel: 'opus',
+    modes: ['json'],
+    variables: ['module', 'level', 'week', 'topic', 'covers', 'size', 'examples', 'files', 'source_text', 'instructions'],
+    streams: false,
+    long: true
+  },
+  course_handout_mark: {
+    id: 'course_handout_mark',
+    label: 'Course: mark handout questions from photos or a PDF',
+    defaultModel: 'opus',
+    modes: ['json'],
+    variables: ['module', 'level', 'questions', 'before', 'note'],
+    streams: false,
+    long: true
+  },
+  course_question_help: {
+    id: 'course_question_help',
+    label: 'Course: tutor for a handout or worksheet question',
+    defaultModel: 'sonnet',
+    modes: ['markdown'],
+    variables: ['module', 'level', 'topic', 'question', 'answer', 'attempt', 'history', 'request'],
+    streams: true,
+    long: false
   },
   course_code_review: {
     id: 'course_code_review',

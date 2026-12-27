@@ -1,7 +1,7 @@
 import { NOTE_LEVELS, NOTE_LEVEL_INFO, WEEK_TEST_INFO, clampMinutes, isNoteLevel, stepDownFrom, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
 import { duplicateWeekGroups } from '@shared/weekMerge'
 import { api, errorText } from './api'
-import { askPlan, askWeekTest, askWrite, chooseDialog, confirmDialog } from './dialogs'
+import { askInstructions, askPlan, askWeekTest, askWrite, chooseDialog, confirmDialog } from './dialogs'
 import { toast, useStore } from './store'
 import { askAboutMatches } from '../components/MarketMatches'
 import { useMarketWeekHere } from './market'
@@ -218,6 +218,28 @@ export async function writeQuickReview(topics: Topic[], name: string): Promise<b
   if (!r) return false
   try {
     await api.courses.write({ topicIds: topics.map((t) => t.id), levels: r.levels, instructions: r.instructions, keepShown: true, minutes: r.minutes })
+    useStore.getState().bump()
+    return true
+  } catch (e) {
+    toast(errorText(e), 'bad')
+    return false
+  }
+}
+
+/** Write (or write again) topics' handouts: aims, short notes, and questions to do on paper or an iPad. Returns true when writing started. */
+export async function writeHandouts(topics: Topic[], name: string): Promise<boolean> {
+  if (!topics.length) return false
+  const have = topics.filter((t) => t.handout)
+  const instructions = await askInstructions(have.length ? `Write the handout for ${name} again?` : topics.length === 1 ? `Handout for ${name}` : `Handouts for ${name}`, {
+    message: have.length
+      ? 'You get new questions in place of these, and your marks on them go. Codes on copies you’ve printed stop working.'
+      : `Short notes, worked examples, practice and exam questions, with full answers at the back. Do ${topics.length === 1 ? 'it' : 'them'} on paper or in Goodnotes and get marked as you go. Finishing it ticks the topic off.${topics.length > 1 ? ' One AI call for each topic.' : ''}`,
+    placeholder: 'e.g. More proofs, harder exam questions.',
+    confirmText: have.length ? 'Write it again' : topics.length === 1 ? 'Write handout' : `Write ${topics.length} handouts`
+  })
+  if (instructions === null) return false
+  try {
+    await api.courses.writeHandouts({ topicIds: topics.map((t) => t.id), instructions })
     useStore.getState().bump()
     return true
   } catch (e) {

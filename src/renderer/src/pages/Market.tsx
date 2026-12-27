@@ -295,13 +295,13 @@ function MarketCoursePage({ id }: { id: string }) {
         </span>
         <div className="mt-1.5 text-[0.88rem]">Written with {modelsText(c.models)}</div>
       </PageTitle>
-      <WeekStrip course={c} weeks={c.weeks} />
+      <WeekStrip course={c} weeks={c.weeks} onChange={() => void load()} />
       <div className="flex flex-col gap-3">
         {weeksByWeek(c.weeks).map((g) =>
           g.versions.length === 1 ? (
-            <WeekRow key={g.versions[0].id} w={g.versions[0]} copy={copies.map[g.versions[0].id]} isNew={fresh.has(g.versions[0].id)} onAdded={added} onRemoved={load} finish={finish} onAsked={loadFinish} />
+            <WeekRow key={g.versions[0].id} w={g.versions[0]} copy={copies.map[g.versions[0].id]} isNew={fresh.has(g.versions[0].id)} onAdded={added} onRemoved={load} finish={finish} onAsked={loadFinish} handouts={c.handouts} />
           ) : (
-            <WeekGroupRow key={g.key} g={g} copies={copies.map} fresh={fresh} onAdded={added} onRemoved={load} finish={finish} onAsked={loadFinish} />
+            <WeekGroupRow key={g.key} g={g} copies={copies.map} fresh={fresh} onAdded={added} onRemoved={load} finish={finish} onAsked={loadFinish} handouts={c.handouts} />
           )
         )}
       </div>
@@ -315,7 +315,7 @@ function MarketCoursePage({ id }: { id: string }) {
  * Several people have generated the same week: one row for the week, with how
  * many people made it. Open it to see every version, each with its own Add.
  */
-function WeekGroupRow({ g, copies, fresh, onAdded, onRemoved, finish, onAsked }: { g: WeekGroup<MarketWeek>; copies: Record<string, MarketCopy>; fresh?: Set<string>; onAdded: () => void; onRemoved: () => void; finish?: Record<string, WeekRequest>; onAsked?: () => void }) {
+function WeekGroupRow({ g, copies, fresh, onAdded, onRemoved, finish, onAsked, handouts }: { g: WeekGroup<MarketWeek>; handouts?: boolean; copies: Record<string, MarketCopy>; fresh?: Set<string>; onAdded: () => void; onRemoved: () => void; finish?: Record<string, WeekRequest>; onAsked?: () => void }) {
   const [open, setOpen] = useState(false)
   const [merging, setMerging] = useState(false)
   const downloads = g.versions.reduce((n, v) => n + v.downloads, 0)
@@ -369,7 +369,7 @@ function WeekGroupRow({ g, copies, fresh, onAdded, onRemoved, finish, onAsked }:
             </div>
           )}
           {g.versions.map((v) => (
-            <WeekRow key={v.id} w={v} copy={copies[v.id]} isNew={fresh?.has(v.id)} onAdded={onAdded} onRemoved={onRemoved} finish={finish} onAsked={onAsked} />
+            <WeekRow key={v.id} w={v} copy={copies[v.id]} isNew={fresh?.has(v.id)} onAdded={onAdded} onRemoved={onRemoved} finish={finish} onAsked={onAsked} handouts={handouts} />
           ))}
         </div>
       )}
@@ -449,7 +449,7 @@ function DownloadMenu({ course }: { course: MarketCourse }) {
 }
 
 /** What a week comes with, as boxes: lit when it's written (standard notes, a quick review, a coding walkthrough), greyed when it isn't. */
-function WhatsWritten({ w, walkRequest, canAsk, onAsked }: { w: MarketWeek; walkRequest?: WeekRequest; canAsk?: boolean; onAsked?: () => void }) {
+function WhatsWritten({ w, walkRequest, canAsk, onAsked, handouts }: { w: MarketWeek; handouts?: boolean; walkRequest?: WeekRequest; canAsk?: boolean; onAsked?: () => void }) {
   const [asking, setAsking] = useState(false)
   // No walkthrough: anyone can ask for one (or add their vote), for someone with usage to spare to write. Not on an older marketplace that doesn't list them.
   const askWalk = async () => {
@@ -478,6 +478,8 @@ function WhatsWritten({ w, walkRequest, canAsk, onAsked }: { w: MarketWeek; walk
     { key: 'standard', icon: FileText, label: 'Standard', on: !!counts.standard, text: counts.standard ? topicsText(counts.standard) : 'Not written' },
     { key: 'quick', icon: Zap, label: 'Quick review', on: !!counts.quick, text: counts.quick ? topicsText(counts.quick) : 'Not written' },
     { key: 'walk', icon: CodeXml, label: 'Coding walkthrough', on: !!walk, text: walk ? walkText : 'Not written' },
+    // Handouts, on a course that has them or when there are some.
+    ...(handouts || w.topics.some((t) => t.handout) ? [{ key: 'handout', icon: FileText, label: 'Handouts', on: w.topics.some((t) => t.handout), text: w.topics.some((t) => t.handout) ? topicsText(w.topics.filter((t) => t.handout).length) : 'Not written' }] : []),
     // In-depth notes only get a box when there are some.
     ...(counts.deep ? [{ key: 'deep', icon: BookOpen, label: 'In-depth', on: true, text: topicsText(counts.deep) }] : [])
   ]
@@ -514,7 +516,7 @@ function WhatsWritten({ w, walkRequest, canAsk, onAsked }: { w: MarketWeek; walk
 }
 
 /** finish: open requests to write the rest of a week, by week (a button to ask, or vote, shows on weeks with unwritten topics). */
-function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: MarketWeek; copy?: MarketCopy; isNew?: boolean; onAdded: () => void; onRemoved: () => void; finish?: Record<string, WeekRequest>; onAsked?: () => void }) {
+function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked, handouts }: { w: MarketWeek; handouts?: boolean; copy?: MarketCopy; isNew?: boolean; onAdded: () => void; onRemoved: () => void; finish?: Record<string, WeekRequest>; onAsked?: () => void }) {
   const go = useStore((s) => s.go)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -636,7 +638,7 @@ function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: M
       </div>
       {open && (
         <div className="flex flex-col gap-3 border-t border-line px-4 py-4">
-          <WhatsWritten w={w} walkRequest={finish?.[`walk:${w.id}`]} canAsk={!!finish} onAsked={onAsked} />
+          <WhatsWritten w={w} walkRequest={finish?.[`walk:${w.id}`]} canAsk={!!finish} onAsked={onAsked} handouts={handouts} />
           {w.topics.map((t, i) => (
             <div key={i}>
               <div className="flex flex-wrap items-center gap-2">

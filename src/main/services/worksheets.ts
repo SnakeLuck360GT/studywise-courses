@@ -10,7 +10,7 @@ import { getDb, uid, now } from '../db'
 import { runAI } from '../ai'
 import { pickedModel } from '../ai/models'
 import type { JobContext } from '../jobs'
-import { COURSE_TEST_LEVEL_INFO } from '@shared/course'
+import { COURSE_TEST_LEVEL_INFO, type CourseFull } from '@shared/course'
 import { topicMastery, topicNeed, type Evidence } from '@shared/mastery'
 import { testSourceChars } from '@shared/testSource'
 import {
@@ -159,16 +159,29 @@ export function submissionPages(submissionId: string): WorksheetPage[] {
   return getDb().prepare('SELECT id, name, data FROM worksheet_pages WHERE submission_id = ? ORDER BY position').all(submissionId) as WorksheetPage[]
 }
 
-/** Hand in a go: photos and PDFs of your answers, to be marked. */
-export function handIn(worksheetId: string, input: { pages: { name: string; data: string }[]; note?: string }): WorksheetSubmission {
-  sheetRow(worksheetId)
-  const { pages } = input
+/** Throws when these can't be handed in. */
+export function checkPages(pages: { name: string; data: string }[]): void {
   if (!pages.length) throw new Error('Add a photo or a PDF of your answers first.')
   if (pages.length > MAX_PAGES) throw new Error(`At most ${MAX_PAGES} pages. Put them in one PDF instead.`)
   for (const p of pages) {
     if (!parsePage(p.data)) throw new Error(`${p.name || 'That file'} isn’t a photo or a PDF.`)
     if (p.data.length > MAX_PAGE_CHARS) throw new Error(`${p.name || 'That file'} is too big (12 MB at most).`)
   }
+}
+
+/** A marked go. Its photos aren't kept, so it has no pages. */
+export function addMarkedGo(worksheetId: string, go: { note: string; result: WorksheetResult; created_at: string }): string {
+  sheetRow(worksheetId)
+  const id = uid()
+  getDb().prepare('INSERT INTO worksheet_submissions (id, worksheet_id, note, pages, result, error, created_at) VALUES (?, ?, ?, 0, ?, NULL, ?)').run(id, worksheetId, go.note, JSON.stringify(go.result), go.created_at)
+  return id
+}
+
+/** Hand in a go with its photos and PDFs kept on it (how devices on older versions hand in: this computer marks what they send). */
+export function handIn(worksheetId: string, input: { pages: { name: string; data: string }[]; note?: string }): WorksheetSubmission {
+  sheetRow(worksheetId)
+  const { pages } = input
+  checkPages(pages)
   if (pages.reduce((n, p) => n + p.data.length, 0) > MAX_SUBMISSION_CHARS) throw new Error('That’s too much to hand in at once. Use fewer or smaller files.')
   const d = getDb()
   const id = uid()
@@ -313,23 +326,28 @@ export async function writeWorksheet(courseId: string, input: Partial<WorksheetS
 }
 
 /** The worksheet with its answers and numbered mark points, for the marker. */
-const schemeText = (qs: WorksheetQuestion[]) =>
+export const schemeText = (qs: WorksheetQuestion[]) =>
   qs.map((q, i) => `== QUESTION ${i + 1} (${q.points.length} mark${q.points.length === 1 ? '' : 's'}) ==\n${q.q}\n\nWorked answer:\n${q.answer}\n\nMark points (one mark each):\n${q.points.map((p, k) => `${k + 1}. ${p}`).join('\n')}`).join('\n\n')
 
-/** Mark a go from its photos. What goes wrong is kept with it, so every device can say so. */
-export async function markSubmission(submissionId: string, ctx: JobContext, model?: string): Promise<{ score: number; total: number }> {
-  const s = submission(submissionId)
-  const w = toWorksheet(sheetRow(s.worksheet_id))
-  const c = getCourse(w.course_id)
-  ctx.meta({ courseId: c.id, worksheetId: w.id, submissionId })
-  if (s.here < s.pages) throw new Error('Some of its pages haven’t arrived yet. Sync the device you handed it in on.')
+/**
+ * Mark photos or PDFs of someone's answers against these questions' mark
+ * schemes. `before`: how their last go went (handouts, which are tried again
+ * until they're right, get pointers instead of corrections).
+ */
+export async function markPages(
+  task: 'course_worksheet_mark' | 'course_handout_mark',
+  c: Pick<CourseFull, 'name' | 'module' | 'level' | 'weeks'>,
+  questions: WorksheetQuestion[],
+  input: { pages: { data: string }[]; note: string; before?: string },
+  ctx: JobContext,
+  model?: string
+): Promise<WorksheetResult> {
   const live = ctx.live ?? (() => {})
   ctx.progress('Reading your answers…')
   live({ stage: 'Reading your answers…', percent: 0.05 })
-  const set = getDb().prepare('UPDATE worksheet_submissions SET result = ?, error = ? WHERE id = ?')
   const dir = mkdtempSync(join(tmpdir(), 'studywise-worksheet-'))
   try {
-    const files = submissionPages(submissionId).map((p, i) => {
+    const files = input.pages.map((p, i) => {
       const m = parsePage(p.data)
       if (!m) throw new Error(`Page ${i + 1} isn’t a photo or a PDF.`)
       const f = join(dir, `answers-${String(i + 1).padStart(2, '0')}.${m.mime === 'application/pdf' ? 'pdf' : m.mime === 'image/jpeg' ? 'jpg' : m.mime.slice(6)}`)
@@ -338,25 +356,40 @@ export async function markSubmission(submissionId: string, ctx: JobContext, mode
     })
     const deckId = c.weeks[0] ? ensureWeekDeck(c.weeks[0].id) : null
     const r = await runAI<AiWorksheetMark>({
-      task: 'course_worksheet_mark',
-      vars: { module: c.module || c.name, level: c.level, questions: schemeText(w.questions), note: s.note || '(None.)' },
+      task,
+      vars: { module: c.module || c.name, level: c.level, questions: schemeText(questions), note: input.note || '(None.)', ...(task === 'course_handout_mark' ? { before: input.before || '(None: this is my first.)' } : {}) },
       files,
       deckId,
-      model: pickedModel('course_worksheet_mark', deckId, model),
+      model: pickedModel(task, deckId, model),
       signal: ctx.signal,
       onEvent: simpleTracker(live, 0.05, 0.97, 'Marking it…')
     })
     const by = new Map(r.data.marks.map((m) => [m.n, m]))
-    if (!w.questions.some((_, i) => by.has(i + 1))) throw new Error('Claude couldn’t match your answers to the questions. Try marking it again.')
-    const result = worksheetResult(
-      w.questions,
-      w.questions.map((_, i) => {
+    if (!questions.some((_, i) => by.has(i + 1))) throw new Error('Claude couldn’t match your answers to the questions. Try marking it again.')
+    return worksheetResult(
+      questions,
+      questions.map((_, i) => {
         const m = by.get(i + 1)
         return m ? { got: m.got.map((n) => n - 1), read: m.read, feedback: m.feedback } : { feedback: 'The marker didn’t find an answer to this one.' }
       }),
       r.data.overall,
       now()
     )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** Mark a go kept with its photos. What goes wrong is kept with it, so every device can say so. */
+export async function markSubmission(submissionId: string, ctx: JobContext, model?: string): Promise<{ score: number; total: number }> {
+  const s = submission(submissionId)
+  const w = toWorksheet(sheetRow(s.worksheet_id))
+  const c = getCourse(w.course_id)
+  ctx.meta({ courseId: c.id, worksheetId: w.id, submissionId })
+  if (s.here < s.pages) throw new Error('Some of its pages haven’t arrived yet. Sync the device you handed it in on.')
+  const set = getDb().prepare('UPDATE worksheet_submissions SET result = ?, error = ? WHERE id = ?')
+  try {
+    const result = await markPages('course_worksheet_mark', c, w.questions, { pages: submissionPages(submissionId), note: s.note }, ctx, model)
     set.run(JSON.stringify(result), null, submissionId)
     return { score: result.score, total: result.total }
   } catch (e) {
@@ -364,7 +397,5 @@ export async function markSubmission(submissionId: string, ctx: JobContext, mode
     const msg = ctx.signal.aborted ? 'Marking was stopped.' : (e as Error).message
     set.run(s.result ? JSON.stringify(s.result) : null, msg.slice(0, 500), submissionId)
     throw e
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
   }
 }

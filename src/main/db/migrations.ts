@@ -461,6 +461,46 @@ export const MIGRATIONS: string[] = [
     SELECT 'caught_up', t FROM (SELECT MAX(last_sync) AS t FROM sync_peers WHERE got_seq > 0) WHERE t IS NOT NULL;
   ${dropSyncTriggersSql(SYNC_TABLES)}
   ${syncTriggersSql(SYNC_TABLES.filter((t) => !t.since || t.since <= 31), { seen: true })}
+  `,
+  /* 32: handouts on topics (JSON, with your marks). And what's been handed in
+     but not marked yet, with the open upload links: only on this computer, gone
+     once marked, so neither syncs. */ `
+  ALTER TABLE topics ADD COLUMN handout TEXT;
+  CREATE TABLE handins (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    block INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    error TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX handins_target ON handins(kind, target);
+  CREATE TABLE handin_pages (
+    handin_id TEXT NOT NULL REFERENCES handins(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL,
+    PRIMARY KEY (handin_id, position)
+  );
+  CREATE TABLE drops (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL,
+    url TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    block INTEGER,
+    title TEXT NOT NULL,
+    collected INTEGER NOT NULL DEFAULT 0,
+    expires TEXT NOT NULL
+  );
+  CREATE TABLE prints (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL,
+    url TEXT NOT NULL,
+    topic_id TEXT NOT NULL,
+    written_at TEXT NOT NULL
+  );
   `
 ]
 

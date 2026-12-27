@@ -82,7 +82,7 @@ export function setPetAsleep(asleep: boolean): void {
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 
 /** Pages where you're in the middle of studying: a level-up or a hatch waits until you finish or leave. */
-const STUDY_PAGES = new Set(['flashcards', 'learn', 'topic', 'weektest', 'coursetest', 'cram', 'walkthrough', 'worksheet'])
+const STUDY_PAGES = new Set(['flashcards', 'learn', 'topic', 'weektest', 'coursetest', 'cram', 'walkthrough', 'worksheet', 'handout'])
 export const studyingNow = (route: { name: string }, pause: boolean) => STUDY_PAGES.has(route.name) && !pause
 
 /** Something was earned (from the main process): say so, and refresh. */

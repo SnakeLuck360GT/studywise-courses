@@ -1,3 +1,4 @@
+import { handoutProgress } from '@shared/handout'
 import { useEffect, useState } from 'react'
 import {
   Scissors,
@@ -40,7 +41,7 @@ import {
   BookOpen, UploadCloud, Download, CodeXml } from 'lucide-react'
 import { NOTE_LEVEL_INFO, NOTE_LEVELS, READING_WEEK, isNoteLevel, showError, WEEK_TEST_INFO, asReadingWeek, isReadingWeek, notReadingWeek, unreviewedSections, weekNumber, type CourseFile, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
 import { estimateText, guessNote, topicSections, useUsageRate } from '../lib/usageEstimate'
-import { looksLikeCoding, mergeWeekWith, offerPlan, switchLevel, switchWeekLevel, writeQuickReview, topicWalk, writeTopics, writeWalkthrough, writeWeekTest, type WalkFor } from '../lib/courseFlows'
+import { looksLikeCoding, mergeWeekWith, offerPlan, switchLevel, switchWeekLevel, writeHandouts, writeQuickReview, topicWalk, writeTopics, writeWalkthrough, writeWeekTest, type WalkFor } from '../lib/courseFlows'
 import { planUsageText, type JobInfo } from '@shared/types'
 import { shareWeek, addSharedToWeek } from '../lib/weekShare'
 import { chooseMarketWeek, declinedMarketWeek, findMarketWeek, marketMatches, modelsText, publishToMarket, setWeekVisibility, shareWalkthroughToMarket } from '../lib/market'
@@ -56,7 +57,7 @@ import { Button, Dots, Field, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar,
 import { TrimCardsModal } from '../components/TrimCards'
 import { AddNotesModal } from '../components/AddNotes'
 import { JobBar, JobLive, JobPercent, JobStage } from '../components/JobLive'
-import { useJobWhere, useRunningJob } from '../lib/jobs'
+import { useAnyRunning, useJobWhere, useRunningJob } from '../lib/jobs'
 import { PrivatePill } from '../components/Visibility'
 import { StruggleMark, markTopicStruggling, markWeekStruggling } from '../components/Struggling'
 import { IS_MOBILE } from '../lib/platform'
@@ -122,6 +123,9 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   // Written topics, and the ones that don't have a quick review yet.
   const written = w.topics.filter((t) => t.status === 'ready')
   const noQuick = written.filter((t) => !t.levels.includes('quick'))
+  // And the ones without a handout.
+  const noHandout = written.filter((t) => !t.handout)
+  const writingHandouts = useAnyRunning((j) => j.kind === 'course_handout' && j.meta?.weekId === w.id)
   // Every level any written topic has: more than one, and the week can switch them all at once.
   const weekLevels = NOTE_LEVELS.filter((l) => written.some((t) => t.levels.includes(l)))
   const shownLevels = [...new Set(written.map((t) => t.level))]
@@ -291,6 +295,12 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 title="Just the main ideas, in about a third of the time. Saved alongside the notes you have; publishing the week includes both."
               >
                 <Zap className="size-4" /> Quick review{noQuick.length < written.length ? ` of ${noQuick.length} more` : ''}
+              </Button>
+            )}
+            {!planning && !IS_MOBILE && noHandout.length > 0 && !writingHandouts && (
+              <Button onClick={() => void writeHandouts(noHandout, noHandout.length === 1 ? (noHandout[0].content?.title ?? noHandout[0].plan.title) : `${noHandout.length} topics`).then((ok) => ok && reload())} title="Notes and questions to do on paper or in Goodnotes, marked as you go. Full answers at the back.">
+                <FileText className="size-4" /> {noHandout.length === 1 ? 'Handout' : 'Handouts'}
+                {noHandout.length < written.length ? ` for ${noHandout.length} more` : ''}
               </Button>
             )}
             {!planning && written.length > 0 && !worksheets.length && !sheetJob && <AddWeekWorksheet courseId={c.id} weekId={w.id} topics={w.topics.length} />}
@@ -883,6 +893,8 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
   const go = useStore((s) => s.go)
   const job = useRunningJob('course_topic', 'topicId', t.id)
   const walkJob = useRunningJob('course_walkthrough', 'topicId', t.id)
+  const handoutJob = useRunningJob('course_handout', 'topicId', t.id)
+  const sheet = t.handout ? handoutProgress(t.handout) : null
   const walk = t.walkthrough
   const walkItem = (close: () => void) =>
     canWalk &&
@@ -1126,6 +1138,30 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
                 <Zap className="size-3.5" /> Add a quick review
               </Button>
             )}
+            {!t.handout && !handoutJob && !IS_MOBILE && (
+              <Button size="sm" variant="ghost" onClick={() => void writeHandouts([t], t.content?.title ?? t.plan.title).then((ok) => ok && reload())} title="Short notes and questions to do on paper or in Goodnotes, marked as you go. Full answers at the back.">
+                <FileText className="size-3.5" /> Add a handout
+              </Button>
+            )}
+          </div>
+        )}
+        {sheet && !handoutJob && (
+          <div className="flex basis-full flex-wrap items-center gap-2 sm:pl-13" data-topic-handout>
+            <FileText className="size-4 text-muted" />
+            <span className="text-[0.86rem] text-muted">
+              Handout · {sheet.right >= sheet.total ? 'all right' : `${sheet.right} of ${sheet.total} questions right`}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => go({ name: 'handout', topicId: t.id })}>
+              <Play className="size-3.5" /> {sheet.right >= sheet.total ? 'Go over it' : sheet.tried ? 'Carry on' : 'Open the handout'}
+            </Button>
+          </div>
+        )}
+        {handoutJob && (
+          <div className="basis-full sm:pl-13">
+            <div className="mb-2 flex items-center gap-1.5 text-[0.85rem] text-accent">
+              <FileText className="size-3.5" /> Writing its handout <Dots />
+            </div>
+            <JobLive job={handoutJob} />
           </div>
         )}
         {walk && !walkJob && (

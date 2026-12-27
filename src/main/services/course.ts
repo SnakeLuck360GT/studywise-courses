@@ -107,6 +107,7 @@ import { sameCourse } from '@shared/market'
 import { weekNumber } from '@shared/course'
 import { assertCanMerge, planMerge } from './contentCombine'
 import type { Walkthrough } from '@shared/walkthrough'
+import type { Handout } from '@shared/handout'
 import type { Cram } from '@shared/cram'
 import { adoptSetupExamples, hasExamples, testExamplesForAI } from './examples'
 import { codeRunner } from './codeRunner'
@@ -171,6 +172,7 @@ type TopicRow = {
   updated_at: string
   note_id: string | null
   walkthrough?: string | null
+  handout?: string | null
   struggling?: number | null
   level: string | null
   versions: string | null
@@ -219,6 +221,7 @@ const toTopic = (r: TopicRow, counts: Map<string, number>): Topic => ({
   level: rowLevel(r),
   levels: writtenLevels(r),
   walkthrough: json<Walkthrough | null>(r.walkthrough ?? null, null),
+  handout: json<Handout | null>(r.handout ?? null, null),
   struggling: !!r.struggling,
   updated_at: r.updated_at
 })
@@ -944,6 +947,7 @@ export async function mergeWeeks(
       )
       // Its coding walkthrough comes too, unless the topic has its own.
       if (t.row.walkthrough && !into.row.walkthrough) d.prepare('UPDATE topics SET walkthrough = ? WHERE id = ?').run(t.row.walkthrough, into.row.id)
+      if (t.row.handout && !into.row.handout) d.prepare('UPDATE topics SET handout = ? WHERE id = ?').run(t.row.handout, into.row.id)
       // Struggling with either copy is struggling with the topic.
       if (t.row.struggling && !into.row.struggling) d.prepare('UPDATE topics SET struggling = 1 WHERE id = ?').run(into.row.id)
       // Its recall cards are the merged topic's now; its saved notes are replaced by the merged topic's.
@@ -1237,6 +1241,7 @@ export async function updateWeekFrom(
     )
     // Its coding walkthrough comes too, unless yours has one (with where you've got to in it).
     if (t.walkthrough && !target.walkthrough) d.prepare('UPDATE topics SET walkthrough = ? WHERE id = ?').run(t.walkthrough, target.id)
+    if (t.handout && !target.handout) d.prepare('UPDATE topics SET handout = ? WHERE id = ?').run(t.handout, target.id)
     retag.run(target.id, t.id)
     d.prepare('DELETE FROM topics WHERE id = ?').run(t.id)
     if (t.note_id) repo.deleteNote(t.note_id)

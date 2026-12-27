@@ -11,6 +11,7 @@
 // Importing gives everything new ids, so importing twice gives two copies. Slide
 // figures aren't in the file: they're rendered again from the PDFs when shown.
 
+import { sharedHandout } from '@shared/handout'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname, join, relative, sep } from 'node:path'
@@ -138,10 +139,11 @@ function weekRows(weekId: string) {
   const files = (d.prepare('SELECT * FROM course_files WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map((f): Row & { path: string } => ({ ...f, path: zipPath(relative(courseDir, String(f.path))) }))
   // Your progress, which topics you marked as struggling with, and the link to your own copy of the notes stay with you.
   // Every level of detail a topic is written at goes, without your progress on it.
-  const topics = (d.prepare('SELECT * FROM topics WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map(({ walkthrough, struggling: _s, ...t }) => {
+  const topics = (d.prepare('SELECT * FROM topics WHERE week_id = ? ORDER BY position').all(weekId) as Row[]).map(({ walkthrough, handout, struggling: _s, ...t }) => {
     // Left out when there isn't one, so weeks without them look the same as before they existed (and don't count as changed).
     const walk = walkthroughWithoutProgress(walkthrough)
-    return { ...t, progress: '{}', note_id: null, versions: noProgress(t.versions), content: jsonWithoutAdded(t.content), plan: jsonWithoutAdded(t.plan, 'plan'), ...(walk ? { walkthrough: walk } : {}) }
+    const sheet = sharedHandout(handout)
+    return { ...t, progress: '{}', note_id: null, versions: noProgress(t.versions), content: jsonWithoutAdded(t.content), plan: jsonWithoutAdded(t.plan, 'plan'), ...(walk ? { walkthrough: walk } : {}), ...(sheet ? { handout: sheet } : {}) }
   })
   const cards = week.deck_id ? (d.prepare('SELECT * FROM cards WHERE deck_id = ? ORDER BY id').all(week.deck_id) as Row[]) : []
   return { week, course, courseDir, files, topics, cards }
@@ -445,6 +447,7 @@ export async function importWeek(
         progress: '{}',
         ...(tp.versions !== undefined ? { versions: noProgress(tp.versions) } : {}),
         walkthrough: walkthroughWithoutProgress(tp.walkthrough),
+        handout: sharedHandout(tp.handout),
         note_id: null,
         updated_at: t
       }))

@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { encode } from 'uqr'
-import { ArrowRight, Check, Copy, FileText, Pencil, Printer, QrCode, RefreshCw, Smartphone, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowRight, Check, FileText, Pencil, Printer, QrCode, Sparkles, Trash2, X } from 'lucide-react'
 import { COURSE_TEST_LEVELS, COURSE_TEST_LEVEL_INFO, sortWeeks, type CourseFull } from '@shared/course'
 import {
   WORKSHEET_COUNT,
   WORKSHEET_STYLES,
   WORKSHEET_STYLE_INFO,
   cleanWorksheetSetup,
-  worksheetLink,
   worksheetMarks,
   type WorksheetFull,
   type WorksheetPage as Page,
@@ -17,18 +15,19 @@ import {
   type WorksheetSubmission,
   type WorksheetSummary
 } from '@shared/worksheet'
-import type { CloudStatus } from '@shared/types'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { askText, confirmDialog } from '../lib/dialogs'
 import { useRunningJob } from '../lib/jobs'
-import { IS_MOBILE, IS_SITE, PHONE_UI, mobile } from '../lib/platform'
+import { IS_MOBILE, IS_SITE } from '../lib/platform'
 import { Shell, PageTitle } from '../components/Shell'
 import { JobLive } from '../components/JobLive'
 import { Markdown } from '../components/Markdown'
 import { ExampleBank, flushExampleSaves } from '../components/ExampleBank'
 import { ExamModelPick, lastExamModel } from '../components/ModelPick'
 import { HandIn, PageThumbs } from '../components/WorksheetHandIn'
+import { HandInCode, HandInStatus, useMarkingJob } from '../components/HandInPanel'
+import { QuestionHelp } from '../components/QuestionHelp'
 import { Button, Dots, Empty, Field, InfoTip, Input, Modal, Pill, Segmented, Select, Textarea, cx } from '../components/ui'
 
 // Worksheets: questions to do on paper, handed in as photos or a PDF from any
@@ -75,7 +74,7 @@ export function WorksheetsPage({ courseId }: { courseId: string }) {
         }
         title="Worksheets"
       >
-        Exam questions to work through on paper. Hand in photos of your working from any device and get them marked line by line.
+        Exam questions to work through on paper. Hand in photos or a PDF of your working and get it marked line by line.
       </PageTitle>
       <div className="flex flex-col gap-10 pb-10">
         {writing && (
@@ -111,7 +110,7 @@ export function WorksheetsPage({ courseId }: { courseId: string }) {
         {IS_SITE ? (
           !list.length && (
             <Empty icon={<FileText className="size-7" />} title="No worksheets yet">
-              <p>Make one in the Studywise app on your computer. Once it syncs, you can hand in your answers here.</p>
+              <p>Make one in the Studywise app on your computer. Once it syncs, you can read it here with your marks.</p>
             </Empty>
           )
         ) : (
@@ -226,50 +225,16 @@ export function WorksheetPage({ id }: { id: string }) {
   const [missing, setMissing] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
   const [qr, setQr] = useState(false)
-  const [handed, setHanded] = useState(false)
-  // Its code has been shown, so photos are on their way: look for them often (the usual sync is every minute), for up to 30 minutes.
-  const [expecting, setExpecting] = useState(false)
-  useEffect(() => {
-    if (qr) setExpecting(true)
-  }, [qr])
-  useEffect(() => {
-    if (!expecting || IS_MOBILE) return
-    const until = Date.now() + 30 * 60_000
-    const t = setInterval(() => {
-      if (Date.now() > until) return setExpecting(false)
-      void api.sync
-        .cloudStatus()
-        .then((s) => (s.on ? api.sync.cloudNow() : undefined))
-        .catch(() => {})
-    }, 10_000)
-    return () => clearInterval(t)
-  }, [expecting])
   const marks = useRef<HTMLDivElement>(null)
-  const latest = w?.submissions[0]?.id
-  const handedIn = w?.submissions.length ?? 0
-  const before = useRef(handedIn)
+  const of = { kind: 'worksheet' as const, id, block: null }
+  const job = useMarkingJob(of)
+  // Something's come in: nothing left to scan, and up to where the marks will be.
   useEffect(() => {
-    // One arrived: that's what we were looking for.
-    if (handedIn > before.current) (setExpecting(false), setQr(false))
-    before.current = handedIn
-  }, [handedIn])
-  // Just handed in: up to where the marks will be, once it's there.
-  useEffect(() => {
-    if (!handed || !latest) return
+    if (!job) return
+    setQr(false)
+    setPicked(null)
     marks.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-    setHanded(false)
-  }, [handed, latest])
-  // Handed in here on a phone or the website: the marks come from the computer, so look for them often while you wait.
-  const waiting = !!w?.submissions[0] && !w.submissions[0].result && !w.submissions[0].error
-  useEffect(() => {
-    if (!waiting || !IS_MOBILE) return
-    const until = Date.now() + 10 * 60_000
-    const t = setInterval(() => {
-      if (Date.now() > until) clearInterval(t)
-      else if (!document.hidden) void mobile().sync.now().catch(() => {})
-    }, 10_000)
-    return () => clearInterval(t)
-  }, [waiting])
+  }, [job?.id])
   const [printing, setPrinting] = useState(false)
   useEffect(() => {
     let live = true
@@ -282,15 +247,20 @@ export function WorksheetPage({ id }: { id: string }) {
     }
   }, [id, version])
 
-  if (missing && !w) return <NotHere id={id} />
+  if (missing && !w) return <NotHere />
   if (!w) return null
   const go1 = w.submissions.find((s) => s.id === picked) ?? w.submissions[0]
   const update = (s: WorksheetSubmission) => {
     setW({ ...w, submissions: w.submissions.map((x) => (x.id === s.id ? s : x)) })
   }
-  const handIn = <HandIn worksheetId={w.id} again={w.submissions.length > 0} onPhone={PHONE_UI ? undefined : () => setQr(true)} onDone={() => (setPicked(null), setHanded(true))} />
+  // It's marked by this computer's Claude, so that's where it's handed in: here, or through its code.
+  const handIn = IS_MOBILE ? (
+    <p className="text-[0.92rem] text-muted">To hand in your answers, open this worksheet in Studywise on your computer and scan its code.</p>
+  ) : (
+    <HandIn of={of} again={w.submissions.length > 0} onPhone={() => setQr(true)} onDone={() => setPicked(null)} />
+  )
   const remove = async () => {
-    if (!(await confirmDialog('Delete this worksheet?', 'Its questions, the photos you handed in and your marks go, on every device.', { confirmText: 'Delete', danger: true }))) return
+    if (!(await confirmDialog('Delete this worksheet?', 'Its questions and your marks go, on every device.', { confirmText: 'Delete', danger: true }))) return
     await api.courses.deleteWorksheet({ id: w.id })
     useStore.getState().bump()
     go({ name: 'worksheets', courseId: w.course_id })
@@ -310,9 +280,9 @@ export function WorksheetPage({ id }: { id: string }) {
         title={w.name}
         actions={
           <>
-            {!PHONE_UI && (
+            {!IS_MOBILE && (
               <Button onClick={() => setQr(true)}>
-                <QrCode className="size-4" /> Hand in on phone
+                <QrCode className="size-4" /> Hand in from phone or iPad
               </Button>
             )}
             {(!IS_MOBILE || IS_SITE) && (
@@ -332,56 +302,35 @@ export function WorksheetPage({ id }: { id: string }) {
         {plural(w.questions.length, 'question')} · {plural(worksheetMarks(w), 'mark')}. Do it on paper, then hand in your working.
       </PageTitle>
       <div className="flex flex-col gap-8 pb-10">
-        {/* On a phone you're here to hand in: that comes first. */}
-        {PHONE_UI && !go1 && handIn}
-        {go1 && (
-          <div ref={marks} className="scroll-mt-20">
-            <Marked key={go1.id} s={go1} all={w.submissions} onPick={setPicked} />
-          </div>
-        )}
+        <div ref={marks} className="flex scroll-mt-20 flex-col gap-4 empty:hidden">
+          {!IS_MOBILE && <HandInStatus of={of} />}
+          {go1 && <Marked key={go1.id} s={go1} all={w.submissions} onPick={setPicked} />}
+        </div>
         <ol className="flex flex-col gap-4" aria-label="Questions">
           {w.questions.map((q, i) => (
-            <Question key={i} n={i + 1} q={q} s={go1?.result ? go1 : null} i={i} onMark={update} />
+            <Question key={i} sheet={w.id} n={i + 1} q={q} s={go1?.result ? go1 : null} i={i} onMark={update} />
           ))}
         </ol>
-        {(!PHONE_UI || go1) && handIn}
+        {handIn}
       </div>
-      <PhoneCode id={w.id} open={qr} onClose={() => setQr(false)} />
+      <Modal open={qr} onClose={() => setQr(false)} title="Hand in from your phone or iPad">
+        <HandInCode of={of} size={232} help="Scan it, then send photos or a PDF of your working. No app or signing in. They come to this computer, get marked, and are deleted." />
+      </Modal>
       {printing && <PrintSheet w={w} onDone={() => setPrinting(false)} />}
     </Shell>
   )
 }
 
-/** A link opened before the worksheet has synced to this device. */
-function NotHere({ id }: { id: string }) {
+/** Deleted, or not synced to this device yet. */
+function NotHere() {
   const go = useStore((s) => s.go)
-  const [busy, setBusy] = useState(false)
-  const sync = async () => {
-    setBusy(true)
-    try {
-      const s = await mobile().sync.now()
-      if (s.error) toast(s.error, 'bad')
-      useStore.getState().bump()
-    } finally {
-      setBusy(false)
-    }
-  }
   return (
     <Shell>
-      <Empty icon={<FileText className="size-7" />} title="This worksheet isn’t here yet">
-        <p>
-          {IS_MOBILE
-            ? 'It shows up as soon as your library has synced to this device. If it doesn’t, check you’re signed in to the same account as your computer, with cloud sync on.'
-            : 'It may have been deleted, or hasn’t synced to this computer yet.'}
-        </p>
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {IS_MOBILE && (
-            <Button variant="primary" loading={busy} onClick={() => void sync()}>
-              <RefreshCw className="size-4" /> Sync now
-            </Button>
-          )}
-          <Button onClick={() => go({ name: 'courses' })}>Go to Courses</Button>
-        </div>
+      <Empty icon={<FileText className="size-7" />} title="This worksheet isn’t here">
+        <p>It may have been deleted, or hasn’t synced to this device yet.</p>
+        <Button className="mt-4" onClick={() => go({ name: 'courses' })}>
+          Go to Courses
+        </Button>
       </Empty>
     </Shell>
   )
@@ -404,7 +353,7 @@ function Marked({ s, all, onPick }: { s: WorksheetSubmission; all: WorksheetSubm
     }
   }
   const remove = async () => {
-    if (!(await confirmDialog('Delete this go?', 'Its photos and marks go, on every device.', { confirmText: 'Delete', danger: true }))) return
+    if (!(await confirmDialog('Delete this go?', 'Its marks go, on every device.', { confirmText: 'Delete', danger: true }))) return
     await api.courses.deleteWorksheetGo({ submissionId: s.id })
     useStore.getState().bump()
   }
@@ -467,7 +416,7 @@ function Marked({ s, all, onPick }: { s: WorksheetSubmission; all: WorksheetSubm
       {r?.overall && <Markdown className="mt-4">{r.overall}</Markdown>}
       {s.note && <p className="mt-3 text-[0.88rem] text-muted">Your note: {s.note}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button
+        {s.pages > 0 && <Button
           size="sm"
           onClick={() =>
             pages
@@ -480,8 +429,8 @@ function Marked({ s, all, onPick }: { s: WorksheetSubmission; all: WorksheetSubm
           aria-expanded={!!pages}
         >
           {pages ? 'Hide your pages' : `Your pages (${s.pages})`}
-        </Button>
-        {!IS_SITE && !job && !offline && s.here >= s.pages && (
+        </Button>}
+        {!IS_SITE && !job && !offline && s.pages > 0 && s.here >= s.pages && (
           <Button size="sm" variant={r ? 'ghost' : 'primary'} loading={starting} onClick={() => void mark()}>
             {r ? 'Mark it again' : s.error ? 'Try again' : 'Mark it now'}
           </Button>
@@ -499,7 +448,7 @@ function Marked({ s, all, onPick }: { s: WorksheetSubmission; all: WorksheetSubm
   )
 }
 
-function Question({ n, q, s, i, onMark }: { n: number; q: WorksheetQuestion; s: WorksheetSubmission | null; i: number; onMark: (s: WorksheetSubmission) => void }) {
+function Question({ sheet, n, q, s, i, onMark }: { sheet: string; n: number; q: WorksheetQuestion; s: WorksheetSubmission | null; i: number; onMark: (s: WorksheetSubmission) => void }) {
   const [answer, setAnswer] = useState(false)
   const m = s?.result?.marks[i]
   const flip = async (k: number) => {
@@ -544,9 +493,12 @@ function Question({ n, q, s, i, onMark }: { n: number; q: WorksheetQuestion; s: 
           )}
         </div>
       )}
-      <button type="button" className="mt-4 text-[0.88rem] font-medium text-accent hover:underline" aria-expanded={answer} onClick={() => setAnswer(!answer)}>
-        {answer ? 'Hide the answer' : 'Show the answer'}
-      </button>
+      <div className="mt-4 flex flex-wrap items-start gap-2">
+        <QuestionHelp kind="worksheet" id={sheet} index={i} handedIn={!!m} />
+        <Button size="sm" variant="ghost" aria-expanded={answer} onClick={() => setAnswer(!answer)}>
+          {answer ? 'Hide the answer' : 'Show the answer'}
+        </Button>
+      </div>
       {answer && (
         <div className="mt-3 rounded-lg bg-surface-2 p-4">
           <Markdown>{q.answer}</Markdown>
@@ -566,59 +518,9 @@ function Question({ n, q, s, i, onMark }: { n: number; q: WorksheetQuestion; s: 
 }
 
 // ---------------------------------------------------------------------------
-// Opening it on a phone, and on paper
+// On paper
 
-/** A QR code, dark on white whatever the theme (phones read it either way round, but not all of them). */
-function Qr({ text, size, label }: { text: string; size: number; label: string }) {
-  const { path, n } = useMemo(() => {
-    const { data } = encode(text, { ecc: 'M', border: 2 })
-    return { n: data.length, path: data.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x} ${y}h1v1h-1z`] : []))).join('') }
-  }, [text])
-  return (
-    <svg viewBox={`0 0 ${n} ${n}`} width={size} height={size} role="img" aria-label={label} shapeRendering="crispEdges" className="rounded-lg">
-      <rect width={n} height={n} fill="#fff" />
-      <path d={path} fill="#000" />
-    </svg>
-  )
-}
-
-function PhoneCode({ id, open, onClose }: { id: string; open: boolean; onClose: () => void }) {
-  const go = useStore((s) => s.go)
-  const [cloud, setCloud] = useState<CloudStatus | null>(null)
-  const link = worksheetLink(id)
-  useEffect(() => {
-    if (open && !IS_MOBILE) void api.sync.cloudStatus().then(setCloud).catch(() => {})
-  }, [open])
-  const off = !IS_MOBILE && cloud?.on === false
-  return (
-    <Modal open={open} onClose={onClose} title="Hand in on your phone">
-      <div className="flex flex-col items-center gap-4 text-center">
-        <Qr text={link} size={232} label="QR code that opens this worksheet on your phone" />
-        <p className="max-w-sm text-[0.92rem] text-muted">Scan it with your phone’s camera. It opens on the Studywise website, so there’s no app to install: sign in with your Studywise account and add photos or a PDF of your working. The marks show up on both.</p>
-        {off && (
-          <div className="w-full rounded-lg bg-warn-soft px-4 py-3 text-left text-[0.9rem]">
-            Cloud sync is off, so your phone can’t see this worksheet through the link yet.
-            <Button size="sm" className="mt-2" onClick={() => (onClose(), go({ name: 'settings', tab: 'phone' }))}>
-              Turn on cloud sync
-            </Button>
-          </div>
-        )}
-        <Button
-          onClick={() =>
-            void navigator.clipboard
-              .writeText(link)
-              .then(() => toast('Link copied', 'good'))
-              .catch(() => toast('Couldn’t copy the link', 'bad'))
-          }
-        >
-          <Copy className="size-4" /> Copy the link
-        </Button>
-      </div>
-    </Modal>
-  )
-}
-
-/** The worksheet on paper: room to work under each question, and its QR code to hand it in. Only the printer sees it. */
+/** The worksheet on paper: room to work under each question. Only the printer sees it. */
 function PrintSheet({ w, onDone }: { w: WorksheetFull; onDone: () => void }) {
   const done = useRef(onDone)
   done.current = onDone
@@ -640,9 +542,8 @@ function PrintSheet({ w, onDone }: { w: WorksheetFull; onDone: () => void }) {
           <div>
             {w.course_name} · {plural(worksheetMarks(w), 'mark')}
           </div>
-          <div className="mt-3">Number your answers and show your working. Scan the code to hand it in.</div>
+          <div className="mt-3">Number your answers and show your working. To hand it in, open it in Studywise and scan its code.</div>
         </div>
-        <Qr text={worksheetLink(w.id)} size={104} label="QR code to hand it in" />
       </header>
       {w.questions.map((q, i) => (
         <div key={i} className="print-question">

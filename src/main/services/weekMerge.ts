@@ -182,6 +182,8 @@ export async function mergeWeekZips(
           contents: mergeLevels(into.topic.contents, t.topic.contents)
         }
         into.writtenWith = { ...t.writtenWith, ...into.writtenWith }
+        // Its handout: the first copy that has one.
+        if (!into.row.handout && t.row.handout) into.row = { ...into.row, handout: t.row.handout }
         if (!into.topic.contents[into.level]) into.level = t.level
         topicId.set(String(t.row.id), into.id)
       } else {

@@ -31,6 +31,9 @@ const addCard = (db: Database.Database, id: string, deck: string, front = id) =>
 const fronts = (db: Database.Database) => (db.prepare('SELECT id, front FROM cards ORDER BY id').all() as { id: string; front: string }[]).map((c) => `${c.id}:${c.front}`)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/** Take out what migration 32 added, so it can run again. */
+const unmove32 = (db: Database.Database) => db.exec('DROP TABLE handin_pages; DROP TABLE handins; DROP TABLE drops; DROP TABLE prints; ALTER TABLE topics DROP COLUMN handout')
+
 describe('sync engine', () => {
   it('records writes through triggers, but not while applying', () => {
     const db = open()
@@ -286,6 +289,7 @@ describe('sync engine', () => {
     await sync()
     // The phone's library as a version before migration 27 left it, moved up to 30 since: synced, but no record of having caught up.
     phone.exec("DELETE FROM sync_meta WHERE key = 'caught_up'")
+    unmove32(phone)
     phone.pragma('user_version = 30')
     await sleep(5)
     phone.prepare("UPDATE cards SET back = 'touched before updating' WHERE id = 'c2'").run()
@@ -303,6 +307,7 @@ describe('sync engine', () => {
   it('leaves a library that never fetched from anyone as it was (a computer phones sync with)', () => {
     const db = open()
     db.prepare("INSERT INTO sync_peers (id, name, last_sync, created_at) VALUES ('phone', 'Phone', ?, ?)").run(T, T)
+    unmove32(db)
     db.pragma('user_version = 30')
     migrate(db)
     expect(db.prepare("SELECT value FROM sync_meta WHERE key = 'caught_up'").get()).toBeUndefined()

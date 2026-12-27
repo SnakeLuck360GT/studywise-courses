@@ -17,6 +17,7 @@
 // file names of figures) is the same string, so one pass over the JSON with
 // an old→new map rewrites them all.
 
+import { sharedHandout } from '@shared/handout'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, normalize, relative, sep } from 'node:path'
@@ -80,7 +81,7 @@ export async function exportLibrary(file: string, opts: { includeProgress: boole
     for (const t of ['worksheet_submissions', 'worksheet_pages'] as const) tables[t] = d.prepare(`SELECT * FROM ${t}`).all() as Row[]
   } else {
     // A fresh start: every topic unstarted.
-    tables.topics = tables.topics.map((t) => ({ ...t, progress: '{}' }))
+    tables.topics = tables.topics.map((t) => ({ ...t, progress: '{}', handout: sharedHandout(t.handout) }))
   }
   // Course files are stored relative to their course folder, so paths work anywhere.
   tables.course_files = tables.course_files.map((f) => ({ ...f, path: zipPath(relative(join(paths.courses, String(f.course_id)), String(f.path))) }))

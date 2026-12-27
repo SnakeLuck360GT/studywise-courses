@@ -34,6 +34,7 @@ test('quitting mid-session opens on home with Continue', async () => {
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  await win.getByRole('button', { name: 'Let’s go' }).click()
 
   await win.getByRole('button', { name: /New deck/ }).first().click()
   await win.locator('[data-modal] input').fill('Optics')

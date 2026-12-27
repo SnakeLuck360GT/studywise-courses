@@ -94,6 +94,7 @@ export function siteHandlers(emit: (ev: unknown) => void): Record<string, Fn> {
     'market.notNow': (i: { id: string }) => marketTasks.notNow(i.id),
     // Your published weeks: taking one down, and which courses and weeks are kept off the marketplace.
     'market.remove': (i: { id: string }) => market.remove(i.id),
+    'market.setHandouts': (i: { courseId: string; on: boolean }) => market.setHandouts(i.courseId, i.on),
     'market.setNoContent': (i: { courseId: string; number: number; on: boolean }) => market.setNoContent(i.courseId, i.number, i.on),
     'courses.setVisibility': (i: { courseId: string; private: boolean }) => market.setCourseVisibility(i.courseId, i.private),
     'courses.setWeekVisibility': (i: { weekId: string; private: boolean }) => market.setWeekVisibility(i.weekId, i.private),

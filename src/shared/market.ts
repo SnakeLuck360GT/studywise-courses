@@ -35,6 +35,8 @@ export interface MarketTopic {
   sections: string[]
   /** Levels of detail it's written at (standard, revision, deep); empty if only planned. */
   levels: string[]
+  /** It has a handout, which comes with it. */
+  handout?: boolean
 }
 
 export interface MarketWeek {
@@ -126,6 +128,8 @@ export interface MarketCourse {
   mine: boolean
   /** Week numbers a marketplace admin marked as having no content (no lectures), like reading week. Missing from older marketplaces. */
   noContent?: number[]
+  /** Every topic here should have a handout: writing them is given out as tasks. */
+  handouts?: boolean
 }
 
 export interface MarketCourseFull extends MarketCourse {
@@ -426,10 +430,14 @@ export function weekRanges(ns: number[]): string {
  * Studywise but haven't written). "write": the unwritten topics of a week
  * that's on the marketplace. "walk": a coding walkthrough for a week that's on
  * the marketplace (written by someone with usage to spare, and added to it).
+ * "hand": a handout for one topic of a published week, given out as tasks on
+ * the courses that have handouts (nobody asks for these).
  */
 export interface WeekRequest {
   id: string
-  kind: 'week' | 'write' | 'walk'
+  kind: 'week' | 'write' | 'walk' | 'hand'
+  /** "hand": the topic whose handout it is. */
+  topic?: string
   /** The marketplace course, once there is one. */
   courseId: string | null
   course: string
@@ -495,12 +503,14 @@ export interface MarketTask {
 export const REQUESTS_DELIVERED_SETTING = 'market.requestsDelivered'
 
 /** "Week 4 of COMP23311", "the rest of Week 2 of Optics 301", "a coding walkthrough for Week 3 of Python 101". */
-export function requestTitle(r: Pick<WeekRequest, 'kind' | 'label' | 'course'>): string {
+export function requestTitle(r: Pick<WeekRequest, 'kind' | 'label' | 'course' | 'topic'>): string {
+  if (r.kind === 'hand') return `the handout for ${r.topic ?? 'a topic'} (${r.label} of ${r.course})`
   return r.kind === 'write' ? `the rest of ${r.label} of ${r.course}` : r.kind === 'walk' ? `a coding walkthrough for ${r.label} of ${r.course}` : `${r.label} of ${r.course}`
 }
 
 /** What a request makes, short: "Week 4", "the rest of Week 2", "a coding walkthrough for Week 3". partial: made partway, so the rest. */
-export function requestWhat(r: Pick<WeekRequest, 'kind' | 'label' | 'partial'>): string {
+export function requestWhat(r: Pick<WeekRequest, 'kind' | 'label' | 'partial' | 'topic'>): string {
+  if (r.kind === 'hand') return `the handout for ${r.topic ?? r.label}`
   return r.kind === 'walk' ? `a coding walkthrough for ${r.label}` : r.kind === 'write' || r.partial ? `the rest of ${r.label}` : r.label
 }
 

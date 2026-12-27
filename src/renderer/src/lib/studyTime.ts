@@ -7,7 +7,7 @@ import { useStore, type Route } from './store'
 // about once a minute. Shown on the home page.
 
 /** Pages that count as studying: learning and reviewing, notes, tests (end-of-week and end-of-course, with going over them), cram papers and coding walkthroughs. */
-const STUDY_TIME_ROUTES: ReadonlySet<Route['name']> = new Set<Route['name']>(['topic', 'flashcards', 'learn', 'notes', 'weektest', 'coursetest', 'cram', 'worksheet', 'walkthrough'])
+const STUDY_TIME_ROUTES: ReadonlySet<Route['name']> = new Set<Route['name']>(['topic', 'flashcards', 'learn', 'notes', 'weektest', 'coursetest', 'cram', 'worksheet', 'handout', 'walkthrough'])
 const TICK_SECONDS = 15
 const SAVE_EVERY_SECONDS = 60
 /** No key, click, scroll or touch for this long and you're taken to be away. */

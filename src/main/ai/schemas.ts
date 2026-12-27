@@ -15,6 +15,7 @@ import { AiWalkthrough, CodeReviewOut } from '@shared/walkthrough'
 import { DeckRefactorOut } from '@shared/refactor'
 import { AiCodeTest } from '@shared/codeTest'
 import { AiWorksheet, AiWorksheetMark } from '@shared/worksheet'
+import { AiHandout } from '@shared/handout'
 
 /** Output schemas for json presets. These live in code and are always appended,
  * so editing a prompt can change behaviour but never break parsing. */
@@ -45,6 +46,8 @@ export const TASK_SCHEMAS: Partial<Record<TaskId, z.ZodType>> = {
   course_code_test: AiCodeTest,
   course_worksheet: AiWorksheet,
   course_worksheet_mark: AiWorksheetMark,
+  course_handout: AiHandout,
+  course_handout_mark: AiWorksheetMark,
   course_code_review: CodeReviewOut
 }
 

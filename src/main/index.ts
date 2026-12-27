@@ -21,6 +21,7 @@ import { startMarketLive, stopMarketLive } from './services/marketLive'
 import { sendExistingCourseTests } from './services/market'
 import { setCatchUp } from './services/catchUp'
 import { markWaiting } from './services/worksheetMarking'
+import { startHandIns, stopHandIns } from './services/handins'
 import { startMakeNudges } from './services/makeNudge'
 import { requestTitle, type MakeNudge } from '@shared/market'
 import { activeProvider } from './ai/models'
@@ -347,6 +348,8 @@ app.whenReady().then(async () => {
   startMarketLive({ onReady: (requests) => broadcast({ type: 'market:ready', requests }) })
   // Worksheets handed in while the app was closed (or cut off part way through marking).
   setTimeout(markWaiting, 8000)
+  setTimeout(startHandIns, 8000)
+  app.on('before-quit', stopHandIns)
   // End-of-course tests written before they went up automatically: sent up once, a little after launch.
   setTimeout(() => {
     sendExistingCourseTests().catch((e) => console.error('[market] sending course tests', e))

@@ -20,7 +20,7 @@ const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`
 /** What making it will take of your 5-hour limit: what's left to write, or a typical week of yours when nobody has planned it yet. */
 export function requestEstimate(r: Pick<WeekRequest, 'toWrite'> & { kind?: WeekRequest['kind'] }, rate: UsageRate | null): string | null {
   // A coding walkthrough is one AI call, not topics: no estimate from writing.
-  if (!rate || r.kind === 'walk') return null
+  if (!rate || r.kind === 'walk' || r.kind === 'hand') return null
   const sections = r.toWrite?.sections ?? rate.typicalWeekSections
   if (!sections) return null
   return `${usageText(sections * rate.perSection)}${r.toWrite ? '' : ' for a typical week'}`
@@ -31,6 +31,7 @@ function materialText(r: WeekRequest): string {
   if (r.partial && r.toWrite) return `Made partway by ${(r.partBy ?? []).join(', ')}: ${plural(r.toWrite.topics, 'topic')} left to write`
   if (r.kind === 'write') return r.toWrite ? `${plural(r.toWrite.topics, 'topic')} left to write` : 'Topics left to write'
   if (r.kind === 'walk') return 'A coding walkthrough for this week, written from its notes and slides: one AI call'
+  if (r.kind === 'hand') return 'Aims, short notes and questions with full answers, written from the topic’s notes: one AI call'
   if (r.plan) return `Planned already (${plural(r.plan.topics, 'topic')}), nothing written`
   if (r.files.length) return `${plural(r.files.length, 'file')} to make it from`
   return 'No slides yet: add them if you have them'
@@ -130,7 +131,8 @@ export function TaskBanner() {
         <div className="text-[0.8rem] font-medium text-accent">Today’s task</div>
         <div className="font-semibold">Make {requestTitle(r)}</div>
         <div className="text-[0.88rem] text-muted">
-          {r.votes === 1 ? 'Someone asked for it' : `${r.votes} people asked for it`} · {materialText(r)}
+          {r.kind === 'hand' ? '' : `${r.votes === 1 ? 'Someone asked for it' : `${r.votes} people asked for it`} · `}
+          {materialText(r)}
           {estimate && (
             <span title={`From what writing has taken you before${guessNote(rate)}`}>
               {' '}
@@ -377,7 +379,7 @@ function RequestRow({ r, rate, onChange }: { r: WeekRequest; rate: UsageRate | n
         </button>
         <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           <div className="font-semibold">
-            {r.kind === 'write' ? `The rest of ${r.label}` : r.kind === 'walk' ? `Coding walkthrough for ${r.label}` : r.label}
+            {r.kind === 'write' ? `The rest of ${r.label}` : r.kind === 'walk' ? `Coding walkthrough for ${r.label}` : r.kind === 'hand' ? `Handout for ${r.topic}` : r.label}
             {(r.kind === 'write' || r.kind === 'walk') && r.weekAuthor && <span className="ml-2 text-[0.86rem] font-normal text-muted">by {r.weekAuthor}</span>}
           </div>
           <div className="text-[0.86rem] text-muted">
@@ -561,7 +563,7 @@ function AskDialog({ open, onClose, onAsked, course: fixed }: { open: boolean; o
  * people have asked for (vote with a click), and which nobody has (ask with a
  * click). Week 6 is reading week.
  */
-export function WeekStrip({ course, weeks, onChange }: { course: { id: string; name: string; noContent?: number[] }; weeks: MarketWeek[]; onChange?: () => void }) {
+export function WeekStrip({ course, weeks, onChange }: { course: { id: string; name: string; noContent?: number[]; handouts?: boolean }; weeks: MarketWeek[]; onChange?: () => void }) {
   const version = useStore((s) => s.version)
   const [requests, setRequests] = useState<WeekRequest[]>([])
   const [asking, setAsking] = useState(false)
@@ -613,6 +615,18 @@ export function WeekStrip({ course, weeks, onChange }: { course: { id: string; n
               ? `${plural(missing.length, 'week')} not here yet. Click one to ask for it, or to vote for it if someone has.`
               : 'Every teaching week is here.'}
         </span>
+        {admin && (
+          <Toggle
+            checked={!!course.handouts}
+            onChange={(on) =>
+              void api.market
+                .setHandouts({ courseId: course.id, on })
+                .then(() => (toast(on ? 'Every topic here now needs a handout. They’re given out as daily tasks.' : 'Handouts for this course aren’t given out as tasks any more.', 'good'), onChange?.()))
+                .catch((e) => toast(errorText(e), 'bad'))
+            }
+            label="Handout course"
+          />
+        )}
         {admin && (
           <Button size="sm" variant={marking ? 'primary' : 'ghost'} onClick={() => setMarking(!marking)} title="Admins: mark weeks of this course that have no content">
             {marking ? 'Done' : 'Mark weeks with no content'}

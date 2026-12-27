@@ -18,7 +18,7 @@ interface Ask {
    * levels of detail, with optional instructions; "weektest" picks a test's
    * difficulty, with optional instructions.
    */
-  kind: 'text' | 'confirm' | 'choose' | 'plan' | 'write' | 'levels' | 'weektest' | 'pick'
+  kind: 'text' | 'confirm' | 'choose' | 'plan' | 'write' | 'levels' | 'weektest' | 'pick' | 'instructions'
   message?: string
   /** For "levels": the levels there are to pick from, with a note on each (how many topics have it). */
   only?: NoteLevel[]
@@ -49,6 +49,10 @@ const useDialog = create<{ ask: Ask | null; set: (a: Ask | null) => void }>((set
 
 export function askText(title: string, opts: { label?: string; initial?: string; confirmText?: string } = {}): Promise<string | null> {
   return new Promise((resolve) => useDialog.getState().set({ title, kind: 'text', ...opts, resolve }))
+}
+/** Just optional instructions, before Claude writes something. '' when none are typed; null when cancelled. */
+export function askInstructions(title: string, opts: { message?: string; placeholder?: string; confirmText?: string } = {}): Promise<string | null> {
+  return new Promise((resolve) => useDialog.getState().set({ title, kind: 'instructions', ...opts, resolve }))
 }
 export function confirmDialog(title: string, message?: string, opts: { confirmText?: string; danger?: boolean } = {}): Promise<boolean> {
   return new Promise((resolve) => useDialog.getState().set({ title, kind: 'confirm', message, ...opts, resolve: (v) => resolve(v !== null) }))
@@ -424,6 +428,7 @@ export function DialogHost() {
       localStorage.setItem(PLAN_TEST_KEY, JSON.stringify({ ...lastPlanTest(), level: testLevel }))
       return close(JSON.stringify({ difficulty: testLevel, instructions: value.trim() }))
     }
+    if (ask.kind === 'instructions') return close(value.trim())
     close(ask.kind === 'confirm' ? 'ok' : value.trim())
   }
   const many = ask.kind === 'write' && levels.length > 1
@@ -508,7 +513,7 @@ export function DialogHost() {
             <ExamModelPick kind="week" />
           </>
         )}
-        {(ask.kind === 'plan' || ask.kind === 'write' || ask.kind === 'weektest') && (
+        {(ask.kind === 'plan' || ask.kind === 'write' || ask.kind === 'weektest' || ask.kind === 'instructions') && (
           <label className="flex flex-col gap-1.5">
             <span className="text-[0.84rem] font-medium text-ink/80">Your instructions (optional)</span>
             <Textarea

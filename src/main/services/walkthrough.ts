@@ -75,7 +75,7 @@ async function weekSource(weekId: string, courseId: string): Promise<{ source: s
 }
 
 /** One topic's own material: the pages and parts of the week's files it uses, or its written notes. */
-async function topicSource(t: Topic, work: string): Promise<{ source: string; attach: string[]; names: string[] }> {
+export async function topicSource(t: Topic, work: string): Promise<{ source: string; attach: string[]; names: string[] }> {
   const files = listFiles(t.course_id).filter((f) => f.week_id === t.week_id && existsSync(f.path))
   if (files.length) {
     const r = await topicSources(files, t.plan, work)

@@ -57,6 +57,8 @@ import * as library from './library'
 import { paths } from './paths'
 import { getUsage } from './usage'
 import * as syncServer from './sync/server'
+import * as handouts from './services/handouts'
+import * as handins from './services/handins'
 import * as syncLink from './sync/link'
 import * as syncCloud from './sync/cloud'
 import {
@@ -96,6 +98,8 @@ const none = z.undefined().or(z.null()).or(z.object({}).strict()).optional()
 const id = z.string().min(1)
 /** The model picked for writing one exam; none: the task's usual one. */
 const examModel = z.enum(['opus', 'sonnet']).optional()
+/** What's being handed in: a question of a topic's handout (block), all of it (null), or a worksheet. */
+const handInFor = z.object({ kind: z.enum(['handout', 'worksheet']), id, block: z.number().int().min(0).max(1000).nullable() })
 /** What you pick for an end-of-course test, and Claude's plan for it (as you've changed it). */
 const courseTestSetup = z.object({
   kinds: z.array(z.enum(COURSE_TEST_KINDS)).max(3),
@@ -733,10 +737,62 @@ export const handlers = {
       market.queueCourseTests(courseId)
     }),
     worksheetPages: h(z.object({ submissionId: id }), (i) => worksheets.submissionPages(i.submissionId)),
-    handInWorksheet: h(z.object({ id, note: z.string().max(2000).default(''), pages: z.array(z.object({ name: z.string().max(300), data: z.string().max(MAX_PAGE_CHARS) })).min(1).max(MAX_PAGES) }), (i) => {
-      const s = worksheets.handIn(i.id, i)
-      markWaiting()
-      return s
+    /** Write a topic's handout (or several topics', a job each). */
+    writeHandouts: h(z.object({ topicIds: z.array(id).min(1).max(60), instructions: z.string().max(4000).default('') }), (i) =>
+      i.topicIds.map((topicId) => {
+        const t = course.getTopic(topicId)
+        return startJob('course_handout', `Handout: ${handouts.topicTitle(t)}`, async (ctx) => {
+          const r = await handouts.writeHandout(topicId, ctx, i.instructions)
+          // Into the same week on the marketplace, when its topic has none.
+          void market.shareHandout(topicId).catch((e) => console.warn(`Couldn’t put the handout on the marketplace: ${(e as Error).message}`))
+          return r
+        })
+      })
+    ),
+    deleteHandout: h(z.object({ topicId: id }), (i) => handouts.deleteHandout(i.topicId)),
+    setHandoutMark: h(z.object({ topicId: id, block: z.number().int().min(0).max(1000), got: z.array(z.number().int().min(0)).max(WORKSHEET_MARKS_MAX) }), (i) => handouts.setHandoutMark(i.topicId, i.block, i.got)),
+    resetHandout: h(z.object({ topicId: id }), (i) => handouts.resetHandout(i.topicId)),
+    /** A tutor for one question of a handout or worksheet (a conversation, streamed). */
+    questionHelp: h(
+      z.object({
+        kind: z.enum(['handout', 'worksheet']),
+        id,
+        index: z.number().int().min(0).max(1000),
+        ask: z.string().min(1).max(4000),
+        history: z.array(z.object({ role: z.enum(['me', 'tutor']), content: z.string().max(20_000) })).max(40).default([]),
+        streamId
+      }),
+      (i, c) => handouts.questionHelp({ kind: i.kind, id: i.id, index: i.index }, i.ask, i.history, c.stream(i.streamId) ?? (() => {}))
+    ),
+    /** The temporary upload page for a question, a whole handout or a worksheet: what its QR code opens. */
+    openHandIn: h(handInFor, (i) => handins.openDrop(i)),
+    handInState: h(handInFor, (i) => handins.handInState(i)),
+    /** Hand in photos or a PDF on this computer instead. */
+    handIn: h(handInFor.extend({ note: z.string().max(2000).default(''), pages: z.array(z.object({ name: z.string().max(300), data: z.string().max(MAX_PAGE_CHARS) })).min(1).max(MAX_PAGES) }), (i) => handins.submitHandIn(i, i)),
+    markHandIn: h(z.object({ id }), (i) => handins.startMarkingHandIn(i.id)),
+    deleteHandIn: h(z.object({ id }), (i) => handins.deleteHandIn(i.id)),
+    /** Each question's lasting code, for the handout's PDF. */
+    handoutCodes: h(z.object({ topicId: id }), (i) => handins.printCodes(i.topicId)),
+    /** What the window has laid out to print, as an A4 PDF: saved where you pick, or put on the upload page for an iPad to open. */
+    handoutPdf: h(z.object({ topicId: id, name: z.string().min(1).max(200), footer: z.string().max(300), to: z.enum(['file', 'ipad']) }), async (i, ctx) => {
+      const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+      // The page margins show the window's own colour: white while this is made (it's behind everything on screen).
+      const win = winOf(ctx)
+      const colour = win?.getBackgroundColor()
+      win?.setBackgroundColor('#ffffff')
+      const pdf = await ctx.sender.printToPDF({
+        pageSize: 'A4',
+        printBackground: true,
+        displayHeaderFooter: true,
+        headerTemplate: '<span></span>',
+        footerTemplate: `<div style="width:100%;margin:0 0.7in;display:flex;justify-content:space-between;font:9px Arial,sans-serif;color:#000"><i>${esc(i.footer)}</i><span class="pageNumber"></span></div>`,
+        margins: { top: 0.6, bottom: 0.75, left: 0.7, right: 0.7 }
+      }).finally(() => colour && win && !win.isDestroyed() && win.setBackgroundColor(colour))
+      if (i.to === 'ipad') return handins.sendSheet({ kind: 'handout', id: i.topicId, block: null }, pdf)
+      const file = await pickSave(win, `${safeName(i.name)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }])
+      if (!file) return null
+      writeFileSync(file, pdf)
+      return { file }
     }),
     /** Mark a go now: one written on another computer, one that failed, or again. */
     markWorksheet: h(z.object({ submissionId: id }), (i) => startMarking(i.submissionId)),
@@ -1025,6 +1081,7 @@ export const handlers = {
     removeRequestFile: h(z.object({ id, fileId: id }), (i) => marketTasks.removeRequestFile(i.id, i.fileId)),
     /** Admins: mark a week of a marketplace course as having no content (no lectures), so it's never asked for or handed out. */
     setNoContent: h(z.object({ courseId: id, number: z.number().int().min(1).max(12), on: z.boolean() }), (i) => market.setNoContent(i.courseId, i.number, i.on)),
+    setHandouts: h(z.object({ courseId: id, on: z.boolean() }), (i) => market.setHandouts(i.courseId, i.on)),
     /** Your courses' missing weeks (asked for automatically unless that's off), and requests for your courses that need slides. */
     missing: h(none, () => marketTasks.missingWeeks()),
     setAutoRequest: h(z.object({ on: z.boolean() }), (i) => marketTasks.setAutoRequest(i.on)),

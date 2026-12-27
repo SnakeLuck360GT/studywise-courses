@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, FileText, ImagePlus, QrCode, Send, X } from 'lucide-react'
 import { MAX_PAGES, MAX_PDF_BYTES, MAX_SUBMISSION_CHARS, isPdfPage, type WorksheetPage } from '@shared/worksheet'
+import type { HandInFor } from '@shared/drops'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { shrinkImage } from '../lib/image'
@@ -67,7 +68,7 @@ export function PageThumbs({ pages, onRemove }: { pages: WorksheetPage[]; onRemo
 }
 
 /** Hand in your answers, like leaving a review: add photos or a PDF, say anything the marker should know, send. */
-export function HandIn({ worksheetId, again, onPhone, onDone }: { worksheetId: string; again: boolean; /** Shows the QR code that opens it on your phone. */ onPhone?: () => void; onDone: () => void }) {
+export function HandIn({ of, again, onPhone, onDone }: { of: HandInFor; again?: boolean; /** Shows the QR code to send them from your phone. */ onPhone?: () => void; onDone: () => void }) {
   const [pages, setPages] = useState<WorksheetPage[]>([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -117,7 +118,7 @@ export function HandIn({ worksheetId, again, onPhone, onDone }: { worksheetId: s
     if (pages.reduce((n, p) => n + p.data.length, 0) > MAX_SUBMISSION_CHARS) return void toast('That’s too much to hand in at once. Use fewer or smaller files.', 'bad')
     setSending(true)
     try {
-      await api.courses.handInWorksheet({ id: worksheetId, note, pages: pages.map(({ name, data }) => ({ name, data })) })
+      await api.courses.handIn({ ...of, note, pages: pages.map(({ name, data }) => ({ name, data })) })
       setPages([])
       setNote('')
       useStore.getState().bump()
@@ -145,7 +146,7 @@ export function HandIn({ worksheetId, again, onPhone, onDone }: { worksheetId: s
       }}
     >
       <h2 className="text-[1.05rem] font-semibold tracking-tight">{again ? 'Hand in another go' : 'Hand in your answers'}</h2>
-      <p className="mt-1 text-[0.9rem] text-muted">Number your answers and show your working. Photos or a PDF, in any order.{!IS_MOBILE && ' You can drop or paste them here too.'}</p>
+      <p className="mt-1 text-[0.9rem] text-muted">{of.block === null && 'Number your answers. '}Photos or a PDF, in any order. You can drop or paste them here too.</p>
       <div className="mt-4 flex flex-col gap-3">
         {pages.length > 0 && <PageThumbs pages={pages} onRemove={(id) => setPages((c) => c.filter((p) => p.id !== id))} />}
         <div className="flex flex-wrap gap-2">
@@ -159,7 +160,7 @@ export function HandIn({ worksheetId, again, onPhone, onDone }: { worksheetId: s
           </Button>
           {onPhone && (
             <Button onClick={onPhone}>
-              <QrCode className="size-4" /> Hand in on phone
+              <QrCode className="size-4" /> Send from my phone or iPad
             </Button>
           )}
           <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => (e.target.files && void add([...e.target.files]), (e.target.value = ''))} />

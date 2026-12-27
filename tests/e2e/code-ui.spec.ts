@@ -31,6 +31,7 @@ test('asks to download, then runs and marks SQL on the example databases', async
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  await win.getByRole('button', { name: 'Let’s go' }).click()
   type Api = Record<string, Record<string, (i?: unknown) => Promise<never>>>
   const ids = await win.evaluate(async () => {
     const api = (globalThis as unknown as { studywise: Api }).studywise

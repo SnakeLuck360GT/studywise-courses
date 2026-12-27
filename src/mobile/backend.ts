@@ -14,6 +14,7 @@ import * as course from '../main/services/course'
 import * as dedupe from '../main/services/dedupe'
 import * as cram from '../main/services/cram'
 import * as worksheets from '../main/services/worksheets'
+import * as handouts from '../main/services/handouts'
 import { cookedMeters } from '../main/services/cooked'
 import * as mastery from '../main/services/mastery'
 import * as courseTests from '../main/services/courseTests'
@@ -192,20 +193,17 @@ const local: Record<string, Fn> = {
   'courses.cramResult': (i: { courseId: string; paperId: string; result: Parameters<typeof cram.saveCramResult>[2] }) => cram.saveCramResult(i.courseId, i.paperId, i.result),
   'courses.deleteCramPaper': (i: { courseId: string; paperId: string }) => cram.deleteCramPaper(i.courseId, i.paperId),
   'courses.cooked': (i?: { courseId?: string }) => cookedMeters(i?.courseId),
-  // Worksheets are handed in here and marked by the computer once the photos sync to it.
+  // Worksheets are handed in on the computer, or from its QR code's upload page: here they're for reading, with their marks.
   'courses.worksheets': (i: { courseId: string }) => worksheets.listWorksheets(i.courseId),
   'courses.worksheet': (i: { id: string }) => worksheets.getWorksheet(i.id),
   'courses.renameWorksheet': (i: { id: string; name: string }) => worksheets.renameWorksheet(i.id, i.name),
   'courses.deleteWorksheet': (i: { id: string }) => worksheets.deleteWorksheet(i.id),
   'courses.worksheetPages': (i: { submissionId: string }) => worksheets.submissionPages(i.submissionId),
-  'courses.handInWorksheet': (i: { id: string; note?: string; pages: { name: string; data: string }[] }) => {
-    const s = worksheets.handIn(i.id, i)
-    // Off to the computer straight away, not on the next round.
-    void phone.syncNow()
-    return s
-  },
   'courses.setWorksheetMark': (i: { submissionId: string; question: number; got: number[] }) => worksheets.setWorksheetMark(i.submissionId, i.question, i.got),
   'courses.deleteWorksheetGo': (i: { submissionId: string }) => worksheets.deleteSubmission(i.submissionId),
+  'courses.setHandoutMark': (i: { topicId: string; block: number; got: number[] }) => handouts.setHandoutMark(i.topicId, i.block, i.got),
+  'courses.resetHandout': (i: { topicId: string }) => handouts.resetHandout(i.topicId),
+  'courses.deleteHandout': (i: { topicId: string }) => handouts.deleteHandout(i.topicId),
   'courses.walkProgress': (i: { weekId: string; topicId?: string; progress: { step: number; done: number[] } }) => walk.saveWalkProgress(i.weekId, i.progress, i.topicId),
   'courses.deleteWalkthrough': (i: { weekId: string; topicId?: string }) => walk.deleteWalkthrough(i.weekId, i.topicId),
   // Code add-ons are the phone's own.
@@ -323,6 +321,15 @@ const AI_CHANNELS = new Set([
   'courses.writeRevisionGuide',
   'courses.writeCramPaper',
   'courses.writeWorksheet',
+  'courses.writeHandouts',
+  'courses.questionHelp',
+  'courses.openHandIn',
+  'courses.handInState',
+  'courses.handIn',
+  'courses.markHandIn',
+  'courses.deleteHandIn',
+  'courses.handoutCodes',
+  'courses.handoutPdf',
   'courses.markWorksheet',
   'courses.writeWalkthrough',
   'courses.writeCodeTest',

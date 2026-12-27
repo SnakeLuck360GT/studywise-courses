@@ -173,9 +173,9 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
               setAutoWalks(v)
               void api.settings.set({ key: AUTO_WALKTHROUGHS_SETTING, value: v })
             }}
-            label="Put my coding walkthroughs on the marketplace automatically"
+            label="Put my coding walkthroughs and handouts on the marketplace automatically"
           />
-          <div className="text-[0.84rem] text-muted">A week of yours with a coding walkthrough gives it to the same week on the marketplace (yours, or one you added or someone else published), when that week has none, so everyone who has it gets it. Not for private weeks or courses. Where you’ve got to in it stays with you.</div>
+          <div className="text-[0.84rem] text-muted">A week of yours with a coding walkthrough gives it to the same week on the marketplace (yours, or one you added or someone else published), when that week has none, so everyone who has it gets it. A topic’s handout goes the same way. Not for private weeks or courses. Where you’ve got to and your marks stay with you.</div>
         </div>
       )}
       {error && <div className="rounded-lg bg-bad-soft px-3 py-2 text-[0.88rem] text-bad">{error}</div>}

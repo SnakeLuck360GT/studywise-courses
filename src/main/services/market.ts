@@ -3,6 +3,7 @@
 // their own tokens. You give the app the site's address and an API key made
 // on the site's account page; the key is kept encrypted, like the Ollama key.
 
+import { HANDOUTS_DELETED_SETTING, sharedHandout } from '@shared/handout'
 import JSZip from 'jszip'
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -89,6 +90,16 @@ export async function test(): Promise<{ user: string; owner: boolean }> {
 export async function setNoContent(courseId: string, number: number, on: boolean): Promise<number[]> {
   try {
     return (await request<{ noContent: number[] }>(`/api/courses/${encodeURIComponent(courseId)}/no-content`, json({ number, on }))).noContent
+  } catch (e) {
+    if (e instanceof MarketError && e.status === 404 && /^not found$/i.test(e.message)) throw new Error(`${new URL(marketUrl()).host} needs updating to the latest studywise-server for this.`)
+    throw e
+  }
+}
+
+/** Admins: whether every topic of a marketplace course should have a handout, so writing them is given out as tasks. */
+export async function setHandouts(courseId: string, on: boolean): Promise<boolean> {
+  try {
+    return (await request<{ handouts: boolean }>(`/api/courses/${encodeURIComponent(courseId)}/handouts`, json({ on }))).handouts
   } catch (e) {
     if (e instanceof MarketError && e.status === 404 && /^not found$/i.test(e.message)) throw new Error(`${new URL(marketUrl()).host} needs updating to the latest studywise-server for this.`)
     throw e
@@ -699,6 +710,34 @@ export async function addWalkthroughTo(remoteWeekId: string, weekId: string): Pr
   }
 }
 
+/** Put a topic's handout into a published week, when that topic there has none (409 when it has). */
+export async function addHandoutTo(remoteWeekId: string, topicId: string): Promise<void> {
+  const row = getDb().prepare('SELECT handout, content, plan FROM topics WHERE id = ?').get(topicId) as { handout: string | null; content: string | null; plan: string } | undefined
+  const handout = sharedHandout(row?.handout)
+  if (!row || !handout) throw new Error('That topic has no handout to add.')
+  const title = ((row.content && (JSON.parse(row.content) as { title?: string }).title) || (JSON.parse(row.plan) as { title: string }).title).trim()
+  try {
+    await request(`/api/weeks/${encodeURIComponent(remoteWeekId)}/handout`, { ...json({ topic: title, handout }), timeoutMs: 5 * 60_000 })
+  } catch (e) {
+    if (e instanceof MarketError && e.status === 404 && /^not found$/i.test(e.message)) throw new Error(`${new URL(marketUrl()).host} can’t take handouts yet: it needs updating to the latest studywise-server.`)
+    throw e
+  }
+}
+
+/** A handout you've just written goes into the marketplace week yours is a copy of, when that has none (Settings: the same switch as coding walkthroughs). */
+export async function shareHandout(topicId: string): Promise<void> {
+  if (!autoWalkthroughsOn() || !isReady()) return
+  const t = getDb().prepare('SELECT week_id FROM topics WHERE id = ?').get(topicId) as { week_id: string } | undefined
+  const remote = t && !isWeekPrivate(t.week_id) && linkedRemoteWeek(t.week_id)
+  if (!remote) return
+  try {
+    await addHandoutTo(remote, topicId)
+  } catch (e) {
+    // It has one, or the topic (or week) isn't there.
+    if (!(e instanceof MarketError && (e.status === 409 || e.status === 404))) throw e
+  }
+}
+
 /** Download a published week to a temporary .studyweek file, to import like a shared week. */
 export async function download(remoteWeekId: string): Promise<string> {
   const res = await send(`/api/weeks/${encodeURIComponent(remoteWeekId)}/file`, { timeoutMs: 10 * 60_000 })
@@ -1027,26 +1066,48 @@ let pullingWalks = false
  * date by updating instead.
  */
 function walksFor(remote: MarketCourseFull, have: Record<string, MarketCopy>): WalkToPull[] {
-  const has = getDb().prepare('SELECT walkthrough FROM weeks WHERE id = ?')
+  const d = getDb()
+  const noWalk = (weekId: string) => !(d.prepare('SELECT walkthrough FROM weeks WHERE id = ?').get(weekId) as { walkthrough: string | null } | undefined)?.walkthrough
   return remote.weeks
-    .filter((w) => have[w.id]?.how === 'published' && w.walkthrough?.steps && walksTried.get(w.id) !== w.updatedAt)
-    .filter((w) => !(has.get(have[w.id].weekId) as { walkthrough: string | null } | undefined)?.walkthrough)
+    .filter((w) => have[w.id]?.how === 'published' && walksTried.get(w.id) !== w.updatedAt)
+    .filter((w) => (w.walkthrough?.steps && noWalk(have[w.id].weekId)) || w.topics.some((t) => t.handout && missingHandouts(have[w.id].weekId, t.title).length))
     .map((w) => ({ remoteId: w.id, weekId: have[w.id].weekId, label: `${have[w.id].course} · ${have[w.id].week}`, version: w.updatedAt }))
+}
+
+const topicName = (t: { content?: unknown; plan?: unknown }): string => {
+  const title = (v: unknown) => (typeof v === 'string' && v ? ((JSON.parse(v) as { title?: string } | null)?.title ?? '') : '')
+  return title(t.content) || title(t.plan)
+}
+/** A week's topics with this title, and whether they have a handout. */
+export function topicsNamed(weekId: string, title: string): { id: string; handout: boolean }[] {
+  const same = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
+  return (getDb().prepare('SELECT id, content, plan, handout FROM topics WHERE week_id = ?').all(weekId) as { id: string; content: string | null; plan: string; handout: string | null }[]).filter((t) => same(topicName(t)) === same(title)).map((t) => ({ id: t.id, handout: !!t.handout }))
+}
+
+/** The ones that could take the marketplace's handout: they have none, and it isn't because you deleted it. */
+export function missingHandouts(weekId: string, title: string): string[] {
+  const deleted = new Set(getSetting<string[]>(HANDOUTS_DELETED_SETTING, []))
+  return topicsNamed(weekId, title).flatMap((t) => (t.handout || deleted.has(t.id) ? [] : [t.id]))
 }
 
 /** Bring those walkthroughs into your weeks (just the walkthrough: your notes and progress aren't touched), as a job. */
 function pullWalkthroughs(items: WalkToPull[]): void {
   if (pullingWalks || !items.length) return
   pullingWalks = true
-  startJob('other', items.length === 1 ? `Add the coding walkthrough written for ${items[0].label}` : `Add ${items.length} coding walkthroughs written for your weeks`, async (ctx) => {
+  startJob('other', items.length === 1 ? `Add what others wrote for ${items[0].label}` : `Add what others wrote for ${items.length} of your weeks`, async (ctx) => {
     let added = 0
     try {
       for (const it of items) {
         if (ctx.signal.aborted) break
         walksTried.set(it.remoteId, it.version)
-        ctx.progress(`Adding the coding walkthrough for ${it.label}…`)
+        ctx.progress(`Adding what’s new for ${it.label}…`)
         const zip = await JSZip.loadAsync(await downloadBytes(it.remoteId))
-        const week = (JSON.parse((await zip.file('week.json')?.async('string')) ?? '{}') as { week?: { walkthrough?: unknown } }).week
+        const { week, topics = [] } = JSON.parse((await zip.file('week.json')?.async('string')) ?? '{}') as { week?: { walkthrough?: unknown }; topics?: { handout?: unknown; content?: unknown; plan?: unknown }[] }
+        for (const t of topics) {
+          const handout = sharedHandout(t.handout)
+          if (!handout) continue
+          for (const mine of missingHandouts(it.weekId, topicName(t))) added += getDb().prepare('UPDATE topics SET handout = ? WHERE id = ? AND handout IS NULL').run(handout, mine).changes
+        }
         const text = walkthroughFromShared(week?.walkthrough)
         if (!text) continue
         added += getDb().prepare('UPDATE weeks SET walkthrough = COALESCE(walkthrough, ?) WHERE id = ?').run(text, it.weekId).changes

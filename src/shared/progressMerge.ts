@@ -80,6 +80,24 @@ function walkProgress(keepText: unknown, otherText: unknown): string | null {
 }
 
 // ---------------------------------------------------------------------------
+// Handouts: each question's latest go
+
+interface HandoutLike {
+  blocks?: unknown[]
+  written_at?: string
+  results?: Record<string, { at?: string }>
+}
+
+/** The handout with the later go at each question from either, or null when `keep`'s has them all. */
+function handoutResults(keepText: unknown, otherText: unknown): string | null {
+  const k = parse<HandoutLike>(keepText)
+  const o = parse<HandoutLike>(otherText)
+  if (!k || !o || k.written_at !== o.written_at || JSON.stringify(k.blocks) !== JSON.stringify(o.blocks)) return null
+  const newer = Object.entries(o.results ?? {}).filter(([i, r]) => later(r?.at, k.results?.[i]?.at))
+  return newer.length ? JSON.stringify({ ...k, results: { ...k.results, ...Object.fromEntries(newer) } }) : null
+}
+
+// ---------------------------------------------------------------------------
 // Tests: every finished go from either, and the later go in progress
 
 interface Go {
@@ -165,6 +183,8 @@ export function progressFrom(table: string, keep: Row, other: Row): Row {
     Object.assign(out, topicProgress(keep, other))
     const walk = walkProgress(keep.walkthrough, other.walkthrough)
     if (walk) out.walkthrough = walk
+    const handout = handoutResults(keep.handout, other.handout)
+    if (handout) out.handout = handout
   } else if (table === 'weeks') {
     const test = weekTest(keep.test, other.test)
     if (test) out.test = test

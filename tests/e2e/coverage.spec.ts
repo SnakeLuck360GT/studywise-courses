@@ -55,6 +55,7 @@ test('plan at a level of coverage with a quick revision time, and Write starts w
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  await win.getByRole('button', { name: 'Let’s go' }).click()
   const file = join(dir, 'optics.studyweek')
   writeFileSync(file, await studyweek())
   type Api = { courses: { importWeek: (i: { file: string; courseId: null }) => Promise<{ weekId: string }>; addFiles: (i: { weekId: string; files: string[] }) => Promise<unknown> } }

@@ -67,6 +67,7 @@ test('a mixed-depth week: numbered in order, and the depth picker filters', asyn
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  await win.getByRole('button', { name: 'Let’s go' }).click()
   const file = join(dir, 'ai.studyweek')
   writeFileSync(file, await studyweek())
   await win.evaluate((f) => (globalThis as unknown as { studywise: { courses: { importWeek: (i: { file: string; courseId: null }) => Promise<unknown> } } }).studywise.courses.importWeek({ file: f, courseId: null }), file)

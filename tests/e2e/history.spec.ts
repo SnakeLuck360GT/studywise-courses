@@ -44,6 +44,7 @@ test('mouse side buttons, nav buttons and Alt+arrows move through history', asyn
     await win.waitForTimeout(300)
   }
   await win.getByRole('button', { name: 'Start', exact: true }).click()
+  await win.getByRole('button', { name: 'Let’s go' }).click()
 
   const nav = win.getByRole('navigation')
   await nav.getByRole('link', { name: 'Decks' }).or(nav.getByRole('button', { name: 'Decks' })).first().click()

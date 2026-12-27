@@ -505,6 +505,42 @@ export function mockResponse(task: TaskId, mode: string, vars: Record<string, un
       }
       return { text: JSON.stringify(out), structured: out }
     }
+    case 'course_handout': {
+      const q = (n: number, marks: number) => ({ q: `Find $E$ for a frequency of $${n} \\times 10^{14}$ Hz.${marks > 1 ? ` [${marks} marks]` : ''}`, working: `$E = hf$\n\n$E = 6.63 \\times 10^{-34} \\times ${n} \\times 10^{14}$`, answer: `$${(6.63 * n).toFixed(1)} \\times 10^{-20}$ J`, points: Array.from({ length: marks }, (_, i) => (i ? 'Accuracy: the right energy, in joules' : 'Method: uses $E = hf$')) })
+      const out = {
+        title: v('topic'),
+        aims: ['Find the energy of a photon', 'Use the work function'],
+        blocks: [
+          { type: 'heading', title: 'Photon energy' },
+          { type: 'notes', md: '- Light comes in packets called photons.\n- Each one’s energy depends only on its frequency.', hint: 'What happens to $E$ when $f$ doubles?' },
+          { type: 'box', title: 'Photon energy', md: '$$E = hf$$' },
+          { type: 'example', stem: 'Find $E$ for a frequency of $5 \\times 10^{14}$ Hz.', steps: [{ say: 'We know the frequency and want the energy, so this is the formula that links them.', working: '$E = hf$' }, { say: 'Now put the numbers in. Watch the powers: they add.', working: '$E = 6.63 \\times 10^{-34} \\times 5 \\times 10^{14}$' }], answer: '$33.1 \\times 10^{-20}$ J' },
+          { type: 'question', kind: 'practice', stem: 'Take $h = 6.63 \\times 10^{-34}$ J s.', parts: [q(5, 1), q(6, 1)] },
+          { type: 'question', kind: 'practice', stem: '', hint: 'Which constant do you need?', parts: [q(7, 1), q(8, 1)] },
+          { type: 'heading', title: 'The work function' },
+          { type: 'notes', md: '- It’s the least energy that frees an electron.' },
+          { type: 'question', kind: 'exam', stem: 'A metal is lit with light.', parts: [q(9, 2)] }
+        ]
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
+    case 'course_question_help':
+      return { text: `What does your first line tell you about $E$?\n\n(${firstLine(v('request')).slice(0, 80)})`, structured: null }
+    case 'course_handout_mark': {
+      // All but the last mark the first time, everything on another go.
+      const again = !/^\(/.test(v('before').trim())
+      const qs = v('questions').split(/^== QUESTION \d+.*$/m).slice(1)
+      const out = {
+        marks: qs.map((q, i) => ({
+          n: i + 1,
+          read: '$E = hf$',
+          got: Array.from({ length: Math.max(0, [...q.slice(q.indexOf('Mark points')).matchAll(/^\d+\. /gm)].length - (again ? 0 : 1)) }, (_, k) => k + 1),
+          feedback: again ? 'That’s it. You used the frequency properly this time.' : 'Good start. Look at your second line again: which frequency should go in?'
+        })),
+        overall: ''
+      }
+      return { text: JSON.stringify(out), structured: out }
+    }
     case 'course_worksheet_mark': {
       // Every question read, with all but its last mark given.
       const qs = v('questions').split(/^== QUESTION \d+.*$/m).slice(1)
