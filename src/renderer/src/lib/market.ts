@@ -528,6 +528,10 @@ async function courseForTests(course: { id: string; name: string; module?: strin
   return { id: into, name: courses.find((c) => c.id === into)?.name ?? 'your course' }
 }
 
+/** Where one you've added is in your course. */
+export const marketTestRoute = (t: Pick<MarketCourseTest, 'kind'>, courseId: string) =>
+  t.kind === 'worksheet' ? ({ name: 'worksheets', courseId } as const) : ({ name: 'coursetest', courseId, tab: t.kind === 'cram' ? 'cram' : 'tests' } as const)
+
 /**
  * Add a whole-course test from a marketplace course to one of your courses:
  * the one its weeks went into before, else the one you pick. Answers the
@@ -536,16 +540,17 @@ async function courseForTests(course: { id: string; name: string; module?: strin
 export async function addMarketCourseTest(course: { id: string; name: string; module?: string }, test: MarketCourseTest): Promise<string | null> {
   try {
     const cram = test.kind === 'cram'
+    const sheet = test.kind === 'worksheet'
     const into = await courseForTests(
       course,
       `Add ${test.name}`,
-      cram ? 'Which of your courses is it for? It joins that course’s cram papers, ready to sit against the clock.' : 'Which of your courses is it for? It joins that course’s end-of-course tests, ready to take.'
+      sheet ? 'Which of your courses is it for? It joins that course’s worksheets, ready to do on paper and hand in.' : cram ? 'Which of your courses is it for? It joins that course’s cram papers, ready to sit against the clock.' : 'Which of your courses is it for? It joins that course’s end-of-course tests, ready to take.'
     )
     if (!into) return null
     const n = await api.market.addCourseTest({ courseId: course.id, testId: test.id, into: into.id, author: test.author })
-    toast(n ? `Added ${test.name} to ${into.name}` : `${into.name} has that ${cram ? 'paper' : 'test'} already`, n ? 'good' : 'info', {
+    toast(n ? `Added ${test.name} to ${into.name}` : `${into.name} has that ${sheet ? 'worksheet' : cram ? 'paper' : 'test'} already`, n ? 'good' : 'info', {
       label: 'Open',
-      run: () => useStore.getState().go({ name: 'coursetest', courseId: into.id, tab: cram ? 'cram' : 'tests' })
+      run: () => useStore.getState().go(marketTestRoute(test, into.id))
     })
     return into.id
   } catch (e) {
@@ -558,21 +563,23 @@ export async function addMarketCourseTest(course: { id: string; name: string; mo
 export async function addAllMarketCourseTests(course: { id: string; name: string; module?: string }, tests: MarketCourseTest[]): Promise<string | null> {
   if (!tests.length) return null
   try {
-    const into = await courseForTests(course, `Add ${tests.length} tests and papers`, 'Which of your courses are they for? Tests join its end-of-course tests and cram papers its cram papers.')
+    const into = await courseForTests(course, `Add all ${tests.length}`, 'Which of your courses are they for? Tests, cram papers and worksheets each join the ones it has.')
     if (!into) return null
     let tested = 0
     let papers = 0
+    let sheets = 0
     let failed = 0
     for (const t of tests) {
       const n = await api.market.addCourseTest({ courseId: course.id, testId: t.id, into: into.id, author: t.author }).catch(() => -1)
       if (n < 0) failed++
       else if (n > 0 && t.kind === 'cram') papers++
+      else if (n > 0 && t.kind === 'worksheet') sheets++
       else if (n > 0) tested++
     }
-    const parts = [tested && `${tested} test${tested === 1 ? '' : 's'}`, papers && `${papers} cram paper${papers === 1 ? '' : 's'}`].filter(Boolean).join(' and ')
+    const parts = [tested && `${tested} test${tested === 1 ? '' : 's'}`, papers && `${papers} cram paper${papers === 1 ? '' : 's'}`, sheets && `${sheets} worksheet${sheets === 1 ? '' : 's'}`].filter(Boolean).join(', ')
     toast(parts ? `Added ${parts} to ${into.name}${failed ? ` (${failed} couldn’t be added)` : ''}` : failed ? 'Those couldn’t be added. Try again.' : `${into.name} has them all already`, failed && !parts ? 'bad' : parts ? 'good' : 'info', {
       label: 'Open',
-      run: () => useStore.getState().go({ name: 'coursetest', courseId: into.id, tab: papers && !tested ? 'cram' : 'tests' })
+      run: () => useStore.getState().go(marketTestRoute({ kind: tested ? undefined : papers ? 'cram' : sheets ? 'worksheet' : undefined }, into.id))
     })
     return into.id
   } catch (e) {

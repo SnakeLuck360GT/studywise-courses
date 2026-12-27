@@ -20,7 +20,7 @@ import { paths } from '../paths'
 import { safeFileName } from '../library'
 import { addWeek, createCourse, ensureWeekDeck, fixTopicCardCounts, getCourse, refreshDormancy, syncTopicNote, weekFingerprint } from './course'
 import type { WeekFingerprint } from '@shared/fingerprint'
-import { IMPORTED_WEEKS_SETTING, type SharedCourseTest } from '@shared/market'
+import { IMPORTED_WEEKS_SETTING, type SharedTest } from '@shared/market'
 import { addSharedTests } from './marketCourseTests'
 import { NOTE_LEVELS } from '@shared/course'
 import { getSetting, setSetting } from '../db/repo'
@@ -43,7 +43,7 @@ export interface WeekJson {
   /** The week's material as a signature (no text), for the marketplace's "already made" check. */
   fingerprint?: WeekFingerprint
   /** The course's end-of-course tests, in the one published week of it that carries them (see marketCourseTests.ts). */
-  courseTests?: SharedCourseTest[]
+  courseTests?: SharedTest[]
 }
 
 export interface WeekPreview {
@@ -148,7 +148,7 @@ function weekRows(weekId: string) {
 }
 
 /** onProgress: how far packing has got, 0–1. courseTests: the course's end-of-course tests, when this week carries them to the marketplace. */
-export async function weekZip(weekId: string, onProgress?: (fraction: number) => void, courseTests?: SharedCourseTest[] | null): Promise<{ bytes: Buffer; json: WeekJson }> {
+export async function weekZip(weekId: string, onProgress?: (fraction: number) => void, courseTests?: SharedTest[] | null): Promise<{ bytes: Buffer; json: WeekJson }> {
   const { week, course, courseDir, files, topics, cards } = weekRows(weekId)
   const json: WeekJson = {
     app: 'studywise-courses',
@@ -180,7 +180,7 @@ export async function weekZip(weekId: string, onProgress?: (fraction: number) =>
  * shared (which cards are still waiting, timestamps, recall on or off,
  * private), and hashes each file's bytes.
  */
-export function weekContentHash(weekId: string, courseTests?: SharedCourseTest[] | null): string {
+export function weekContentHash(weekId: string, courseTests?: SharedTest[] | null): string {
   const { week, course, courseDir, files, topics, cards } = weekRows(weekId)
   const drop = (r: Row, keys: string[]) => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k)))
   const content = {

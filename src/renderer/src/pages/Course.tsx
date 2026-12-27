@@ -15,6 +15,8 @@ import { Shell, PageTitle } from '../components/Shell'
 import { StruggleMark, markWeekStruggling } from '../components/Struggling'
 import { PrivatePill, VisibilityField, type Visibility } from '../components/Visibility'
 import { Button, Field, Input, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, Toggle, cx } from '../components/ui'
+import { WeekRowWorksheets, useCourseWeekWorksheets } from '../components/WeekWorksheets'
+import type { WorksheetSummary } from '@shared/worksheet'
 import { FileDrop } from './Courses'
 import type { JobInfo } from '@shared/types'
 import { useAnyRunning, useRunningJob } from '../lib/jobs'
@@ -57,6 +59,7 @@ export function CoursePage({ id }: { id: string }) {
     }
   }, [id])
   const made = useMadeWeeks(c)
+  const sheets = useCourseWeekWorksheets(id)
   const [order, setOrder] = useWeekOrder()
   // Cards across the course you said you didn't know and haven't got right since.
   const wrong = useWrongCount({ courseId: id })
@@ -254,7 +257,7 @@ export function CoursePage({ id }: { id: string }) {
       {c.weeks.length > 0 && (
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
           {sortWeeks(c.weeks, order).map((w) => (
-            <WeekRow key={w.id} c={c} w={w} made={made.has(w.id)} reload={() => void load()} />
+            <WeekRow key={w.id} c={c} w={w} made={made.has(w.id)} sheets={sheets.filter((s) => s.weekIds[0] === w.id)} reload={() => void load()} />
           ))}
         </ul>
       )}
@@ -650,9 +653,10 @@ function useMadeWeeks(c: CourseFull | null): Set<string> {
   return made
 }
 
-function WeekRow({ c, w, made, reload }: { c: CourseFull; w: WeekFull; made: boolean; reload: () => void }) {
+function WeekRow({ c, w, made, sheets, reload }: { c: CourseFull; w: WeekFull; made: boolean; sheets: WorksheetSummary[]; reload: () => void }) {
   const go = useStore((s) => s.go)
   const planning = useAnyRunning((j) => j.kind === 'course_outline' && j.meta?.weekId === w.id) || w.status === 'planning'
+  const writingSheet = useAnyRunning((j) => j.kind === 'course_worksheet' && j.meta?.weekId === w.id)
   const writingIds = useStore((s) => runningTopicIds(s.jobs))
   const writing = w.topics.filter((t) => t.status === 'writing' || writingIds.includes(`|${t.id}|`)).length
   const ready = w.topics.filter((t) => t.status === 'ready').length
@@ -680,50 +684,53 @@ function WeekRow({ c, w, made, reload }: { c: CourseFull; w: WeekFull; made: boo
     w.card_count ? `${w.card_count} flashcard${w.card_count === 1 ? '' : 's'}` : null
   ].filter(Boolean)
   return (
-    <li className="group flex items-center pl-2 transition-colors hover:bg-surface-2 sm:pl-3">
-      <StruggleMark on={w.struggling} label={w.label} onChange={(v) => void markWeekStruggling(w.id, v).then((ok) => ok && reload())} />
-      <button onClick={() => go({ name: 'week', courseId: c.id, weekId: w.id })} className="flex min-w-0 flex-1 items-center gap-4 py-3.5 pr-4 pl-2 text-left sm:pr-5">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate font-semibold">{w.label}</span>
-            {w.recall_off && (
-              <span className="shrink-0" title="Recall is off for this week: its cards don’t come up in recall or review. Turn it back on from the week’s ⋯ menu.">
-                <Pill>
-                  <BellOff className="size-3" /> Recall off
-                </Pill>
-              </span>
-            )}
-            {w.private && !c.private && <PrivatePill title="Private: this week never goes on the marketplace. Make it public from the week’s ⋯ menu." />}
-            {reading && (
-              <span className="shrink-0" title="Reading week: no lectures. Add files if you have readings, or rename it from the week’s ⋯ menu.">
-                <Pill tone="good">
-                  <BookOpen className="size-3" /> Reading week
-                </Pill>
-              </span>
-            )}
-            {status && (
-              <Pill tone={status.tone === 'muted' ? 'neutral' : status.tone}>{status.text}</Pill>
-            )}
-            {made && (
-              <span className="shrink-0" title="Someone has already published this week on the marketplace. Open it to add theirs, at no cost.">
-                <Pill tone="accent">
-                  <Store className="size-3" /> Already made
-                </Pill>
-              </span>
-            )}
+    <li>
+      <div className="group flex items-center pl-2 transition-colors hover:bg-surface-2 sm:pl-3">
+        <StruggleMark on={w.struggling} label={w.label} onChange={(v) => void markWeekStruggling(w.id, v).then((ok) => ok && reload())} />
+        <button onClick={() => go({ name: 'week', courseId: c.id, weekId: w.id })} className="flex min-w-0 flex-1 items-center gap-4 py-3.5 pr-4 pl-2 text-left sm:pr-5">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="truncate font-semibold">{w.label}</span>
+              {w.recall_off && (
+                <span className="shrink-0" title="Recall is off for this week: its cards don’t come up in recall or review. Turn it back on from the week’s ⋯ menu.">
+                  <Pill>
+                    <BellOff className="size-3" /> Recall off
+                  </Pill>
+                </span>
+              )}
+              {w.private && !c.private && <PrivatePill title="Private: this week never goes on the marketplace. Make it public from the week’s ⋯ menu." />}
+              {reading && (
+                <span className="shrink-0" title="Reading week: no lectures. Add files if you have readings, or rename it from the week’s ⋯ menu.">
+                  <Pill tone="good">
+                    <BookOpen className="size-3" /> Reading week
+                  </Pill>
+                </span>
+              )}
+              {status && (
+                <Pill tone={status.tone === 'muted' ? 'neutral' : status.tone}>{status.text}</Pill>
+              )}
+              {made && (
+                <span className="shrink-0" title="Someone has already published this week on the marketplace. Open it to add theirs, at no cost.">
+                  <Pill tone="accent">
+                    <Store className="size-3" /> Already made
+                  </Pill>
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[0.88rem] text-muted">
+              <span className="truncate">{facts.join(' · ')}</span>
+              {hard > 0 && (
+                <span className="inline-flex shrink-0 items-center gap-1 text-bad" title={`You’re struggling with ${hard} topic${hard === 1 ? '' : 's'} in this week`}>
+                  <CircleAlert className="size-3.5" /> {hard} topic{hard === 1 ? '' : 's'}
+                </span>
+              )}
+            </div>
           </div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[0.88rem] text-muted">
-            <span className="truncate">{facts.join(' · ')}</span>
-            {hard > 0 && (
-              <span className="inline-flex shrink-0 items-center gap-1 text-bad" title={`You’re struggling with ${hard} topic${hard === 1 ? '' : 's'} in this week`}>
-                <CircleAlert className="size-3.5" /> {hard} topic{hard === 1 ? '' : 's'}
-              </span>
-            )}
-          </div>
-        </div>
-        {w.topics.length > 0 && <ProgressBar value={done / w.topics.length} className="hidden h-1.5 w-28 shrink-0 sm:block" />}
-        <ChevronRight className="size-4 shrink-0 text-muted transition-transform duration-200 group-hover:translate-x-0.5" />
-      </button>
+          {w.topics.length > 0 && <ProgressBar value={done / w.topics.length} className="hidden h-1.5 w-28 shrink-0 sm:block" />}
+          <ChevronRight className="size-4 shrink-0 text-muted transition-transform duration-200 group-hover:translate-x-0.5" />
+        </button>
+      </div>
+      <WeekRowWorksheets label={w.label} list={sheets} writing={writingSheet} />
     </li>
   )
 }

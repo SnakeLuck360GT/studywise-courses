@@ -10,12 +10,18 @@ import type { JobInfo } from '@shared/types'
 import { getWorksheet, markSubmission, waitingSubmissions, writeWorksheet } from './worksheets'
 import type { WorksheetSetup } from '@shared/worksheet'
 import { getCourse } from './course'
+import { queueCourseTests } from './market'
 
 const thisDevice = () => deviceId(getDb() as unknown as SqlDb)
 
 export function startWorksheet(courseId: string, setup: Partial<WorksheetSetup>, model?: string): JobInfo {
   const c = getCourse(courseId)
-  return startJob('course_worksheet', `Worksheet: ${c.name}`, (ctx) => writeWorksheet(courseId, setup, ctx, thisDevice(), model))
+  return startJob('course_worksheet', `Worksheet: ${c.name}`, async (ctx) => {
+    const r = await writeWorksheet(courseId, setup, ctx, thisDevice(), model)
+    // Up on the marketplace with the course's tests (Settings → Marketplace).
+    queueCourseTests(courseId)
+    return r
+  })
 }
 
 /** Goes being marked now, so a sync in the middle doesn't mark one twice. */

@@ -8,7 +8,6 @@ import {
   WORKSHEET_STYLES,
   WORKSHEET_STYLE_INFO,
   cleanWorksheetSetup,
-  worksheetAppLink,
   worksheetLink,
   worksheetMarks,
   type WorksheetFull,
@@ -228,14 +227,49 @@ export function WorksheetPage({ id }: { id: string }) {
   const [picked, setPicked] = useState<string | null>(null)
   const [qr, setQr] = useState(false)
   const [handed, setHanded] = useState(false)
+  // Its code has been shown, so photos are on their way: look for them often (the usual sync is every minute), for up to 30 minutes.
+  const [expecting, setExpecting] = useState(false)
+  useEffect(() => {
+    if (qr) setExpecting(true)
+  }, [qr])
+  useEffect(() => {
+    if (!expecting || IS_MOBILE) return
+    const until = Date.now() + 30 * 60_000
+    const t = setInterval(() => {
+      if (Date.now() > until) return setExpecting(false)
+      void api.sync
+        .cloudStatus()
+        .then((s) => (s.on ? api.sync.cloudNow() : undefined))
+        .catch(() => {})
+    }, 10_000)
+    return () => clearInterval(t)
+  }, [expecting])
   const marks = useRef<HTMLDivElement>(null)
   const latest = w?.submissions[0]?.id
+  const handedIn = w?.submissions.length ?? 0
+  const before = useRef(handedIn)
+  useEffect(() => {
+    // One arrived: that's what we were looking for.
+    if (handedIn > before.current) (setExpecting(false), setQr(false))
+    before.current = handedIn
+  }, [handedIn])
   // Just handed in: up to where the marks will be, once it's there.
   useEffect(() => {
     if (!handed || !latest) return
     marks.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
     setHanded(false)
   }, [handed, latest])
+  // Handed in here on a phone or the website: the marks come from the computer, so look for them often while you wait.
+  const waiting = !!w?.submissions[0] && !w.submissions[0].result && !w.submissions[0].error
+  useEffect(() => {
+    if (!waiting || !IS_MOBILE) return
+    const until = Date.now() + 10 * 60_000
+    const t = setInterval(() => {
+      if (Date.now() > until) clearInterval(t)
+      else if (!document.hidden) void mobile().sync.now().catch(() => {})
+    }, 10_000)
+    return () => clearInterval(t)
+  }, [waiting])
   const [printing, setPrinting] = useState(false)
   useEffect(() => {
     let live = true
@@ -254,7 +288,7 @@ export function WorksheetPage({ id }: { id: string }) {
   const update = (s: WorksheetSubmission) => {
     setW({ ...w, submissions: w.submissions.map((x) => (x.id === s.id ? s : x)) })
   }
-  const handIn = <HandIn worksheetId={w.id} again={w.submissions.length > 0} onDone={() => (setPicked(null), setHanded(true))} />
+  const handIn = <HandIn worksheetId={w.id} again={w.submissions.length > 0} onPhone={PHONE_UI ? undefined : () => setQr(true)} onDone={() => (setPicked(null), setHanded(true))} />
   const remove = async () => {
     if (!(await confirmDialog('Delete this worksheet?', 'Its questions, the photos you handed in and your marks go, on every device.', { confirmText: 'Delete', danger: true }))) return
     await api.courses.deleteWorksheet({ id: w.id })
@@ -278,7 +312,7 @@ export function WorksheetPage({ id }: { id: string }) {
           <>
             {!PHONE_UI && (
               <Button onClick={() => setQr(true)}>
-                <QrCode className="size-4" /> Hand in from your phone
+                <QrCode className="size-4" /> Hand in on phone
               </Button>
             )}
             {(!IS_MOBILE || IS_SITE) && (
@@ -297,11 +331,6 @@ export function WorksheetPage({ id }: { id: string }) {
       >
         {plural(w.questions.length, 'question')} · {plural(worksheetMarks(w), 'mark')}. Do it on paper, then hand in your working.
       </PageTitle>
-      {IS_SITE && PHONE_UI && (
-        <a href={worksheetAppLink(w.id)} className="mb-5 inline-flex items-center gap-2 text-[0.9rem] font-medium text-accent">
-          <Smartphone className="size-4" /> Open in the Studywise app
-        </a>
-      )}
       <div className="flex flex-col gap-8 pb-10">
         {/* On a phone you're here to hand in: that comes first. */}
         {PHONE_UI && !go1 && handIn}
@@ -350,11 +379,6 @@ function NotHere({ id }: { id: string }) {
             <Button variant="primary" loading={busy} onClick={() => void sync()}>
               <RefreshCw className="size-4" /> Sync now
             </Button>
-          )}
-          {IS_SITE && PHONE_UI && (
-            <a href={worksheetAppLink(id)} className="inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3.5 text-[0.9rem] font-medium">
-              Open in the app
-            </a>
           )}
           <Button onClick={() => go({ name: 'courses' })}>Go to Courses</Button>
         </div>
@@ -567,10 +591,10 @@ function PhoneCode({ id, open, onClose }: { id: string; open: boolean; onClose: 
   }, [open])
   const off = !IS_MOBILE && cloud?.on === false
   return (
-    <Modal open={open} onClose={onClose} title="Hand in from your phone">
+    <Modal open={open} onClose={onClose} title="Hand in on your phone">
       <div className="flex flex-col items-center gap-4 text-center">
         <Qr text={link} size={232} label="QR code that opens this worksheet on your phone" />
-        <p className="max-w-sm text-[0.92rem] text-muted">Scan it with your phone’s camera, sign in with your Studywise account, and add photos of your working. The marks show up on both.</p>
+        <p className="max-w-sm text-[0.92rem] text-muted">Scan it with your phone’s camera. It opens on the Studywise website, so there’s no app to install: sign in with your Studywise account and add photos or a PDF of your working. The marks show up on both.</p>
         {off && (
           <div className="w-full rounded-lg bg-warn-soft px-4 py-3 text-left text-[0.9rem]">
             Cloud sync is off, so your phone can’t see this worksheet through the link yet.
@@ -589,7 +613,6 @@ function PhoneCode({ id, open, onClose }: { id: string; open: boolean; onClose: 
         >
           <Copy className="size-4" /> Copy the link
         </Button>
-        <p className="text-[0.84rem] text-muted">In the phone app it’s under the course’s Tests, too.</p>
       </div>
     </Modal>
   )

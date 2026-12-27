@@ -3,7 +3,7 @@ import { ArrowLeft, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Do
 import { AUTO_TESTS_SETTING, authorsText, courseTestText, modelLabel, weekRanges, weeksByWeek, weeksNotPublished, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketCourseTest, type MarketSort, type MarketWeek, type WeekGroup, type WeekRequest } from '@shared/market'
 import { NOTE_LEVELS, NOTE_LEVEL_INFO, isNoteLevel, weekNumber } from '@shared/course'
 import { api, errorText } from '../lib/api'
-import { addAllMarketCourseTests, addMarketCourseTest, addMarketWeek, testText, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
+import { addAllMarketCourseTests, addMarketCourseTest, marketTestRoute, addMarketWeek, testText, copyText, downloadMarketCourse, downloadMyWeeks, isOutdated, levelCounts, marketCopies, modelsText, publishAllToMarket, updateMarketWeek, updateMarketWeeks, weekSummary } from '../lib/market'
 import { askText, chooseDialog, confirmDialog } from '../lib/dialogs'
 import { canMergeNow } from '../lib/courseFlows'
 import { toast, useStore } from '../lib/store'
@@ -668,7 +668,7 @@ function WeekRow({ w, copy, isNew, onAdded, onRemoved, finish, onAsked }: { w: M
             <div className="flex items-start gap-1.5 border-t border-line pt-3 text-[0.88rem]">
               <ListChecks className="mt-0.5 size-4 shrink-0 text-accent" />
               <span>
-                <span className="font-medium">{w.courseTests.every((t) => t.kind === 'cram') ? (w.courseTests.length === 1 ? 'Cram paper' : 'Cram papers') : `End-of-course ${w.courseTests.length === 1 ? 'test' : 'tests'}`}:</span>{' '}
+                <span className="font-medium">{testsTitle(w.courseTests)}:</span>{' '}
                 <span className="text-muted">
                   {w.courseTests.map((t) => `${t.name} (${courseTestText(t)})`).join(', ')}. {w.courseTests.length === 1 ? 'It comes' : 'They come'} with the week.
                 </span>
@@ -708,6 +708,14 @@ function CardNews({ news }: { news: ReturnType<typeof newsForMarketCourse> }) {
  * week). Grouped by the weeks they cover, or newest first, or most added
  * first; each says when it was written. Only when there are some.
  */
+/** "End-of-course tests, cram papers and worksheets": whichever of them there are. */
+function testsTitle(list: MarketCourseTest[], plural = false): string {
+  const n = (kind: MarketCourseTest['kind']) => list.filter((t) => t.kind === kind).length
+  const parts = ([[n(undefined), 'end-of-course test'], [n('cram'), 'cram paper'], [n('worksheet'), 'worksheet']] as const).filter(([k]) => k).map(([k, what]) => (k === 1 && !plural ? what : `${what}s`))
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 type TestsSort = 'weeks' | 'newest' | 'popular'
 
 function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseFull; copies: Record<string, MarketCopy>; onAdded: () => void }) {
@@ -789,14 +797,14 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
       key: `c:${t.id}`,
       t,
       weeks: t.kind === 'cram' ? [] : (t.weeks ?? []),
-      where: t.kind === 'cram' ? 'cram paper' : t.weeks?.length ? `for ${t.weeks.join(', ')}` : 'the whole course',
+      where: t.kind === 'cram' ? 'cram paper' : t.kind === 'worksheet' ? `worksheet for ${t.weeks?.length ? t.weeks.join(', ') : 'the whole course'}` : t.weeks?.length ? `for ${t.weeks.join(', ')}` : 'the whole course',
       done: !!added[keyOf(t)],
       action: added[keyOf(t)] ? (
         <span className="flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-1.5 text-[0.86rem] font-medium text-good">
             <CheckCircle2 className="size-4" /> Added to {courseNames[added[keyOf(t)]] ?? 'your course'}
           </span>
-          <Button size="sm" variant="ghost" onClick={() => go({ name: 'coursetest', courseId: added[keyOf(t)], tab: t.kind === 'cram' ? 'cram' : 'tests' })}>
+          <Button size="sm" variant="ghost" onClick={() => go(marketTestRoute(t, added[keyOf(t)]))}>
             Open
           </Button>
         </span>
@@ -816,11 +824,11 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
         key: `w:${key}`,
         t,
         weeks: forWeeks,
-        where: `for ${forWeeks.join(', ')} · ${same ? `comes with the ${carried.length === 1 ? 'week' : 'weeks'}` : `comes with ${carried.join(' or ')}`}`,
+        where: `${t.kind === 'worksheet' ? 'worksheet ' : ''}for ${forWeeks.join(', ')} · ${same ? `comes with the ${carried.length === 1 ? 'week' : 'weeks'}` : `comes with ${carried.join(' or ')}`}`,
         done: !!have,
         action: have ? (
-          <Button size="sm" variant="outline" onClick={() => go({ name: 'coursetest', courseId: have.courseId, tab: 'tests' })} title={`In ${copyText(have)}`}>
-            <ListChecks className="size-4" /> Your tests
+          <Button size="sm" variant="outline" onClick={() => go(marketTestRoute(t, have.courseId))} title={`In ${copyText(have)}`}>
+            <ListChecks className="size-4" /> {t.kind === 'worksheet' ? 'Your worksheets' : 'Your tests'}
           </Button>
         ) : (
           <Button size="sm" variant="primary" loading={busy === first.id} onClick={() => void addWeek(first)}>
@@ -837,7 +845,6 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
     sort === 'newest' ? newest : sort === 'popular' ? (a, b) => (b.t.downloads ?? 0) - (a.t.downloads ?? 0) || newest(a, b) : (a, b) => firstWeek(a) - firstWeek(b) || a.weeks.length - b.weeks.length || newest(a, b)
   )
   const groupOf = (i: Item) => (i.t.kind === 'cram' ? 'Cram papers' : i.weeks.length ? i.weeks.join(', ') : 'The whole course')
-  const papers = items.some((i) => i.t.kind === 'cram')
   const written = (t: MarketCourseTest) => new Date(t.writtenAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
   // Ones you still can add first; the ones you have, collapsed underneath.
   const toAdd = sorted.filter((i) => !i.done)
@@ -873,11 +880,11 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
     <section className="mt-8">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <ListChecks className="size-5 text-accent" /> End-of-course tests{papers ? ' and cram papers' : ''}
+          <ListChecks className="size-5 text-accent" /> {testsTitle(items.map((i) => i.t), true)}
         </h2>
         <span className="flex-1" />
         {missing.length > 1 && (
-          <Button size="sm" variant="primary" loading={busy === 'all'} disabled={!!busy && busy !== 'all'} onClick={() => void addAll()} title="Add every test and cram paper kept with this course that you don't have yet">
+          <Button size="sm" variant="primary" loading={busy === 'all'} disabled={!!busy && busy !== 'all'} onClick={() => void addAll()} title="Add every test, cram paper and worksheet kept with this course that you don't have yet">
             <Download className="size-4" /> Add all ({missing.length})
           </Button>
         )}
@@ -894,11 +901,11 @@ function CourseTestsSection({ course, copies, onAdded }: { course: MarketCourseF
         )}
       </div>
       <p className="mt-1 mb-3 text-[0.9rem] text-muted">
-        Add a test to a course of yours, ready to take; one written for particular weeks covers your weeks of the same names.{papers ? ' Cram papers go into its cram papers, to sit against the clock.' : ''} Tests that come with a week are added with it. Downloading the course brings them all.
+        Add a test to a course of yours, ready to take; one written for particular weeks covers your weeks of the same names.{items.some((i) => i.t.kind === 'cram') ? ' Cram papers go into its cram papers, to sit against the clock.' : ''}{items.some((i) => i.t.kind === 'worksheet') ? ' Worksheets go into its worksheets, to do on paper and hand in for marking.' : ''} Ones that come with a week are added with it. Downloading the course brings them all.
       </p>
       {auto !== null && (
         <div className="mb-3 flex flex-col gap-0.5">
-          <Toggle checked={auto} onChange={setAutoTests} label="Add new tests and cram papers automatically" />
+          <Toggle checked={auto} onChange={setAutoTests} label="Add new tests, cram papers and worksheets automatically" />
           <div className="text-[0.82rem] text-muted">New ones on courses you’ve added weeks from come into that course by themselves. One you delete isn’t added again.</div>
         </div>
       )}

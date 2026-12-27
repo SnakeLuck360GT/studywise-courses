@@ -20,6 +20,9 @@ const mcq = (n: number) => ({ type: 'mcq', q: `Question ${n}?`, options: ['right
 const wholeTest = { id: 'ct1', name: 'Mock exam', written_at: '2026-01-01T00:00:00.000Z', setup: { kinds: ['mcq'], mcqCount: 2, essayCount: 0, difficulty: 'medium' }, questions: [mcq(1), mcq(2)] }
 const weekTest = { id: 'wt1', name: 'Week 2 quiz', weeks: ['Week 2'], written_at: '2026-01-01T00:00:00.000Z', setup: { kinds: ['mcq'], mcqCount: 1, essayCount: 0, difficulty: 'easy' }, questions: [mcq(3)] }
 
+/** A worksheet kept with the course, as the app publishes it. */
+const sheet = { id: 'ws1', kind: 'worksheet', name: 'Whole course worksheet', written_at: '2026-01-01T00:00:00.000Z', questions: [{ topic: 'Waves', q: 'Show that v = fλ.', answer: 'One wavelength each period.', points: ['Distance is λ', 'Time is 1/f'] }] }
+
 /** A shared week with nothing in it yet, as the server hands it out. */
 async function studyweek(label: string): Promise<Buffer> {
   const zip = new JSZip()
@@ -36,7 +39,8 @@ const course = {
   id: 'mc', name: 'Fake 101', module: '', level: '', authors: ['alex'], weekCount: 3, topicCount: 3, cardCount: 0, models: [], downloads: 0,
   updatedAt: '2026-01-01', mine: false, noContent: [12],
   weeks: [week('r1', 'Week 1'), { ...week('r2', 'Week 2'), courseTests: [{ id: 'wt1', name: 'Week 2 quiz', author: 'alex', mcq: 1, essay: 0, difficulty: 'easy', weeks: ['Week 2'], writtenAt: '2026-01-01' }] }, week('r5', 'Week 5')],
-  tests: [{ id: 'ct1', name: 'Mock exam', author: 'alex', mcq: 2, essay: 0, difficulty: 'medium', weeks: null, writtenAt: '2026-01-01' }]
+  tests: [{ id: 'ct1', name: 'Mock exam', author: 'alex', mcq: 2, essay: 0, difficulty: 'medium', weeks: null, writtenAt: '2026-01-01' }],
+  worksheets: [{ id: 'ws1', kind: 'worksheet', name: 'Whole course worksheet', author: 'alex', mcq: 0, essay: 1, marks: 2, difficulty: null, weeks: null, writtenAt: '2026-01-01' }]
 }
 
 test.beforeAll(async () => {
@@ -49,6 +53,7 @@ test.beforeAll(async () => {
     if (path === '/api/courses') return send({ courses: [course] })
     if (path === '/api/courses/mc') return send({ course })
     if (path === '/api/courses/mc/tests/ct1') return send({ test: wholeTest })
+    if (path === '/api/courses/mc/tests/ws1') return send({ test: sheet })
     if (path === '/api/similar') return send({ matches: [] })
     if (path === '/api/mine') return send({ weeks: [] })
     if (file && files[file]) return res.end(files[file])
@@ -103,9 +108,11 @@ test('download a marketplace course into the remembered course, weeks in order',
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Fake 101')
 
   // Its end-of-course tests: the whole-course one to add, Week 2's coming with Week 2.
-  const tests = main().locator('section').filter({ has: win.getByRole('heading', { name: 'End-of-course tests' }) })
+  const tests = main().locator('section').filter({ has: win.getByRole('heading', { name: 'End-of-course tests and worksheets' }) })
   await expect(tests).toContainText('Mock exam')
   await expect(tests).toContainText('2 multiple choice · medium · the whole course')
+  await expect(tests).toContainText('Whole course worksheet')
+  await expect(tests).toContainText('1 question · 2 marks · worksheet for the whole course')
   await expect(tests).toContainText('Week 2 quiz')
   await expect(tests).toContainText('for Week 2 · comes with the week')
   await expect(tests.getByRole('button', { name: 'Add Week 2' })).toBeVisible()
@@ -146,10 +153,16 @@ test('download a marketplace course into the remembered course, weeks in order',
     return (await sw.courses.tests({ courseId: c.id })).map((t) => t.name).sort()
   })
   expect(names).toEqual(['Mock exam', 'Week 2 quiz'])
+  // All three are listed as added, folded away at the bottom.
+  await tests.getByRole('button', { name: /^Added/ }).click()
   await expect(tests.getByRole('button', { name: 'Your tests' })).toBeVisible()
-  // Adding the whole-course test again: you have it.
-  await tests.getByRole('button', { name: 'Add to my course' }).click()
-  await expect(win.getByText('Fake 101 has that test already')).toBeVisible()
+  await expect(tests.getByText('Added to Fake 101')).toHaveCount(2)
+  await expect(tests.getByRole('button', { name: 'Add to my course' })).toHaveCount(0)
+  const sheets = await win.evaluate(async () => {
+    const sw = (globalThis as unknown as { studywise: { courses: { list: () => Promise<{ id: string; name: string }[]>; worksheets: (i: { courseId: string }) => Promise<{ name: string; marks: number }[]> } } }).studywise
+    return sw.courses.worksheets({ courseId: (await sw.courses.list()).find((x) => x.name === 'Fake 101')!.id })
+  })
+  expect(sheets.map((w) => [w.name, w.marks])).toEqual([['Whole course worksheet', 2]])
 
   // Adding one you have asks first.
   await row('Week 1').getByRole('button', { name: 'Add again' }).click()

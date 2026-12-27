@@ -12,21 +12,51 @@ import { Button, Dots } from './ui'
 // A week's worksheets, on its page: written questions over every topic of the
 // week, done on paper and marked from photos (see @shared/worksheet).
 
-/** The worksheets made for just this week, newest first. */
-export function useWeekWorksheets(courseId: string, weekId: string): WorksheetSummary[] {
+/** A course's worksheets that are each for just one week, newest first. */
+export function useCourseWeekWorksheets(courseId: string): WorksheetSummary[] {
   const version = useStore((s) => s.version)
   const [list, setList] = useState<WorksheetSummary[]>([])
   useEffect(() => {
     let live = true
     api.courses
       .worksheets({ courseId })
-      .then((all) => live && setList(all.filter((w) => w.weekIds.length === 1 && w.weekIds[0] === weekId)))
+      .then((all) => live && setList(all.filter((w) => w.weekIds.length === 1)))
       .catch(() => {})
     return () => {
       live = false
     }
-  }, [courseId, weekId, version])
+  }, [courseId, version])
   return list
+}
+
+/** The ones made for just this week. */
+export const useWeekWorksheets = (courseId: string, weekId: string): WorksheetSummary[] => useCourseWeekWorksheets(courseId).filter((w) => w.weekIds[0] === weekId)
+
+/** How it went: its latest mark, or where it's got to. */
+const worksheetState = (w: WorksheetSummary) => (w.waiting ? 'Being marked' : w.last ? `${Math.round((w.last.score / Math.max(1, w.last.total)) * 100)}%` : 'Not done yet')
+
+/** Under a week in the course's list: its worksheets, each a click away. */
+export function WeekRowWorksheets({ label, list, writing }: { label: string; list: WorksheetSummary[]; writing: boolean }) {
+  const go = useStore((s) => s.go)
+  if (!list.length && !writing) return null
+  return (
+    <ul aria-label={`${label} worksheets`} className="flex flex-wrap gap-2 pr-4 pb-3.5 pl-12 sm:pl-13">
+      {writing && (
+        <li className="inline-flex items-center gap-1.5 rounded-lg bg-accent-soft/50 px-2.5 py-1 text-[0.84rem] text-accent">
+          <PencilLine className="size-3.5" /> Writing a worksheet <Dots />
+        </li>
+      )}
+      {list.map((w) => (
+        <li key={w.id} className="min-w-0 max-w-full">
+          <button type="button" onClick={() => go({ name: 'worksheet', id: w.id })} className="flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-[0.84rem] transition-colors hover:border-accent">
+            <PencilLine className="size-3.5 shrink-0 text-accent" />
+            <span className="truncate font-medium">{w.name}</span>
+            <span className="shrink-0 text-muted tabular">{worksheetState(w)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 export function AddWeekWorksheet({ courseId, weekId, topics, another }: { courseId: string; weekId: string; topics: number; another?: boolean }) {
@@ -73,22 +103,19 @@ export function WeekWorksheets({ courseId, weekId, topics, list, job }: { course
             </div>
           </div>
         )}
-        {list.map((w) => {
-          const pct = w.last && Math.round((w.last.score / Math.max(1, w.last.total)) * 100)
-          return (
-            <button key={w.id} onClick={() => go({ name: 'worksheet', id: w.id })} className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-5 py-3 text-left transition-colors hover:border-[color-mix(in_oklab,var(--ink)_22%,transparent)]">
-              <PencilLine className="size-5 shrink-0 text-accent" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold">{w.name}</span>
-                <span className="block text-[0.86rem] text-muted">
-                  {w.questions} questions · {w.marks} marks
-                </span>
+        {list.map((w) => (
+          <button key={w.id} onClick={() => go({ name: 'worksheet', id: w.id })} className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-5 py-3 text-left transition-colors hover:border-[color-mix(in_oklab,var(--ink)_22%,transparent)]">
+            <PencilLine className="size-5 shrink-0 text-accent" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold">{w.name}</span>
+              <span className="block text-[0.86rem] text-muted">
+                {w.questions} questions · {w.marks} marks
               </span>
-              <span className="shrink-0 text-[0.88rem] text-muted tabular">{w.waiting ? 'Being marked' : pct !== null ? `${pct}%` : 'Not done yet'}</span>
-              <ChevronRight className="size-4 shrink-0 text-muted" />
-            </button>
-          )
-        })}
+            </span>
+            <span className="shrink-0 text-[0.88rem] text-muted tabular">{worksheetState(w)}</span>
+            <ChevronRight className="size-4 shrink-0 text-muted" />
+          </button>
+        ))}
       </div>
     </section>
   )

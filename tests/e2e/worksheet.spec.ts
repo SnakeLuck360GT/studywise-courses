@@ -98,7 +98,8 @@ test('the meter, and a worksheet handed in as a photo and marked', async () => {
   await expect(win.getByRole('heading', { level: 1 })).toHaveText('Photon energy practice')
   await expect(win.getByRole('list', { name: 'Questions' }).locator('> li')).toHaveCount(3)
   await shot('4-worksheet')
-  await win.getByRole('button', { name: 'Hand in from your phone' }).click()
+  // At the bottom, by where you'd add photos (it's at the top too).
+  await win.getByRole('region', { name: 'Hand in your answers' }).getByRole('button', { name: 'Hand in on phone' }).click()
   await expect(win.getByRole('img', { name: /QR code/ })).toBeVisible()
   await shot('5-qr')
   await win.keyboard.press('Escape')
@@ -149,4 +150,13 @@ test('the meter, and a worksheet handed in as a photo and marked', async () => {
   await mine.click()
   await expect(win.getByRole('list', { name: 'Questions' }).locator('> li')).toHaveCount(6)
   for (const t of ['Light as particles', 'De Broglie waves']) await expect(win.getByText(t)).toHaveCount(1)
+  // And under its week in the course's list, a click away.
+  await to('Courses')
+  await win.getByRole('heading', { name: 'Optics 101', level: 3 }).click()
+  const listed = win.getByRole('list', { name: 'Week 1 worksheets' }).getByRole('button', { name: /Week 1 worksheet/ })
+  await expect(listed).toContainText('Not done yet')
+  await expect(win.getByRole('list', { name: 'Week 1 worksheets' }).getByRole('listitem')).toHaveCount(1)
+  await shot('13-course')
+  await listed.click()
+  await expect(win.getByRole('heading', { level: 1 })).toHaveText('Week 1 worksheet')
 })

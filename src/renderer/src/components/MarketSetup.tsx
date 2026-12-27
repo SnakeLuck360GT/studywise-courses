@@ -134,9 +134,9 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
               setCourseTests(v)
               void api.settings.set({ key: COURSE_TESTS_SETTING, value: v })
             }}
-            label="Upload my end-of-course tests and cram papers automatically"
+            label="Upload my tests, cram papers and worksheets automatically"
           />
-          <div className="text-[0.84rem] text-muted">Every end-of-course test and cram paper you write goes on the marketplace, and goes up again when you write, rename or delete one. A test on the whole course, and each cram paper, is listed on the course’s page there. A test written for particular weeks goes in each of those weeks you’ve published, and comes with them. Just the questions: your goes, scores, plan and what you wrote them from stay with you. A course with nothing published has nowhere to put them yet. Turning this off takes them back off.</div>
+          <div className="text-[0.84rem] text-muted">Every end-of-course test, cram paper and worksheet you write goes on the marketplace, and goes up again when you write, rename or delete one. A test or worksheet on the whole course, and each cram paper, is listed on the course’s page there. A test or worksheet for particular weeks goes in each of those weeks you’ve published, and comes with them. Just the questions (and a worksheet’s mark scheme): your goes, photos, scores, plan and what you wrote them from stay with you. A course with nothing published has nowhere to put them yet. Turning this off takes them back off.</div>
         </div>
       )}
       {status.hasKey && (
@@ -162,7 +162,7 @@ export function MarketSetup({ onConnected }: { onConnected?: () => void }) {
             }}
             label="Add new tests from courses I added automatically"
           />
-          <div className="text-[0.84rem] text-muted">When someone puts an end-of-course test or cram paper on a course you’ve added weeks from, it comes into your course by itself, ready to take. One you delete isn’t added again.</div>
+          <div className="text-[0.84rem] text-muted">When someone puts an end-of-course test, cram paper or worksheet on a course you’ve added weeks from, it comes into your course by itself, ready to take. One you delete isn’t added again.</div>
         </div>
       )}
       {status.hasKey && (

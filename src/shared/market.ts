@@ -5,6 +5,7 @@
 // server is a separate site (studywise-server); these are the shapes its API
 // returns.
 
+import type { WorksheetQuestion } from './worksheet'
 import type { ModelChoice } from './types'
 import { READING_WEEK, weekNumber, type CourseTestQuestion, type CourseTestSetup } from './course'
 
@@ -59,6 +60,8 @@ export interface MarketWeek {
   walkthrough?: { steps: number; language: string | null; topics: number } | null
   /** End-of-course tests that come with this week: ones written for this week (or weeks including it), and a whole-course test on a marketplace that can't keep tests with the course. Missing from older marketplaces. */
   courseTests?: MarketCourseTest[]
+  /** The marketplace's own list of the week's worksheets; market.getCourse puts them in with courseTests. */
+  worksheets?: MarketCourseTest[]
   /** Size of the download in bytes. */
   size: number
   plannedWith: ModelChoice | null
@@ -129,6 +132,8 @@ export interface MarketCourseFull extends MarketCourse {
   weeks: MarketWeek[]
   /** End-of-course tests written for the whole course, kept with the course (added on their own, or when you download the course). Missing from older marketplaces. */
   tests?: MarketCourseTest[]
+  /** The marketplace's own list of worksheets kept with the course; market.getCourse puts them in with tests. */
+  worksheets?: MarketCourseTest[]
 }
 
 /** An end-of-course test as the marketplace lists it, without its questions. */
@@ -144,14 +149,17 @@ export interface MarketCourseTest {
   writtenAt: string
   updatedAt?: string
   downloads?: number
-  /** A cram paper (a timed past paper) rather than an end-of-course test. Missing for tests, and from older marketplaces. */
-  kind?: 'cram'
+  /** A cram paper (a timed past paper) or a worksheet (done on paper) rather than an end-of-course test. Missing for tests, and from older marketplaces. */
+  kind?: 'cram' | 'worksheet'
+  /** What a worksheet is out of. */
+  marks?: number
   /** A cram paper's sitting, in minutes. */
   minutes?: number
 }
 
-/** "20 multiple choice and 2 written · medium", or for a cram paper "45-minute paper · 20 multiple choice and 2 written". */
-export function courseTestText(t: Pick<MarketCourseTest, 'mcq' | 'essay' | 'difficulty' | 'kind' | 'minutes'>): string {
+/** "20 multiple choice and 2 written · medium", for a cram paper "45-minute paper · 20 multiple choice and 2 written", or for a worksheet "16 questions · 90 marks". */
+export function courseTestText(t: Pick<MarketCourseTest, 'mcq' | 'essay' | 'difficulty' | 'kind' | 'minutes' | 'marks'>): string {
+  if (t.kind === 'worksheet') return `${t.essay} question${t.essay === 1 ? '' : 's'}${t.marks ? ` · ${t.marks} marks` : ''}`
   const kinds = [t.mcq && `${t.mcq} multiple choice`, t.essay && `${t.essay} written`].filter(Boolean).join(' and ') || 'No questions'
   const text = t.difficulty ? `${kinds} · ${t.difficulty}` : kinds
   return t.kind === 'cram' ? `${t.minutes ? `${t.minutes}-minute paper` : 'Cram paper'} · ${text}` : text
@@ -215,6 +223,21 @@ export interface SharedCourseTest {
   setup: Pick<CourseTestSetup, 'kinds' | 'mcqCount' | 'essayCount' | 'difficulty'>
   questions: CourseTestQuestion[]
 }
+/**
+ * A worksheet as it goes on the marketplace, the same way a test does: its
+ * questions, worked answers and mark points, without anything you handed in,
+ * your marks, or what you told Claude to write it from.
+ */
+export interface SharedWorksheet {
+  id: string
+  kind: 'worksheet'
+  weeks?: string[]
+  name: string
+  written_at: string
+  questions: WorksheetQuestion[]
+}
+/** Anything that goes up with a course's tests. */
+export type SharedTest = SharedCourseTest | SharedWorksheet
 /** Weeks that hold someone else's work (a shared or marketplace week went into them): never published automatically. */
 export const IMPORTED_WEEKS_SETTING = 'market.importedWeeks'
 

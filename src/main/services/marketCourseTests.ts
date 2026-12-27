@@ -11,6 +11,9 @@
 //                      inside one published week of the course instead: the
 //                      first one you published, which keeps carrying them.
 //
+// Cram papers and worksheets go up the same way (see sharedCramPapers and
+// sharedWorksheets).
+//
 // Anyone who adds a week gets the tests in it; whole-course tests come when
 // you download the course, or add one from its page.
 
@@ -23,7 +26,9 @@ import { listTests } from './courseTestStore'
 import { addSharedCramPapers, getCram } from './cram'
 import { cramPaperName } from '@shared/cram'
 import { CourseQuestion, defaultCourseTestSetup, weekNumber, type CourseTestQuestion } from '@shared/course'
-import { COURSE_TESTS_SETTING, IMPORTED_WEEKS_SETTING, TEST_WEEKS_SETTING, type SharedCourseTest } from '@shared/market'
+import { COURSE_TESTS_SETTING, IMPORTED_WEEKS_SETTING, TEST_WEEKS_SETTING, type SharedCourseTest, type SharedTest, type SharedWorksheet } from '@shared/market'
+import { WORKSHEET_COUNT, cleanWorksheetSetup, sharedWorksheetQuestions } from '@shared/worksheet'
+import { insertWorksheet, ownWorksheets, worksheetQuestions } from './worksheets'
 
 const PUBLISHED_SETTING = 'market.published'
 /** Whether each marketplace (by address) keeps whole-course tests with the course: learnt by trying. */
@@ -31,7 +36,7 @@ const KEPT_ON_COURSE_SETTING = 'market.courseTestsOnCourse'
 /** At most this many tests come in at once. */
 const MAX_SHARED_TESTS = 50
 const MAX_QUESTIONS = 200
-/** At most this many of a course's whole-course tests and cram papers go up (studywise-server takes 100 a person a course). */
+/** At most this many of a course's whole-course tests, cram papers and worksheets go up (studywise-server takes 100 a person a course). */
 const MAX_UP = 100
 
 export const courseTestsOn = () => getSetting<boolean>(COURSE_TESTS_SETTING, true) !== false
@@ -93,7 +98,21 @@ export function sharedTests(courseId: string): (SharedCourseTest & { weekIds: st
   )
 }
 
-const strip = ({ weekIds: _w, ...t }: SharedCourseTest & { weekIds: string[] }): SharedCourseTest => t
+const strip = <T extends SharedTest>({ weekIds: _w, ...t }: T & { weekIds: string[] }) => t as unknown as T
+
+/**
+ * The course's own worksheets as they go up, oldest first: the questions with
+ * their answers and mark points. One that covers a private week (or a private
+ * course's) stays here.
+ */
+export function sharedWorksheets(courseId: string): (SharedWorksheet & { weekIds: string[] })[] {
+  const weeks = getDb().prepare('SELECT w.id, w.label, (w.private OR c.private) p FROM weeks w JOIN courses c ON c.id = w.course_id WHERE w.course_id = ? ORDER BY w.position').all(courseId) as { id: string; label: string; p: number }[]
+  return ownWorksheets(courseId).flatMap((w) => {
+    const picked = weeks.filter((x) => w.setup.weekIds.includes(x.id))
+    if ((picked.length ? picked : weeks).some((x) => x.p)) return []
+    return [{ id: w.id, kind: 'worksheet' as const, ...(picked.length ? { weeks: picked.map((x) => x.label) } : {}), name: w.name.slice(0, 120), written_at: w.written_at, questions: w.questions, weekIds: picked.map((x) => x.id) }]
+  })
+}
 
 /**
  * The course's own cram papers (not ones that came from someone else), as
@@ -135,15 +154,15 @@ const inYourWeeks = (t: { weekIds: string[] }, publishing?: string) => t.weekIds
 /**
  * What's kept with the marketplace course (empty when turned off, which takes
  * them down): whole-course tests, tests for weeks none of which you've
- * published, and cram papers.
+ * published, cram papers, and worksheets the same way as tests.
  */
-export function wholeCourseTests(courseId: string, publishing?: string): SharedCourseTest[] {
+export function wholeCourseTests(courseId: string, publishing?: string): SharedTest[] {
   if (!courseTestsOn()) return []
+  const here = (t: { weekIds: string[] }) => !t.weekIds.length || !inYourWeeks(t, publishing)
   return [
-    ...sharedTests(courseId)
-      .filter((t) => !t.weekIds.length || !inYourWeeks(t, publishing))
-      .map(strip),
-    ...sharedCramPapers(courseId)
+    ...sharedTests(courseId).filter(here).map(strip),
+    ...sharedCramPapers(courseId),
+    ...sharedWorksheets(courseId).filter(here).map(strip)
   ].slice(0, MAX_UP)
 }
 
@@ -152,14 +171,13 @@ export function wholeCourseTests(courseId: string, publishing?: string): SharedC
  * ones written for it (or for weeks including it), and the whole-course ones
  * when it carries them for a marketplace that can't keep them with the course.
  */
-export function testsForWeek(weekId: string, publishing?: string): SharedCourseTest[] | null {
+export function testsForWeek(weekId: string, publishing?: string): SharedTest[] | null {
   if (!courseTestsOn() || !weekUp(weekId, publishing)) return null
   const w = getDb().prepare('SELECT course_id FROM weeks WHERE id = ?').get(weekId) as { course_id: string } | undefined
   if (!w) return null
   const carries = !testsKeptOnCourse() && testWeek(w.course_id, publishing) === weekId
-  const own = sharedTests(w.course_id)
-    .filter((t) => t.weekIds.includes(weekId))
-    .map(strip)
+  const mine = (t: { weekIds: string[] }) => t.weekIds.includes(weekId)
+  const own: SharedTest[] = [...sharedTests(w.course_id).filter(mine).map(strip), ...sharedWorksheets(w.course_id).filter(mine).map(strip)]
   // Whole-course tests and cram papers ride along in the one week that carries them. (Tests for weeks
   // you haven't published wait for a marketplace that keeps tests with the course: carried here, they'd
   // be left behind in this week once one of their own weeks went up.)
@@ -168,7 +186,7 @@ export function testsForWeek(weekId: string, publishing?: string): SharedCourseT
 }
 
 /** What a week's tests were when it went up, to tell whether they've changed since ('' for none). */
-export const testsHash = (tests: SharedCourseTest[] | null): string => (tests?.length ? createHash('sha256').update(JSON.stringify(tests)).digest('hex') : '')
+export const testsHash = (tests: SharedTest[] | null): string => (tests?.length ? createHash('sha256').update(JSON.stringify(tests)).digest('hex') : '')
 
 /** A multiple-choice or written question as the app writes them (checked, then kept as it came, topic and all). */
 const isQuestion = (q: unknown): q is CourseTestQuestion => {
@@ -210,6 +228,22 @@ export function addSharedTests(courseId: string, tests: unknown, author: string 
   let added = 0
   const papers: Parameters<typeof addSharedCramPapers>[1] = []
   for (const t of tests.slice(0, MAX_SHARED_TESTS) as Partial<SharedCourseTest>[]) {
+    // A worksheet joins the course's worksheets, ready to do.
+    if (t && typeof t === 'object' && (t as { kind?: string }).kind === 'worksheet') {
+      const questions = sharedWorksheetQuestions(t.questions)
+      if (!questions || worksheetQuestions(courseId).includes(JSON.stringify(questions))) continue
+      insertWorksheet({
+        courseId,
+        name: (typeof t.name === 'string' && t.name.trim()) || 'Worksheet',
+        setup: cleanWorksheetSetup({ weekIds: weeksLabelled(courseId, t.weeks), count: Math.min(WORKSHEET_COUNT.max, questions.length), style: 'mix', shared: true }),
+        questions,
+        // No computer wrote it here: the first to find a go waiting marks it (see waitingSubmissions).
+        device: '',
+        written_at: typeof t.written_at === 'string' && !Number.isNaN(Date.parse(t.written_at)) ? t.written_at : now()
+      })
+      added++
+      continue
+    }
     // A cram paper goes into the course's cram papers, ready to take.
     if (t && typeof t === 'object' && t.kind === 'cram') {
       if (!Array.isArray(t.questions) || !t.questions.length || t.questions.length > MAX_QUESTIONS || !t.questions.every(isQuestion)) continue
@@ -290,6 +324,7 @@ export function addedCourseTests(marketCourseId: string): Record<string, string>
       try {
         for (const t of listTests(courseId)) p.add(questionsPrint(t.questions))
         for (const c of getCram(courseId).papers) p.add(questionsPrint(c.questions))
+        for (const w of worksheetQuestions(courseId)) p.add(questionsPrint(JSON.parse(w)))
       } catch {
         // The course is gone.
       }

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
+import { cleanWorksheetSetup } from '@shared/worksheet'
 import { defaultCourseTestSetup, type CourseTestQuestion } from '@shared/course'
 
 let dir: string
@@ -13,6 +14,7 @@ let share: typeof import('../../src/main/services/weekShare')
 let store: typeof import('../../src/main/services/courseTestStore')
 let market: typeof import('../../src/main/services/market')
 let mct: typeof import('../../src/main/services/marketCourseTests')
+let sheets: typeof import('../../src/main/services/worksheets')
 let repo: typeof import('../../src/main/db/repo')
 let setSecret: typeof import('../../src/main/secrets').setSecret
 
@@ -28,6 +30,7 @@ beforeAll(async () => {
   store = await import('../../src/main/services/courseTestStore')
   market = await import('../../src/main/services/market')
   mct = await import('../../src/main/services/marketCourseTests')
+  sheets = await import('../../src/main/services/worksheets')
   repo = await import('../../src/main/db/repo')
   setSecret = (await import('../../src/main/secrets')).setSecret
 })
@@ -345,6 +348,49 @@ describe('end-of-course tests on the marketplace', () => {
     } finally {
       vi.clearAllTimers()
       vi.useRealTimers()
+      site.restore()
+      setSecret('secret.marketKey', null)
+    }
+  })
+
+  it('worksheets go up like tests: in their week, or with the course, just the questions, and not for a private week', async () => {
+    const course = svc.createCourse({ name: 'Sheets 101', level: '' })
+    const [w1, w2, w3] = ['Week 1', 'Week 2', 'Week 3'].map((l) => writtenWeek(course.id, l))
+    const q = (n: number) => ({ topic: 'Waves', q: `Show ${n}.`, answer: 'So.', points: ['Method', 'Answer'] })
+    const add = (name: string, weekIds: string[], n: number, over = {}) => sheets.insertWorksheet({ courseId: course.id, name, setup: { ...cleanWorksheetSetup({ weekIds, instructions: 'like my private past paper' }), ...over }, questions: [q(n)], device: 'mac', written_at: `2026-01-0${n}T00:00:00.000Z` })
+    const mine = add('Week 1 worksheet', [w1.id], 1)
+    add('Week 2 worksheet', [w2.id], 2)
+    add('Someone else’s', [w1.id], 3, { shared: true })
+    add('Secret', [w3.id], 4)
+    svc.setWeekPrivate(w3.id, true)
+    sheets.handIn(mine, { pages: [{ name: 'p', data: 'data:image/png;base64,AAAA' }], note: 'my note' })
+    // Nothing's up: Week 1's and 2's would go with the course, the private week's nowhere.
+    expect(mct.wholeCourseTests(course.id).map((t) => t.name)).toEqual(['Week 1 worksheet', 'Week 2 worksheet'])
+    repo.setSetting('market.url', URL)
+    setSecret('secret.marketKey', 'swm_test')
+    const site = fakeMarket('Sheets 101', true)
+    try {
+      await market.publish(w1.id)
+      const text = JSON.stringify([site.uploads, site.puts])
+      const sent = (site.uploads.at(-1)!.json.courseTests as Shared[])[0]
+      expect(sent).toEqual({ id: mine, kind: 'worksheet', name: 'Week 1 worksheet', weeks: ['Week 1'], written_at: '2026-01-01T00:00:00.000Z', questions: [q(1)] })
+      // (Courses from the tests above send theirs too.)
+      expect(site.puts.find((p) => p.some((t) => t.name.includes('worksheet')))!.map((t) => [t.name, t.weeks])).toEqual([['Week 2 worksheet', ['Week 2']]])
+      for (const s of ['past paper', 'my note', 'Secret', 'mac', 'Someone']) expect(text).not.toContain(s)
+
+      // Whoever adds them gets them once, on their own week, marked by whichever computer finds a go first.
+      const theirs = svc.createCourse({ name: 'Theirs', level: '' })
+      const tw = svc.addWeek(theirs.id, 'W1: Waves')
+      expect(mct.addSharedTests(theirs.id, [sent, sent, { ...sent, questions: [{ q: 'No marks', answer: '', points: [] }] }])).toBe(1)
+      const [got] = sheets.listWorksheets(theirs.id)
+      expect([got.name, got.weekIds, got.marks, got.goes]).toEqual(['Week 1 worksheet', [tw.id], 2, 0])
+      expect(mct.wholeCourseTests(theirs.id)).toEqual([])
+      mct.recordTestCopy('mc-sheets', 's', 'ann', theirs.id, sent.questions)
+      expect(mct.addedCourseTests('mc-sheets')).toEqual({ 's:ann': theirs.id })
+      const go = sheets.handIn(got.id, { pages: [{ name: 'p', data: 'data:image/png;base64,AAAA' }] })
+      expect(sheets.waitingSubmissions('laptop')).toEqual([go.id])
+      expect(sheets.waitingSubmissions('desktop')).toEqual([])
+    } finally {
       site.restore()
       setSecret('secret.marketKey', null)
     }

@@ -17,7 +17,7 @@ import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
 import { addSharedTests, addedCourseTests, courseTestsOn, recordTestCopy, setTestsKeptOnCourse, testsForWeek, testsHash, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
-import { AUTO_PUBLISH_SETTING, AUTO_TESTS_DONE_SETTING, AUTO_TESTS_SETTING, AUTO_WALKTHROUGHS_SETTING, WALKTHROUGHS_SHARED_SETTING, PUBLISHED_COURSES_SETTING, type SharedCourseTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
+import { AUTO_PUBLISH_SETTING, AUTO_TESTS_DONE_SETTING, AUTO_TESTS_SETTING, AUTO_WALKTHROUGHS_SETTING, WALKTHROUGHS_SHARED_SETTING, PUBLISHED_COURSES_SETTING, type SharedTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketCourseTest, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
 const URL_SETTING = 'market.url'
 const KEY_SETTING = 'secret.marketKey' as const
@@ -185,7 +185,10 @@ export async function listCourses(input: { q?: string; sort?: MarketSort } = {})
 }
 
 export async function getCourse(id: string): Promise<MarketCourseFull> {
-  return (await request<{ course: MarketCourseFull }>(`/api/courses/${encodeURIComponent(id)}`)).course
+  const { course } = await request<{ course: MarketCourseFull }>(`/api/courses/${encodeURIComponent(id)}`)
+  // Listed apart there, for versions of the app that would take them for tests: here they go with the tests.
+  const all = (tests?: MarketCourseTest[], worksheets?: MarketCourseTest[]) => (worksheets?.length ? [...(tests ?? []), ...worksheets] : tests)
+  return { ...course, tests: all(course.tests, course.worksheets), weeks: course.weeks.map((w) => ({ ...w, courseTests: all(w.courseTests, w.worksheets) })) }
 }
 
 export async function mine(): Promise<(MarketWeek & { courseName: string })[]> {
@@ -1327,6 +1330,9 @@ const CRAM_SENT_SETTING = 'market.cramPapersPlaced'
 /** Set on this device once tests for weeks you didn't publish (which used to have nowhere to go) have been sent with their course. */
 const WEEK_TESTS_SENT_SETTING = 'market.weekTestsOnCoursePlaced'
 
+/** Set on this device once worksheets written before they went on the marketplace have been sent. */
+const WORKSHEETS_SENT_SETTING = 'market.worksheetsPlaced'
+
 /**
  * On launch, when connected. Once on each device, tests written before this
  * are put where they belong (only courses that have tests and a week on the
@@ -1335,10 +1341,11 @@ const WEEK_TESTS_SENT_SETTING = 'market.weekTestsOnCoursePlaced'
  */
 export function sendExistingCourseTests(): void {
   if (!isReady() || !courseTestsOn()) return
-  if (!getSetting<boolean>(TESTS_SENT_SETTING, false) || !getSetting<boolean>(CRAM_SENT_SETTING, false) || !getSetting<boolean>(WEEK_TESTS_SENT_SETTING, false)) {
+  if (!getSetting<boolean>(TESTS_SENT_SETTING, false) || !getSetting<boolean>(CRAM_SENT_SETTING, false) || !getSetting<boolean>(WEEK_TESTS_SENT_SETTING, false) || !getSetting<boolean>(WORKSHEETS_SENT_SETTING, false)) {
     setSetting(TESTS_SENT_SETTING, true)
     setSetting(CRAM_SENT_SETTING, true)
     setSetting(WEEK_TESTS_SENT_SETTING, true)
+    setSetting(WORKSHEETS_SENT_SETTING, true)
     queueAllCourseTests()
     return
   }
@@ -1355,7 +1362,7 @@ export function sendExistingCourseTests(): void {
  */
 export async function addCourseTest(marketCourseId: string, testId: string, courseId: string, author?: string): Promise<number> {
   localCourse(courseId)
-  const r = await request<{ test: SharedCourseTest }>(`/api/courses/${encodeURIComponent(marketCourseId)}/tests/${encodeURIComponent(testId)}`)
+  const r = await request<{ test: SharedTest }>(`/api/courses/${encodeURIComponent(marketCourseId)}/tests/${encodeURIComponent(testId)}`)
   const n = addSharedTests(courseId, [r.test], author ?? null)
   recordTestCopy(marketCourseId, testId, author, courseId, r.test.questions)
   return n

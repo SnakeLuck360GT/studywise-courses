@@ -722,8 +722,16 @@ export const handlers = {
     worksheets: h(z.object({ courseId: id }), (i) => worksheets.listWorksheets(i.courseId)),
     worksheet: h(z.object({ id }), (i) => worksheets.getWorksheet(i.id)),
     writeWorksheet: h(z.object({ courseId: id, setup: worksheetSetup, model: examModel }), (i) => startWorksheet(i.courseId, i.setup, i.model)),
-    renameWorksheet: h(z.object({ id, name: z.string().max(200) }), (i) => worksheets.renameWorksheet(i.id, i.name)),
-    deleteWorksheet: h(z.object({ id }), (i) => worksheets.deleteWorksheet(i.id)),
+    renameWorksheet: h(z.object({ id, name: z.string().max(200) }), (i) => {
+      const w = worksheets.renameWorksheet(i.id, i.name)
+      market.queueCourseTests(w.course_id)
+      return w
+    }),
+    deleteWorksheet: h(z.object({ id }), (i) => {
+      const courseId = worksheets.getWorksheet(i.id).course_id
+      worksheets.deleteWorksheet(i.id)
+      market.queueCourseTests(courseId)
+    }),
     worksheetPages: h(z.object({ submissionId: id }), (i) => worksheets.submissionPages(i.submissionId)),
     handInWorksheet: h(z.object({ id, note: z.string().max(2000).default(''), pages: z.array(z.object({ name: z.string().max(300), data: z.string().max(MAX_PAGE_CHARS) })).min(1).max(MAX_PAGES) }), (i) => {
       const s = worksheets.handIn(i.id, i)

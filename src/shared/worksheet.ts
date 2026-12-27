@@ -38,6 +38,8 @@ export interface WorksheetSetup {
   style: WorksheetStyle
   difficulty: CourseTestLevel
   instructions: string
+  /** It came from someone else (the marketplace, or a week they shared), so it isn't yours to put up. */
+  shared?: boolean
 }
 
 export function cleanWorksheetSetup(s: Partial<WorksheetSetup>): WorksheetSetup {
@@ -46,7 +48,8 @@ export function cleanWorksheetSetup(s: Partial<WorksheetSetup>): WorksheetSetup 
     count: Math.max(WORKSHEET_COUNT.min, Math.min(WORKSHEET_COUNT.max, Math.round(Number(s.count) || WORKSHEET_COUNT.usual))),
     style: WORKSHEET_STYLES.includes(s.style as WorksheetStyle) ? s.style! : 'maths',
     difficulty: COURSE_TEST_LEVELS.includes(s.difficulty as CourseTestLevel) ? s.difficulty! : 'examples',
-    instructions: (s.instructions ?? '').slice(0, 4000)
+    instructions: (s.instructions ?? '').slice(0, 4000),
+    ...(s.shared === true ? { shared: true } : {})
   }
 }
 
@@ -99,6 +102,14 @@ export interface Worksheet {
   questions: WorksheetQuestion[]
   written_at: string
   updated_at: string
+}
+
+/** Questions from someone else's copy, checked and trimmed to what a question has; null when they aren't a worksheet's. */
+export function sharedWorksheetQuestions(list: unknown): WorksheetQuestion[] | null {
+  if (!Array.isArray(list) || !list.length || list.length > 100) return null
+  const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim()
+  const ok = list.every((q: Partial<WorksheetQuestion> | null) => !!q && text(q.q) && typeof q.answer === 'string' && Array.isArray(q.points) && q.points.length > 0 && q.points.length <= WORKSHEET_MARKS_MAX && q.points.every(text))
+  return ok ? (list as WorksheetQuestion[]).map((q) => ({ topic: typeof q.topic === 'string' ? q.topic : '', q: q.q, answer: q.answer, points: [...q.points] })) : null
 }
 
 export const worksheetMarks = (w: Pick<Worksheet, 'questions'>) => w.questions.reduce((n, q) => n + q.points.length, 0)

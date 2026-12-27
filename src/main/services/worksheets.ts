@@ -118,6 +118,22 @@ export function listWorksheets(courseId: string): WorksheetSummary[] {
   })
 }
 
+/** The course's worksheets written by you (not ones that came from someone else), oldest first. */
+export function ownWorksheets(courseId: string): Worksheet[] {
+  return (getDb().prepare('SELECT * FROM worksheets WHERE course_id = ? ORDER BY written_at, id').all(courseId) as Row[]).map(toWorksheet).filter((w) => w.questions.length && !w.setup.shared)
+}
+
+/** Each of the course's worksheets' questions, as kept (JSON). */
+export const worksheetQuestions = (courseId: string): string[] => (getDb().prepare('SELECT questions FROM worksheets WHERE course_id = ?').all(courseId) as { questions: string }[]).map((r) => r.questions)
+
+export function insertWorksheet(w: { courseId: string; name: string; setup: WorksheetSetup; questions: WorksheetQuestion[]; device: string; written_at: string }): string {
+  const id = uid()
+  getDb()
+    .prepare('INSERT INTO worksheets (id, course_id, name, setup, questions, device, written_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, w.courseId, w.name.trim().slice(0, 200) || 'Worksheet', JSON.stringify(w.setup), JSON.stringify(w.questions), w.device, w.written_at, now())
+  return id
+}
+
 export function getWorksheet(id: string): WorksheetFull {
   const w = toWorksheet(sheetRow(id))
   const c = getDb().prepare('SELECT name FROM courses WHERE id = ?').get(w.course_id) as { name: string } | undefined
@@ -179,9 +195,16 @@ export function setWorksheetMark(submissionId: string, question: number, got: nu
 /**
  * Goes ready for this computer to mark: every page has arrived, nothing's gone
  * wrong with them, and the worksheet was written here (so with two computers
- * syncing, only one marks it).
+ * syncing, only one marks it). One that came from the marketplace was written on
+ * none of your computers: the first to find a go waiting takes it from then on.
  */
 export function waitingSubmissions(device: string): string[] {
+  getDb()
+    .prepare(
+      `UPDATE worksheets SET device = ?, updated_at = ? WHERE device = '' AND id IN
+         (SELECT s.worksheet_id FROM worksheet_submissions s WHERE s.result IS NULL AND s.error IS NULL AND s.pages <= (SELECT COUNT(*) FROM worksheet_pages p WHERE p.submission_id = s.id))`
+    )
+    .run(device, now())
   return (
     getDb()
       .prepare(
@@ -284,11 +307,7 @@ export async function writeWorksheet(courseId: string, input: Partial<WorksheetS
   // Each part names itself after its own topics, so one in parts is named for what it covers.
   const title = written.length === 1 ? written[0].title : setup.weekIds.length === 1 ? `${weeks[0].week.label} worksheet` : ''
   if (!questions.length) throw new Error('Claude didn’t write any usable questions. Try again.')
-  const id = uid()
-  const t = now()
-  getDb()
-    .prepare('INSERT INTO worksheets (id, course_id, name, setup, questions, device, written_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, courseId, (title || 'Worksheet').slice(0, 200), JSON.stringify(setup), JSON.stringify(questions), device, t, t)
+  const id = insertWorksheet({ courseId, name: title, setup, questions, device, written_at: now() })
   ctx.meta({ courseId, worksheetId: id })
   return { worksheetId: id, questions: questions.length }
 }

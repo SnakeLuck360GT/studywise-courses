@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, FileText, ImagePlus, Send, X } from 'lucide-react'
+import { Camera, FileText, ImagePlus, QrCode, Send, X } from 'lucide-react'
 import { MAX_PAGES, MAX_PDF_BYTES, MAX_SUBMISSION_CHARS, isPdfPage, type WorksheetPage } from '@shared/worksheet'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
@@ -67,7 +67,7 @@ export function PageThumbs({ pages, onRemove }: { pages: WorksheetPage[]; onRemo
 }
 
 /** Hand in your answers, like leaving a review: add photos or a PDF, say anything the marker should know, send. */
-export function HandIn({ worksheetId, again, onDone }: { worksheetId: string; again: boolean; onDone: () => void }) {
+export function HandIn({ worksheetId, again, onPhone, onDone }: { worksheetId: string; again: boolean; /** Shows the QR code that opens it on your phone. */ onPhone?: () => void; onDone: () => void }) {
   const [pages, setPages] = useState<WorksheetPage[]>([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -157,6 +157,11 @@ export function HandIn({ worksheetId, again, onDone }: { worksheetId: string; ag
           <Button size={PHONE_UI ? 'lg' : 'md'} loading={busy} onClick={() => files.current?.click()}>
             <ImagePlus className="size-4" /> {pages.length ? 'Add more' : 'Add photos or a PDF'}
           </Button>
+          {onPhone && (
+            <Button onClick={onPhone}>
+              <QrCode className="size-4" /> Hand in on phone
+            </Button>
+          )}
           <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => (e.target.files && void add([...e.target.files]), (e.target.value = ''))} />
           <input ref={files} type="file" multiple accept="image/*,application/pdf,.pdf" className="hidden" onChange={(e) => (e.target.files && void add([...e.target.files]), (e.target.value = ''))} />
         </div>
