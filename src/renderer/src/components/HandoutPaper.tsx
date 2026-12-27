@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { handoutSteps, headingNumbers, isRight, partLetter, questionLabels, questionPoints, type Handout, type HandoutPart, type HandoutQuestion } from '@shared/handout'
+import { gapCm, handoutSteps, headingNumbers, isRight, partLetter, questionLabels, questionPoints, type Handout, type HandoutQuestion } from '@shared/handout'
 import { Markdown } from './Markdown'
 import { Qr } from './Qr'
 
@@ -13,12 +13,6 @@ export type PaperKind = 'blank' | 'filled' | 'marked'
 export function academicYear(at = new Date()): string {
   const y = at.getMonth() >= 8 ? at.getFullYear() : at.getFullYear() - 1
   return `${y}-${String((y + 1) % 100).padStart(2, '0')}`
-}
-
-/** Room to write a part's working by hand: about as many lines as it takes, and a bit. A table to fill in is its own room. */
-const gapCm = (p: HandoutPart) => {
-  const lines = p.working.split('\n').filter((l) => l.trim() && !/^\s*[<|]/.test(l)).length + (p.answer ? 1 : 0)
-  return Math.max(2, Math.min(9, 0.8 + Math.max(lines, p.points.length * 1.5) * 0.62))
 }
 
 function Part({ q, i, kind, answered }: { q: HandoutQuestion; i: number; kind: PaperKind; answered: boolean }) {

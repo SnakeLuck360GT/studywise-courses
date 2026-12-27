@@ -153,6 +153,18 @@ export function exampleAsked(h: Pick<Handout, 'blocks'>, i: number): WorksheetQu
   return { topic: '', q: `${questionLabels(h.blocks).get(i)} (already worked through on the page; I'm asking about it)\n\n${b.stem}`, answer: [...b.steps.map((s, n) => `Step ${n + 1}. ${[s.say, s.working].filter(Boolean).join('\n\n')}`), b.answer && `Answer: ${b.answer}`].filter(Boolean).join('\n\n'), points: [] }
 }
 
+/** How many characters of handwriting fit across the page, and how tall a line of it is. */
+const HAND_CHARS = 42
+const HAND_LINE_CM = 1.05
+/** Room to write a part's working by hand, which takes more than print: every line of it at handwriting size, long ones wrapped, and a bit over for crossing out. A table to fill in is its own room. */
+export const gapCm = (p: Pick<HandoutPart, 'working' | 'answer' | 'points'>) => {
+  // Maths commands are longer typed than written: \frac{1}{2} is about three characters by hand.
+  const written = (l: string) => l.replace(/\\[a-zA-Z]+/g, 'x').replace(/[${}\\*]/g, '').trim().length
+  const text = p.working.replace(/```svg[\s\S]*?```/g, 'drawing\n'.repeat(6))
+  const lines = [...text.split('\n').filter((l) => l.trim() && !/^\s*([<|]|```)/.test(l)), p.answer].reduce((n, l) => n + Math.ceil(written(l) / HAND_CHARS), 0)
+  return Math.round(Math.max(4, Math.min(20, 1.2 + Math.max(lines, p.points.length * 2) * HAND_LINE_CM)) * 10) / 10
+}
+
 // ---------------------------------------------------------------------------
 // What Claude sends back
 

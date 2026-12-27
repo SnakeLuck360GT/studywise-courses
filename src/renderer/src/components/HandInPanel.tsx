@@ -123,7 +123,7 @@ export function HandInStatus({ of, any }: { of: HandInFor; any?: boolean }) {
   return (
     <section className="rounded-xl border border-line bg-surface p-4" aria-label="Waiting to be marked">
       <div className="font-semibold">{w.error ? 'It couldn’t be marked' : 'Waiting to be marked'}</div>
-      <p className="mt-1 text-[0.9rem] text-muted">{w.error ?? 'It’s marked as soon as this computer can reach Claude.'}</p>
+      <p className="mt-1 text-[0.9rem] text-muted">{w.error ?? 'It’s marked as soon as this computer can reach Claude.'}{w.error && of.kind === 'handout' && ' You can also mark it yourself: show the answer and tick the marks you got.'}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" variant="primary" onClick={() => void act(() => api.courses.markHandIn({ id: w.id }))}>
           {w.error ? 'Try again' : 'Mark it now'}

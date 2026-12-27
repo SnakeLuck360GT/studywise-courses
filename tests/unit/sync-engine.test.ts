@@ -218,6 +218,41 @@ describe('sync engine', () => {
     expect(await sync()).toEqual({ sent: 0, received: 0 })
   })
 
+  it('gets the handouts a device missed while it was on a version without them, and never wipes them', async () => {
+    const desktop = open()
+    const phone = open()
+    const sync = pair(desktop, phone)
+    desktop.prepare("INSERT INTO courses (id, name, created_at, updated_at) VALUES ('k1', 'Physics', ?, ?)").run(T, T)
+    desktop.prepare("INSERT INTO weeks (id, course_id, position, label, created_at) VALUES ('w1', 'k1', 0, 'Week 1', ?)").run(T)
+    for (const id of ['t1', 't2', 't3']) desktop.prepare("INSERT INTO topics (id, course_id, week_id, key, position, plan, content, updated_at) VALUES (?, 'k1', 'w1', ?, 0, '{}', 'written', ?)").run(id, id, T)
+    await sync()
+    const h = JSON.stringify({ title: 'H', aims: [], blocks: [1], written_at: T, results: { 0: { at: T, got: [0] } } })
+    await sleep(5)
+    desktop.prepare('UPDATE topics SET handout = ?').run(h)
+    // The other one is on 1.36, which drops the column it doesn't have.
+    phone.prepare('PRAGMA user_version = 31').run()
+    unmove32(phone)
+    const old = changesSince(sql(desktop), 0, { limit: 1000 }).changes.map((c) => (c.row ? { ...c, row: Object.fromEntries(Object.entries(c.row).filter(([k]) => k !== 'handout')) } : c))
+    applyChanges(sql(phone), old)
+    phone.prepare("UPDATE sync_peers SET got_seq = ?").run(changesSince(sql(desktop), 0, { limit: 1000 }).next)
+    // It edits one before updating, and one after, before it has synced.
+    phone.prepare("UPDATE topics SET updated_at = 'old' WHERE id = 't1'").run()
+    migrate(phone)
+    const after = pair(desktop, phone)
+    await sleep(5)
+    phone.prepare("UPDATE topics SET updated_at = 'new' WHERE id = 't2'").run()
+    await after()
+    await after()
+    for (const db of [desktop, phone]) expect((db.prepare('SELECT handout FROM topics ORDER BY id').all() as { handout: string }[]).map((x) => x.handout)).toEqual([h, h, h])
+    // Deleting one is a deletion, everywhere.
+    await sleep(5)
+    phone.prepare("UPDATE topics SET handout = '' WHERE id = 't3'").run()
+    await after()
+    await after()
+    for (const db of [desktop, phone]) expect(db.prepare("SELECT handout FROM topics WHERE id = 't3'").get()).toEqual({ handout: '' })
+    expect(await after()).toEqual({ sent: 0, received: 0 })
+  })
+
   it('keeps a topic’s progress starting again when it was written again', async () => {
     const desktop = open()
     const phone = open()

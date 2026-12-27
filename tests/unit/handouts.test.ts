@@ -180,6 +180,19 @@ describe('a topic’s handout', () => {
     expect(hs.setHandoutMark('t0', i, [1, 1, 9]).results[i].got).toEqual([1])
     await until(() => count('handins') === 0)
   })
+  it('can be marked by you, with no Claude, which ticks the topic off the same', () => {
+    hs.resetHandout('t0')
+    const was = svc.getTopic('t0').progress
+    svc.saveProgress('t0', { ...was, done: false })
+    const all = handout().blocks.flatMap((b, i) => (b.type === 'question' ? [i] : []))
+    expect(() => hs.setHandoutMark('t0', 0, [0])).toThrow(/isn’t in the handout/)
+    for (const i of all) hs.setHandoutMark('t0', i, [0, 1, 2, 3, 4, 5, 6, 7, 8])
+    expect(handout().results[all[0]]).toMatchObject({ goes: 0, read: '', feedback: '' })
+    expect(handoutProgress(handout()).right).toBe(all.length)
+    expect(svc.getTopic('t0').progress.done).toBe(true)
+    hs.resetHandout('t0')
+    svc.saveProgress('t0', { ...was, done: false })
+  })
   it('has a tutor who knows the question, and only for questions that exist', async () => {
     const i = handout().blocks.findIndex((b) => b.type === 'question')
     let said = ''

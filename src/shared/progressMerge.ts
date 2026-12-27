@@ -183,7 +183,8 @@ export function progressFrom(table: string, keep: Row, other: Row): Row {
     Object.assign(out, topicProgress(keep, other))
     const walk = walkProgress(keep.walkthrough, other.walkthrough)
     if (walk) out.walkthrough = walk
-    const handout = handoutResults(keep.handout, other.handout)
+    // Nothing at all there is a device that was on a version without handouts, not a deletion (that's '').
+    const handout = keep.handout == null && other.handout ? String(other.handout) : handoutResults(keep.handout, other.handout)
     if (handout) out.handout = handout
   } else if (table === 'weeks') {
     const test = weekTest(keep.test, other.test)

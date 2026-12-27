@@ -355,7 +355,8 @@ function Try({ topicId, h, i, q, label, onChange }: { topicId: string; h: Handou
   }, [at])
   const flip = async (k: number) => {
     try {
-      const got = r!.got.includes(k) ? r!.got.filter((x) => x !== k) : [...r!.got, k]
+      const had = r?.got ?? []
+      const got = had.includes(k) ? had.filter((x) => x !== k) : [...had, k]
       onChange(await api.courses.setHandoutMark({ topicId, block: i, got }))
     } catch (e) {
       toast(errorText(e), 'bad')
@@ -374,6 +375,7 @@ function Try({ topicId, h, i, q, label, onChange }: { topicId: string; h: Handou
             </span>
           </div>
           {q.stem && <Markdown>{q.stem}</Markdown>}
+          {answer && !r && !job && <p className="text-[0.9rem] text-muted">Tick each mark you got.</p>}
           <ol className="flex flex-col gap-3">
             {q.parts.map((p, k) => {
               const letter = partLetter(q, k)
@@ -392,9 +394,9 @@ function Try({ topicId, h, i, q, label, onChange }: { topicId: string; h: Handou
                             const got = r?.got.includes(at)
                             return (
                               <li key={at}>
-                                {r ? (
-                                  <button type="button" role="checkbox" aria-checked={got} onClick={() => void flip(at)} title="Marked wrong? Click to change it." className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-2 rounded-lg px-2 py-1 text-left text-[0.92rem] hover:bg-surface">
-                                    {got ? <Check className="mt-1 size-4 shrink-0 text-good" /> : <X className="mt-1 size-4 shrink-0 text-bad" />}
+                                {!job ? (
+                                  <button type="button" role="checkbox" aria-checked={!!got} onClick={() => void flip(at)} title={r ? 'Marked wrong? Click to change it.' : 'Click if you got this mark.'} className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-2 rounded-lg px-2 py-1 text-left text-[0.92rem] hover:bg-surface">
+                                    {got ? <Check className="mt-1 size-4 shrink-0 text-good" /> : r ? <X className="mt-1 size-4 shrink-0 text-bad" /> : <span className="mt-1 size-4 shrink-0 rounded border border-muted" />}
                                     <Markdown className="min-w-0 flex-1">{x}</Markdown>
                                   </button>
                                 ) : (
@@ -418,7 +420,7 @@ function Try({ topicId, h, i, q, label, onChange }: { topicId: string; h: Handou
                 <div className="flex flex-wrap items-baseline gap-x-2 font-semibold">
                   {right ? 'That’s right' : 'Not quite yet'}
                   <span className="text-[0.88rem] font-normal text-muted tabular">
-                    {r.got.length} of {points.length} marks{r.goes > 1 ? ` · go ${r.goes}` : ''}
+                    {r.got.length} of {points.length} marks{r.goes > 1 ? ` · go ${r.goes}` : r.goes === 0 ? ' · marked by you' : ''}
                   </span>
                 </div>
                 {r.feedback && <Markdown className="mt-2">{r.feedback}</Markdown>}
@@ -436,7 +438,7 @@ function Try({ topicId, h, i, q, label, onChange }: { topicId: string; h: Handou
             <QuestionHelp kind="handout" id={topicId} index={i} handedIn={!!r} />
             {!right && (
               <Button size="sm" variant="ghost" aria-expanded={answer} onClick={() => setAnswer(!answer)}>
-                {answer ? 'Hide the full answer' : 'Show the full answer'}
+                {answer ? 'Hide the full answer' : r ? 'Show the full answer' : 'Show the answer and mark it myself'}
               </Button>
             )}
             {right && !again && !IS_MOBILE && (

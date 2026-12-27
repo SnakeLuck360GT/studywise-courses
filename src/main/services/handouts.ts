@@ -21,7 +21,8 @@ import type { Topic } from '@shared/course'
 import type { WorksheetQuestion } from '@shared/worksheet'
 
 export const topicTitle = (t: Topic) => t.content?.title ?? t.plan.title
-const setHandout = (topicId: string, h: Handout | null) => getDb().prepare('UPDATE topics SET handout = ? WHERE id = ?').run(h ? JSON.stringify(h) : null, topicId)
+/** Deleted is '', not NULL: that's a device that never had it, and takes it from the others (see progressMerge). */
+const setHandout = (topicId: string, h: Handout | null) => getDb().prepare('UPDATE topics SET handout = ? WHERE id = ?').run(h ? JSON.stringify(h) : '', topicId)
 
 /** Topics whose handout is being written now, so it isn't written twice at once. */
 const writing = new Set<string>()
@@ -108,14 +109,14 @@ function handoutOf(topicId: string): { t: Topic; h: Handout } {
   return { t, h: { ...t.handout, results: t.handout.results ?? {} } }
 }
 
-/** Correct the marker: which mark points of a question you really got. */
+/** Which mark points of a question you got: correcting the marker, or marking it yourself (no Claude needed). */
 export function setHandoutMark(topicId: string, block: number, got: number[]): Handout {
   const { h } = handoutOf(topicId)
   const q = h.blocks[block]
   const was = h.results[block]
-  if (q?.type !== 'question' || !was) throw new Error('That question hasn’t been marked yet.')
+  if (q?.type !== 'question') throw new Error('That question isn’t in the handout any more.')
   const n = questionPoints(q).length
-  const next = { ...h, results: { ...h.results, [block]: { ...was, got: [...new Set(got.filter((x) => x < n))].sort((a, b) => a - b), at: now() } } }
+  const next = { ...h, results: { ...h.results, [block]: { ...(was ?? { read: '', feedback: '', goes: 0 }), got: [...new Set(got.filter((x) => x < n))].sort((a, b) => a - b), at: now() } } }
   setHandout(topicId, next)
   learnFromHandout(topicId, next)
   return next

@@ -1475,6 +1475,9 @@ h1, h2, h3 {
   text-decoration: none;
 }
 .handout-paper .hp-practice {
+  /* Each page closes its own box, or the last edge ends up alone on the next page. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   border: 1.5px solid #000;
   padding: 0.35cm 0.45cm;
 }
@@ -1576,6 +1579,11 @@ h1, h2, h3 {
   padding: 0.08cm 0.25cm;
   overflow-wrap: normal;
   word-break: normal;
+}
+/* Tables to fill in by hand. */
+.handout-paper .hp-part > .hp-row td {
+  height: 1.15cm;
+  vertical-align: middle;
 }
 .handout-paper .hp-answer th,
 .handout-paper .hp-answer td {

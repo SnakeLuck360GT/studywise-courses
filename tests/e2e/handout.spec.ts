@@ -103,6 +103,16 @@ test('a handout, step by step from a phone, then on paper', async () => {
 
   // Step one: a worked example to read, with nothing to hand in for it, then a question.
   await expect(win.getByRole('region', { name: 'Worked Example 1.1' })).toContainText('We know the frequency and want the energy')
+  // With no AI you can mark it yourself, and start again.
+  await win.getByRole('button', { name: 'Show the answer and mark it myself' }).click()
+  await shot('02b-mark-myself')
+  await win.getByRole('checkbox').first().click()
+  await expect(win.getByText(/marked by you/)).toBeVisible()
+  await shot('02c-marked-myself')
+  await win.getByRole('button', { name: 'Handout options' }).click()
+  await win.getByRole('button', { name: 'Start again…' }).or(win.getByRole('menuitem', { name: 'Start again…' })).click()
+  await win.getByRole('button', { name: 'Start again', exact: true }).click()
+  await expect(win.getByText(/marked by you/)).toBeHidden()
   // Scan the question's code.
   const code = () => win.getByRole('img', { name: 'QR code to hand it in from your phone or iPad' })
   await expect(code()).toBeVisible()

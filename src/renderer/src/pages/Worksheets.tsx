@@ -255,7 +255,7 @@ export function WorksheetPage({ id }: { id: string }) {
   }
   // It's marked by this computer's Claude, so that's where it's handed in: here, or through its code.
   const handIn = IS_MOBILE ? (
-    <p className="text-[0.92rem] text-muted">To hand in your answers, open this worksheet in Studywise on your computer and scan its code.</p>
+    <p className="text-[0.92rem] text-muted">To hand in your answers, open this worksheet in Studywise on your computer and scan its code. If its code brought you here, update Studywise on your computer first.</p>
   ) : (
     <HandIn of={of} again={w.submissions.length > 0} onPhone={() => setQr(true)} onDone={() => setPicked(null)} />
   )

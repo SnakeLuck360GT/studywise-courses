@@ -464,8 +464,10 @@ export const MIGRATIONS: string[] = [
   `,
   /* 32: handouts on topics (JSON, with your marks). And what's been handed in
      but not marked yet, with the open upload links: only on this computer, gone
-     once marked, so neither syncs. */ `
+     once marked, so neither syncs. Everything is fetched once more, for the
+     handouts other devices sent while this one couldn't keep them. */ `
   ALTER TABLE topics ADD COLUMN handout TEXT;
+  UPDATE sync_peers SET got_seq = 0;
   CREATE TABLE handins (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
