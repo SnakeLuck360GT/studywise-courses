@@ -29,7 +29,7 @@ import { checkCodeQuestions, courseLanguage, courseTestQuestions, courseTestSour
 import { testExamplesForAI } from './examples'
 import { listTracker } from './liveProgress'
 import { testDone } from './profile'
-import { askedQuestions, courseEvidence, courseTopicTitles } from './mastery'
+import { askedQuestions, courseEvidence, courseTopicTitles, handoutMissesText } from './mastery'
 
 function courseInfo(courseId: string): { name: string; module: string; level: string; cram: Cram } {
   const r = getDb().prepare('SELECT name, module, level, cram FROM courses WHERE id = ?').get(courseId) as { name: string; module: string; level: string; cram: string | null } | undefined
@@ -109,6 +109,7 @@ export async function writeCramPaper(courseId: string, input: { minutes: number;
 
   // Earlier questions, so new ones aren't copies (re-checks ask the same idea in new words).
   const asked = course.cram.papers.slice(-6).flatMap((p) => p.questions)
+  const missed = diagnostic ? '' : handoutMissesText(full, lines.map((l) => l.topic))
   const cramNote = [
     diagnostic
       ? `This is a quick diagnostic, not a full paper: ${shape.mcq} multiple choice question${shape.mcq === 1 ? '' : 's'}, one per topic, ${shape.answerMinutes} minutes. Each should test the one idea a student most needs from that topic, at a fair exam level, so getting it right or wrong says whether they know the topic.`
@@ -118,7 +119,8 @@ export async function writeCramPaper(courseId: string, input: { minutes: number;
           .slice(-60)
           .map((q) => `- ${clip(q.q, 140)}`)
           .join('\n')}`
-      : ''
+      : '',
+    missed ? `Marks I missed on this course's handouts. Where the plan has a question on one of these topics, make it test one of these points, in a new situation (not the handout's own question):\n${missed}` : ''
   ]
     .filter(Boolean)
     .join('\n\n')

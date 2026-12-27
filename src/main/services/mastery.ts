@@ -1,6 +1,6 @@
 // The course's topic map (see src/shared/mastery.ts): how well you know each
-// topic, from every cram paper, end-of-course test, end-of-week test and
-// coding test you've done on this course.
+// topic, from every cram paper, end-of-course test, end-of-week test, coding
+// test, handout and worksheet you've done on this course.
 
 import { getSetting } from '../db/repo'
 import { getCourse } from './course'
@@ -9,9 +9,9 @@ import { getCram } from './cram'
 import { listCodeTests } from './codeTests'
 import { worksheetEvidence } from './worksheets'
 import { CODE_TESTS_SETTING, cleanCodeTests } from '@shared/codeTest'
-import { topicMastery, dueChecks, isStale, type AskedQuestion, type Evidence, type TopicMapData } from '@shared/mastery'
+import { topicMastery, dueChecks, isStale, splitTopics, type AskedQuestion, type Evidence, type TopicMapData } from '@shared/mastery'
 import { daysUntil, type Cram } from '@shared/cram'
-import { questionPoints } from '@shared/handout'
+import { handoutGoes, handoutMisses } from '@shared/handout'
 import type { CourseFull } from '@shared/course'
 
 /** The course's topic titles, in course order (each once). */
@@ -67,18 +67,35 @@ export function courseEvidence(courseId: string, c: CourseFull = getCourse(cours
       const topic = t ? (t.content?.title ?? t.plan.title) : (w.walkthrough?.steps[Number(step)]?.topic ?? '')
       if (topic) out.push({ topic, got: q.ok ? 1 : 0, of: 1, at: g.at })
     }
-  // Handout questions: your latest go at each.
+  // Handout questions: every go at each, so one got right after getting it wrong isn't taken as known.
   for (const t of c.weeks.flatMap((w) => w.topics)) {
-    const h = t.handout
-    if (!h) continue
-    for (const [i, r] of Object.entries(h.results ?? {})) {
-      const q = h.blocks[Number(i)]
-      if (q?.type === 'question') out.push({ topic: t.content?.title ?? t.plan.title, got: r.got.length, of: questionPoints(q).length, at: r.at })
-    }
+    if (t.handout) out.push(...handoutGoes(t.handout).map((g) => ({ topic: t.content?.title ?? t.plan.title, ...g })))
   }
   // Worksheets marked from photos of your work.
   out.push(...worksheetEvidence(courseId))
   return out
+}
+
+const clip = (s: string, n: number) => {
+  const t = s.replace(/\s+/g, ' ').trim()
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t
+}
+
+/** What you got wrong on the handouts of these topics, for a cram paper to test again ('' for nothing). */
+export function handoutMissesText(c: Pick<CourseFull, 'weeks'>, topics: readonly string[]): string {
+  const wanted = new Set(topics.flatMap(splitTopics).map((t) => t.toLowerCase()))
+  const seen = new Set<string>()
+  const lines = c.weeks
+    .flatMap((w) => w.topics)
+    .flatMap((t) => {
+      const title = t.content?.title ?? t.plan.title
+      if (!t.handout || !wanted.has(title.toLowerCase()) || seen.has(title.toLowerCase())) return []
+      seen.add(title.toLowerCase())
+      return handoutMisses(t.handout)
+        .slice(0, 5)
+        .map((m) => `- ${title}: missed "${clip(m.point, 160)}" on "${clip(m.q, 120)}"${m.since ? ' (got it on a later go)' : ''}`)
+    })
+  return lines.slice(0, 40).join('\n')
 }
 
 export type TopicMap = TopicMapData

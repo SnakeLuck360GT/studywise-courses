@@ -1,4 +1,4 @@
-import { handoutProgress } from '@shared/handout'
+import { handoutFinished, handoutProgress } from '@shared/handout'
 import { useEffect, useState } from 'react'
 import {
   Scissors,
@@ -895,6 +895,7 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
   const walkJob = useRunningJob('course_walkthrough', 'topicId', t.id)
   const handoutJob = useRunningJob('course_handout', 'topicId', t.id)
   const sheet = t.handout ? handoutProgress(t.handout) : null
+  const finished = t.handout ? handoutFinished({ ...t.handout, results: t.handout.results ?? {} }) : null
   const walk = t.walkthrough
   const walkItem = (close: () => void) =>
     canWalk &&
@@ -1150,9 +1151,11 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
             <FileText className="size-4 text-muted" />
             <span className="text-[0.86rem] text-muted">
               Handout · {sheet.right >= sheet.total ? 'all right' : `${sheet.right} of ${sheet.total} questions right`}
+              {sheet.tried > 0 && !finished && ` · ${sheet.total - sheet.tried} still to try`}
+              {finished && finished.level !== 'good' && <span className={cx('font-medium', finished.level === 'weak' ? 'text-bad' : 'text-warn')}> · {finished.percent}% of the marks: worth another go</span>}
             </span>
             <Button size="sm" variant="ghost" onClick={() => go({ name: 'handout', topicId: t.id })}>
-              <Play className="size-3.5" /> {sheet.right >= sheet.total ? 'Go over it' : sheet.tried ? 'Carry on' : 'Open the handout'}
+              <Play className="size-3.5" /> {sheet.right >= sheet.total ? 'Go over it' : finished ? 'Try it again' : sheet.tried ? 'Carry on' : 'Open the handout'}
             </Button>
           </div>
         )}

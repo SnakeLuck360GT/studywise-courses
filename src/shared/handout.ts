@@ -59,6 +59,8 @@ export interface HandoutResult {
   at: string
   /** How many goes you've had. */
   goes: number
+  /** The goes before this one, oldest first (the last few): getting it wrong still counts towards what to practise. */
+  earlier?: { got: number[]; at: string }[]
 }
 
 export interface Handout {
@@ -126,13 +128,63 @@ export function handoutProgress(h: Pick<Handout, 'blocks' | 'results'>): { right
   return { right: qs.filter(({ b, r }) => isRight(b, r)).length, tried: qs.filter((x) => x.r).length, total: qs.length }
 }
 
-/** Getting this much of the marks on a handout is knowing its topic. */
-export const HANDOUT_PASS = 0.7
-/** Every question tried, and enough of the marks: its topic counts as learnt. */
-export function handoutPassed(h: Pick<Handout, 'blocks' | 'results'>): boolean {
+/** Under this much of the marks, a finished handout warns you: the topic's worth another look; under the lower one, that you don't know it yet. */
+export const HANDOUT_GOOD = 0.7
+export const HANDOUT_WEAK = 0.5
+/**
+ * Every question tried and handed in: the topic counts as gone through, whatever
+ * you got. `level` says how well it went, so a weak one can say so. Null until then.
+ */
+export function handoutFinished(h: Pick<Handout, 'blocks' | 'results'>): { percent: number; level: 'good' | 'shaky' | 'weak' } | null {
   const qs = h.blocks.flatMap((b, i) => (b.type === 'question' ? [{ of: questionPoints(b).length, r: h.results[i] }] : []))
   const total = qs.reduce((n, q) => n + q.of, 0)
-  return total > 0 && qs.every((q) => q.r) && qs.reduce((n, q) => n + q.r.got.length, 0) >= total * HANDOUT_PASS
+  if (!total || !qs.every((q) => q.r)) return null
+  const share = qs.reduce((n, q) => n + q.r.got.length, 0) / total
+  // Rounded down, so it never says 70% under a warning for less.
+  return { percent: Math.floor(share * 100 + 1e-9), level: share >= HANDOUT_GOOD ? 'good' : share >= HANDOUT_WEAK ? 'shaky' : 'weak' }
+}
+
+/** Earlier goes kept at each question. */
+const EARLIER_KEPT = 5
+/** What a new go at a question keeps of the ones before it: getting it right later doesn't hide that you got it wrong. */
+export function earlierGoes(was: HandoutResult | undefined): Pick<HandoutResult, 'earlier'> {
+  return was ? { earlier: [...(was.earlier ?? []), { got: was.got, at: was.at }].slice(-EARLIER_KEPT) } : {}
+}
+
+/** Every go at every question, for how well you know the topic. */
+export function handoutGoes(h: Pick<Handout, 'blocks' | 'results'>): { got: number; of: number; at: string }[] {
+  return Object.entries(h.results ?? {}).flatMap(([i, r]) => {
+    const q = h.blocks[Number(i)]
+    if (q?.type !== 'question') return []
+    return [...(r.earlier ?? []), r].map((g) => ({ got: g.got.length, of: questionPoints(q).length, at: g.at }))
+  })
+}
+
+/** The mark points you've missed, latest first: `since` when you got it on a later go. */
+export function handoutMisses(h: Pick<Handout, 'blocks' | 'results'>): { q: string; point: string; at: string; since: boolean }[] {
+  return Object.entries(h.results ?? {})
+    .flatMap(([i, r]) => {
+      const q = h.blocks[Number(i)]
+      if (q?.type !== 'question') return []
+      const goes = [...(r.earlier ?? []), r]
+      return questionPoints(q).flatMap((point, n) => {
+        const miss = goes.findLast((g) => !g.got.includes(n))
+        return miss ? [{ q: [q.stem, ...q.parts.map((p) => p.q)].filter(Boolean).join(' '), point, at: miss.at, since: r.got.includes(n) }] : []
+      })
+    })
+    .sort((a, b) => Number(a.since) - Number(b.since) || b.at.localeCompare(a.at))
+}
+
+/** Your latest go at each handout question, as topicScores reads them. */
+export function handoutScores(topics: readonly { title: string; handout: Handout | null | undefined }[]): { questions: { topic: string }[]; result: { answers: { got: number; of: number }[] } }[] {
+  return topics.flatMap(({ title, handout: h }) => {
+    if (!h) return []
+    const answers = Object.entries(h.results ?? {}).flatMap(([i, r]) => {
+      const q = h.blocks[Number(i)]
+      return q?.type === 'question' ? [{ got: r.got.length, of: questionPoints(q).length }] : []
+    })
+    return answers.length ? [{ questions: answers.map(() => ({ topic: title })), result: { answers } }] : []
+  })
 }
 
 /** The questions as the marker takes them: one each, its parts' mark points in order. `only`: just that one. */

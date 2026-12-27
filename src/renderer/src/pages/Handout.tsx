@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowRight, Check, Download, FileText, Lightbulb, MoreHorizontal, PencilLine, Printer, RotateCcw, Tablet, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Download, FileText, Lightbulb, MoreHorizontal, PencilLine, Printer, RotateCcw, Tablet, Trash2, TriangleAlert, X } from 'lucide-react'
 import type { CourseFull, Topic } from '@shared/course'
-import { handoutProgress, handoutSteps, headingNumbers, isRight, partLetter, questionLabels, questionPoints, type Handout, type HandoutBlock, type HandoutQuestion } from '@shared/handout'
+import { handoutFinished, handoutProgress, handoutSteps, headingNumbers, isRight, partLetter, questionLabels, questionPoints, type Handout, type HandoutBlock, type HandoutQuestion } from '@shared/handout'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
@@ -85,8 +85,13 @@ export function HandoutPage({ topicId }: { topicId: string }) {
         )}
       </Shell>
     )
-  const setHandout = (next: Handout) => setT({ ...t, handout: next })
+  const setHandout = (next: Handout) => {
+    setT({ ...t, handout: next })
+    // Marking the last question yourself ticks the topic off too.
+    void api.courses.topic({ id: topicId }).then(setT, () => {})
+  }
   const p = handoutProgress(h)
+  const finished = handoutFinished(h)
   const print = (kind: PaperKind, to: 'file' | 'ipad' | 'print') => output.make({ h, course: c.name, kind, to })
   const startAgain = async () => {
     if (!(await confirmDialog('Start this handout again?', 'Your marks and feedback on it go. The handout stays the same.', { confirmText: 'Start again', danger: true }))) return
@@ -166,8 +171,19 @@ export function HandoutPage({ topicId }: { topicId: string }) {
           </>
         }
       >
-        {p.right} of {p.total} questions right{t.progress.done && ' · topic ticked off'}
+        {p.right} of {p.total} questions right{p.tried > 0 && !finished && ` · ${p.total - p.tried} still to try`}{t.progress.done && ' · topic ticked off'}
       </PageTitle>
+      {finished && finished.level !== 'good' && (
+        <div role="status" className={cx('mb-6 flex items-start gap-3 rounded-2xl px-4 py-3 text-[0.94rem]', finished.level === 'weak' ? 'bg-bad-soft' : 'bg-warn-soft')}>
+          <TriangleAlert className={cx('mt-0.5 size-5 shrink-0', finished.level === 'weak' ? 'text-bad' : 'text-warn')} />
+          <div>
+            <p className="font-medium">
+              {finished.level === 'weak' ? 'You don’t know this one yet' : 'This one’s still shaky'}: {finished.percent}% of the marks
+            </p>
+            <p className="mt-0.5 text-muted">{t.progress.done && 'The topic’s ticked off because you’ve tried every question. '}Have another go at the orange steps. Cram papers will ask about what you missed.</p>
+          </div>
+        </div>
+      )}
       {writing && (
         <div className="mb-6">
           <JobLive job={writing} />
@@ -270,7 +286,7 @@ function Lesson({ topicId, h, onChange }: { topicId: string; h: Handout; onChang
         <span className="flex-1" />
         {!last && (
           <Button variant={right ? 'primary' : 'outline'} onClick={() => to(at + 1)}>
-            {right ? 'Next step' : 'Skip for now'} <ArrowRight className="size-4" />
+            {right ? 'Next step' : h.results[step.question!] ? 'Move on' : 'Skip for now'} <ArrowRight className="size-4" />
           </Button>
         )}
       </div>
@@ -353,15 +369,14 @@ function Try({ topicId, h, i, q, label, onChange }: { topicId: string; h: Handou
     setAgain(false)
     feedback.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [at])
-  const flip = async (k: number) => {
+  const mark = async (got: number[]) => {
     try {
-      const had = r?.got ?? []
-      const got = had.includes(k) ? had.filter((x) => x !== k) : [...had, k]
       onChange(await api.courses.setHandoutMark({ topicId, block: i, got }))
     } catch (e) {
       toast(errorText(e), 'bad')
     }
   }
+  const flip = (k: number) => mark(r?.got.includes(k) ? r.got.filter((x) => x !== k) : [...(r?.got ?? []), k])
   let n = 0
   const handIn = !IS_MOBILE && !job && (!right || again)
   return (
@@ -439,6 +454,11 @@ function Try({ topicId, h, i, q, label, onChange }: { topicId: string; h: Handou
             {!right && (
               <Button size="sm" variant="ghost" aria-expanded={answer} onClick={() => setAnswer(!answer)}>
                 {answer ? 'Hide the full answer' : r ? 'Show the full answer' : 'Show the answer and mark it myself'}
+              </Button>
+            )}
+            {answer && !r && !job && (
+              <Button size="sm" onClick={() => void mark([])}>
+                I didn’t get any
               </Button>
             )}
             {right && !again && !IS_MOBILE && (

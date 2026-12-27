@@ -88,6 +88,7 @@ import { ExamModelPick, lastExamModel } from '../components/ModelPick'
 import { ExampleBank } from '../components/ExampleBank'
 import { CodeAnswerCompare, CodeQuestionInput, codeKindLabel, markHere, useCanRun } from '../components/CodeQuestion'
 import { codeAnswerText, emptyCodeQuestionAnswer } from '@shared/codeTest'
+import { handoutScores } from '@shared/handout'
 import { TopicStrengths } from '../components/TopicStrengths'
 import { testResults, topicScores, type Cram, type CramPaper } from '@shared/cram'
 
@@ -350,8 +351,8 @@ export function CourseTestPage({ courseId, tab, testId }: { courseId: string; ta
         <CramSection papers={papers} onOpen={(paperId, view) => go({ name: 'cram', courseId: c.id, paperId, view, from: 'tests' })} onCram={() => go({ name: 'cram', courseId: c.id })} />
         <div className="mt-8">
           <TopicStrengths
-            scores={topicScores([...papers.filter((p) => p.result), ...testResults([...tests, ...weekTests])])}
-            note="From your cram papers and your latest go at each end-of-course and end-of-week test. The next paper asks most about the weak ones."
+            scores={topicScores([...papers.filter((p) => p.result), ...testResults([...tests, ...weekTests]), ...handoutScores(c.weeks.flatMap((w) => w.topics.map((t) => ({ title: t.content?.title ?? t.plan.title, handout: t.handout }))))])}
+            note="From your cram papers and your latest go at each handout question, end-of-course test and end-of-week test. The next paper asks most about the weak ones."
           />
         </div>
       </Shell>
@@ -521,7 +522,7 @@ function TestHistory({
     />
   )
   const papers = cram?.papers.filter((p) => p.questions.length) ?? []
-  const scores = topicScores([...papers.filter((p) => p.result), ...testResults([...tests, ...weekTests])])
+  const scores = topicScores([...papers.filter((p) => p.result), ...testResults([...tests, ...weekTests]), ...handoutScores(c.weeks.flatMap((w) => w.topics.map((t) => ({ title: t.content?.title ?? t.plan.title, handout: t.handout }))))])
 
   return (
     <div className="flex flex-col gap-8 pb-10">
@@ -571,7 +572,7 @@ function TestHistory({
         )}
       </section>
 
-      <TopicStrengths scores={scores} note="From your cram papers and your latest go at each end-of-course and end-of-week test. Cram papers ask most about the weak ones." />
+      <TopicStrengths scores={scores} note="From your cram papers and your latest go at each handout question, end-of-course test and end-of-week test. Cram papers ask most about the weak ones." />
     </div>
   )
 }

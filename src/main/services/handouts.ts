@@ -16,7 +16,7 @@ import { testExamplesForAI } from './examples'
 import { listTracker } from './liveProgress'
 import { topicSource } from './walkthrough'
 import { getWorksheet, markPages, schemeText } from './worksheets'
-import { HANDOUTS_DELETED_SETTING, cleanHandout, exampleAsked, handoutPassed, markable, questionPoints, type AiHandout, type Handout, type HandoutResult } from '@shared/handout'
+import { HANDOUTS_DELETED_SETTING, cleanHandout, exampleAsked, earlierGoes, handoutFinished, markable, questionPoints, type AiHandout, type Handout, type HandoutResult } from '@shared/handout'
 import type { Topic } from '@shared/course'
 import type { WorksheetQuestion } from '@shared/worksheet'
 
@@ -91,12 +91,13 @@ export function deleteHandout(topicId: string): void {
 }
 
 /**
- * A handout done well enough ticks its topic off, as if you'd gone through it
- * in the app; a week whose topics are then all done is ticked as learnt.
+ * A handout with every question tried ticks its topic off, as if you'd gone
+ * through it in the app (what you got wrong is for the topic map and cram
+ * papers, see ./mastery); a week whose topics are then all done is ticked as learnt.
  */
 function learnFromHandout(topicId: string, h: Handout): void {
   const t = getTopic(topicId)
-  if (t.status !== 'ready' || (t.progress.done && !t.progress.marked) || !handoutPassed(h)) return
+  if (t.status !== 'ready' || (t.progress.done && !t.progress.marked) || !handoutFinished(h)) return
   saveProgress(topicId, { ...t.progress, done: true, marked: false, section: t.content?.sections.length ?? t.progress.section, step: null })
   const w = getCourse(t.course_id).weeks.find((x) => x.id === t.week_id)
   if (w && !w.learnt && w.topics.every((x) => x.progress.done)) setWeekTrack(w.id, { learnt: true })
@@ -152,7 +153,7 @@ export async function markHandout(topicId: string, block: number | null, input: 
     const m = result.marks[i]
     // Handing in the whole thing: ones left blank keep the marks they had.
     if (block === null && !m.got.length && !m.read.trim()) return
-    results[b] = { ...m, at: result.at, goes: (now1.results[b]?.goes ?? 0) + 1 }
+    results[b] = { ...m, at: result.at, goes: (now1.results[b]?.goes ?? 0) + 1, ...earlierGoes(now1.results[b]) }
     score += m.got.length
     total += q.points.length
   })

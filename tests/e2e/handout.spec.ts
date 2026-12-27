@@ -106,6 +106,9 @@ test('a handout, step by step from a phone, then on paper', async () => {
   // With no AI you can mark it yourself, and start again.
   await win.getByRole('button', { name: 'Show the answer and mark it myself' }).click()
   await shot('02b-mark-myself')
+  await win.getByRole('button', { name: 'I didn’t get any' }).click()
+  await expect(win.getByText('0 of 3 questions right · 2 still to try')).toBeVisible()
+  await expect(win.getByRole('button', { name: 'Move on' })).toBeVisible()
   await win.getByRole('checkbox').first().click()
   await expect(win.getByText(/marked by you/)).toBeVisible()
   await shot('02c-marked-myself')
@@ -182,6 +185,10 @@ test('a handout, step by step from a phone, then on paper', async () => {
   await shot('13-phone-done', ph)
   await win.getByText('Step by step', { exact: true }).click()
   await expect(win.getByRole('button', { name: 'Step 3: Exam question 2.1, not right yet' })).toBeVisible({ timeout: 20_000 })
+  // Every question's been tried: the topic's ticked off, with a warning about the marks.
+  await expect(win.getByText('1 of 3 questions right · topic ticked off')).toBeVisible()
+  await expect(win.getByRole('status').filter({ hasText: 'of the marks' })).toContainText('tried every question')
+  await shot('13b-warned')
 
   // On an iPad: its code opens a page with the PDF on it.
   await win.getByRole('button', { name: 'Open on iPad' }).click()
@@ -203,7 +210,7 @@ test('a handout, step by step from a phone, then on paper', async () => {
   await shot('17-narrow')
   await win.setViewportSize({ width: 1280, height: 860 })
   await win.getByRole('button', { name: /Optics 101 · Week 1/ }).click()
-  await expect(win.locator('[data-topic-handout]')).toContainText('1 of 3 questions right')
+  await expect(win.locator('[data-topic-handout]')).toContainText(/1 of 3 questions right · \d+% of the marks: worth another go/)
   await shot('18-week-after')
 
   // The app's closed: the phone says so and won't send.

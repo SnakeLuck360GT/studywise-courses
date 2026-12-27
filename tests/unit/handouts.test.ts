@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { cleanHandout, exampleAsked, handoutPassed, handoutProgress, handoutSteps, isRight, markable, questionLabels, sharedHandout, type AiHandout, type HandoutQuestion } from '../../src/shared/handout'
+import { cleanHandout, exampleAsked, earlierGoes, handoutFinished, handoutMisses, handoutProgress, handoutScores, handoutSteps, isRight, markable, questionLabels, sharedHandout, type AiHandout, type HandoutQuestion } from '../../src/shared/handout'
 import { progressFrom } from '../../src/shared/progressMerge'
 
 const SERVER = resolve('../studywise-server')
@@ -65,14 +65,28 @@ describe('a handout as Claude sends it', () => {
     expect(markable(h)).toHaveLength(3)
     expect(markable(h, 0)).toEqual([])
   })
-  it('counts as knowing the topic once every question’s been tried, with 70% of the marks', () => {
+  it('is finished once every question’s been tried, whatever the marks, and says when they’re low', () => {
     const q = { ...blank, type: 'question', kind: 'practice', parts: [part('q', ['1', '2', '3', '4', '5'])] }
     const h = cleanHandout(ai([q, q]), 'T', T)!
     const go = (n: number) => ({ got: Array.from({ length: n }, (_, i) => i), read: '', feedback: '', at: T, goes: 1 })
-    expect(handoutPassed(h)).toBe(false)
-    expect(handoutPassed({ ...h, results: { 0: go(5) } })).toBe(false)
-    expect(handoutPassed({ ...h, results: { 0: go(5), 1: go(1) } })).toBe(false)
-    expect(handoutPassed({ ...h, results: { 0: go(5), 1: go(2) } })).toBe(true)
+    const after = (a: number, b?: number) => handoutFinished({ ...h, results: { 0: go(a), ...(b === undefined ? {} : { 1: go(b) }) } })
+    expect(handoutFinished(h)).toBeNull()
+    expect(after(5)).toBeNull()
+    expect(after(0, 0)).toEqual({ percent: 0, level: 'weak' })
+    expect(after(4, 0)).toEqual({ percent: 40, level: 'weak' })
+    expect(after(5, 0)).toEqual({ percent: 50, level: 'shaky' })
+    expect(after(5, 2)).toEqual({ percent: 70, level: 'good' })
+  })
+  it('remembers what you missed after you get it right', () => {
+    const h = cleanHandout(ai([{ ...blank, type: 'question', kind: 'practice', stem: 'Sort it', parts: [part('How?', ['one', 'two', 'three'])] }]), 'T', T)!
+    const first = { got: [0], read: '', feedback: '', at: '2026-01-02', goes: 1 }
+    const second = { got: [0, 1], read: '', feedback: '', at: '2026-01-03', goes: 2, ...earlierGoes(first) }
+    const results = { 0: second }
+    expect(handoutMisses({ ...h, results }).map((m) => [m.point, m.since])).toEqual([['three', false], ['two', true]])
+    expect(handoutScores([{ title: 'T', handout: { ...h, results } }, { title: 'U', handout: h }])).toEqual([{ questions: [{ topic: 'T' }], result: { answers: [{ got: 2, of: 3 }] } }])
+    let r = first as Parameters<typeof earlierGoes>[0]
+    for (let i = 0; i < 9; i++) r = { ...first, ...earlierGoes(r) }
+    expect(r!.earlier).toHaveLength(5)
   })
   it('is shared without your marks, and anything malformed is refused', () => {
     const h = cleanHandout(ai([{ ...blank, type: 'question', kind: 'exam', parts: [part('q')] }]), 'T', T)!
@@ -174,8 +188,14 @@ describe('a topic’s handout', () => {
     await until(() => handout().results[i].goes === 2)
     expect(isRight(handout().blocks[i] as HandoutQuestion, handout().results[i])).toBe(true)
     // It counts towards what you know.
-    const { courseEvidence } = await import('../../src/main/services/mastery')
-    expect(courseEvidence(courseId)).toContainEqual(expect.objectContaining({ topic: 'Photons', got: 2, of: 2 }))
+    const { courseEvidence, handoutMissesText } = await import('../../src/main/services/mastery')
+    const known = courseEvidence(courseId).filter((e) => e.topic === 'Photons')
+    expect(known).toHaveLength(2)
+    // The go that wasn't right counts too, and cram papers are told what was missed.
+    expect(known[0].got).toBeLessThan(known[0].of)
+    expect(known[1]).toMatchObject({ got: 2, of: 2 })
+    expect(handoutMissesText(svc.getCourse(courseId), ['photons + Waves'])).toMatch(/^- Photons: missed ".+" on ".+" \(got it on a later go\)$/)
+    expect(handoutMissesText(svc.getCourse(courseId), ['Waves'])).toBe('')
     // A mark corrected by hand.
     expect(hs.setHandoutMark('t0', i, [1, 1, 9]).results[i].got).toEqual([1])
     await until(() => count('handins') === 0)
@@ -238,12 +258,10 @@ describe.skipIf(!hasServer)('handing in from a phone', () => {
     const { link } = await hi.sendSheet({ kind: 'handout', id: 't0', block: null }, Buffer.from('%PDF-1.4\n%%EOF\n'))
     const id = link.split('#')[1]
     expect((await fetch(`${base}/api/drops/${id}/sheet`)).headers.get('content-type')).toBe('application/pdf')
-    await send(id, [Buffer.from('%PDF-1.4\n%%EOF\n')])
     expect(svc.getTopic('t0').progress.done).toBe(false)
+    await send(id, [Buffer.from('%PDF-1.4\n%%EOF\n')])
     await until(() => qs().every((i) => handout().results[i]))
-    // All tried, most of the marks: the topic's ticked off, and its week with it. Starting the handout again doesn't undo that.
-    for (const i of qs()) hs.setHandoutMark('t0', i, [0])
-    if (!svc.getTopic('t0').progress.done) for (const i of qs()) hs.setHandoutMark('t0', i, [0, 1, 2, 3])
+    // All tried: the topic's ticked off, and its week with it. Starting the handout again doesn't undo that.
     expect(svc.getTopic('t0').progress).toMatchObject({ done: true, marked: false, section: 1 })
     expect(svc.getCourse(courseId).weeks[0].learnt).toBe(true)
   }, 40_000)
