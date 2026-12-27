@@ -396,6 +396,45 @@ describe('end-of-course tests on the marketplace', () => {
     }
   })
 
+  it('doesn’t add your own tests back as second copies when your devices share a library, and gives an added one the same id on every device', async () => {
+    const { setCatchUp } = await import('../../src/main/services/catchUp')
+    const jobs = await import('../../src/main/jobs')
+    const c = svc.createCourse({ name: 'Own Tests 101', level: '' })
+    svc.addWeek(c.id, 'Week 1')
+    repo.setSetting('market.url', URL)
+    setSecret('secret.marketKey', 'k')
+    repo.setSetting('market.courseLinks', { own1: c.id })
+    const tests = [
+      { id: 'a', name: 'Mine', author: 'me', mcq: 1, essay: 0, difficulty: null, weeks: null, questions: [mcq('Own', 901)] },
+      { id: 'b', name: 'Theirs', author: 'kim', mcq: 1, essay: 0, difficulty: null, weeks: null, questions: [mcq('Own', 902)] }
+    ]
+    const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+    const mock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const u = String(url)
+      if (u.endsWith('/api/app/me')) return ok({ user: { name: 'me' } })
+      const t = tests.find((x) => u.endsWith(`/tests/${x.id}`))
+      if (t) return ok({ test: t })
+      if (u.endsWith('/api/courses/own1')) return ok({ course: { id: 'own1', name: 'Own Tests 101', weeks: [], tests } })
+      return new Response('{}', { status: 404 })
+    })
+    try {
+      setCatchUp({ first: async () => true, shared: () => true })
+      await market.news()
+      await vi.waitFor(() => expect(jobs.listJobs().some((j) => j.title === 'Add Theirs from the marketplace' && j.status === 'done')).toBe(true))
+      expect(store.listTests(c.id).map((t) => t.name)).toEqual(['Theirs'])
+      // Another device adding it before the two sync makes the same row, not a second one.
+      const [row] = store.listTests(c.id)
+      store.deleteTest(row.id)
+      expect(mct.addSharedTests(c.id, [tests[1]])).toBe(1)
+      expect(store.listTests(c.id)[0].id).toBe(row.id)
+    } finally {
+      setCatchUp({ first: async () => true, shared: () => false })
+      mock.mockRestore()
+      repo.setSetting('market.url', '')
+      setSecret('secret.marketKey', null)
+    }
+  })
+
   it('skips damaged tests, numbers a name you already have, and matches week tests to your weeks by name or number', () => {
     const course = svc.createCourse({ name: 'Shared into', level: '' })
     const w3 = svc.addWeek(course.id, 'W3: Optics')

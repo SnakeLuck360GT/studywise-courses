@@ -45,6 +45,8 @@ export const nodeHttp: HttpFn = async (req) => {
 
 let state: LinkStatus['state'] = 'idle'
 let lastError: string | null = null
+/** When this run of the app last synced. */
+let syncedAt = 0
 let filesLeft = 0
 /** Check the files on the first sync after starting (or linking), then whenever rows change. */
 let filesDue = true
@@ -114,6 +116,17 @@ export function syncNow(): Promise<LinkStatus> {
   return running
 }
 
+/**
+ * Tries to be up to date with the linked computer (synced in the last minute,
+ * or now). It's often just switched off, so not reaching it, or taking more
+ * than a few seconds, doesn't hold anything up.
+ */
+export async function linkCaughtUp(): Promise<boolean> {
+  if (!linked() || (!running && !lastError && Date.now() - syncedAt < 60_000)) return true
+  await Promise.race([syncNow(), new Promise((r) => setTimeout(r, 15_000))])
+  return true
+}
+
 async function doSync(): Promise<LinkStatus> {
   const l = linked()
   if (!l) return linkStatus()
@@ -130,6 +143,7 @@ async function doSync(): Promise<LinkStatus> {
     ensureBackfill(db())
     // relay: this computer's own phones' changes go on to the other computer too.
     const r = await syncWith(db(), l.peerId, c.transport(), { relay: true })
+    syncedAt = Date.now()
     if (r.received) localizeCoursePaths(db())
     lastError = null
     if (r.received) onReceived(r.received)

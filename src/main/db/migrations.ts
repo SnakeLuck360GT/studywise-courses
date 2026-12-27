@@ -446,6 +446,21 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX worksheet_pages_submission ON worksheet_pages(submission_id, position);
   ${syncTriggersSql(SYNC_TABLES.filter((t) => t.since === 30), { seen: true })}
+  `,
+  /* 31: a device last synced before migration 27 had no record of when it last
+     caught up, which read as "up to date now": opened again weeks later, it
+     overwrote newer work from other devices. It's as up to date as its last
+     sync (with a device it fetches from: got_seq; a computer that only answers
+     phones has none), and so is anything it has written since. The triggers
+     also stop counting a device's own earlier edit as having caught up. */ `
+  UPDATE sync_log SET seen = (SELECT MAX(last_sync) FROM sync_peers WHERE got_seq > 0)
+    WHERE origin = (SELECT value FROM sync_meta WHERE key = 'device_id')
+      AND seen > (SELECT MAX(last_sync) FROM sync_peers WHERE got_seq > 0)
+      AND NOT EXISTS (SELECT 1 FROM sync_meta WHERE key = 'caught_up');
+  INSERT OR IGNORE INTO sync_meta (key, value)
+    SELECT 'caught_up', t FROM (SELECT MAX(last_sync) AS t FROM sync_peers WHERE got_seq > 0) WHERE t IS NOT NULL;
+  ${dropSyncTriggersSql(SYNC_TABLES)}
+  ${syncTriggersSql(SYNC_TABLES.filter((t) => !t.since || t.since <= 31), { seen: true })}
   `
 ]
 

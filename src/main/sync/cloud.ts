@@ -31,6 +31,8 @@ const account = () => repo.getSetting<string | null>(ACCOUNT_KEY, null)
 
 let state: CloudStatus['state'] = 'idle'
 let lastError: string | null = null
+/** When this run of the app last synced. */
+let syncedAt = 0
 let filesLeft = 0
 let filesDue = true
 let running: Promise<CloudStatus> | null = null
@@ -117,6 +119,13 @@ export function syncNow(): Promise<CloudStatus> {
   return running
 }
 
+/** Up to date with the cloud: synced in the last minute, or now. True when it's off (there's nothing to wait for); false when it can't be reached. */
+export async function cloudCaughtUp(): Promise<boolean> {
+  if (!isOn()) return true
+  if (!running && !lastError && Date.now() - syncedAt < 60_000) return true
+  return !(await syncNow()).error
+}
+
 async function doSync(): Promise<CloudStatus> {
   if (!isOn()) return cloudStatus()
   const c = client()
@@ -139,6 +148,7 @@ async function doSync(): Promise<CloudStatus> {
   try {
     ensureBackfill(db())
     const r = await syncWithCloud(db(), c.transport())
+    syncedAt = Date.now()
     if (r.received) localizeCoursePaths(db())
     lastError = null
     if (r.received) onReceived(r.received)

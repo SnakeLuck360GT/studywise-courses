@@ -661,6 +661,15 @@ describe('downloading a course from a marketplace (fake server)', () => {
       course.weeks[0] = { ...course.weeks[0], updatedAt: '2099-02-01' }
       const before = market.copies().r1
       const jobs = await import('../../src/main/jobs')
+      // Not before this device has synced, though: its library may be weeks old. It looks once it has.
+      const { setCatchUp } = await import('../../src/main/services/catchUp')
+      const order: string[] = []
+      setCatchUp({ first: async () => (order.push('sync'), false), shared: () => true })
+      expect((await market.news()).count).toBe(1)
+      expect(order).toEqual(['sync'])
+      expect(jobs.listJobs().filter((j) => j.title.startsWith('Update '))).toHaveLength(0)
+      expect(market.copies().r1).toEqual(before)
+      setCatchUp({ first: async () => true, shared: () => true })
       const n2 = await market.news()
       expect(n2.courses).toEqual([])
       const job = jobs.listJobs().find((j) => j.title === 'Update Fake Server 101 · Week 1')!

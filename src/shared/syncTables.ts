@@ -132,7 +132,9 @@ const AFTER_PREVIOUS = `MAX(${NOW}, COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', juli
 //
 // With `seen` (migration 27), each change also records how up to date this
 // device was when it made it: the later of the version it replaced (SET
-// expressions see the row as it was, so that's `at`) and when it last caught up
+// expressions see the row as it was, so that's `at`; its own last version tells
+// it nothing about other devices, so that only passes on what it had seen
+// then, from migration 31) and when it last caught up
 // with the device it syncs with (sync_meta caught_up, set after each complete
 // pull; a device that never syncs knows everything there is: now). See wins()
 // in src/main/sync/engine.ts for why.
@@ -141,7 +143,7 @@ function logRow(t: SyncTable, row: 'NEW' | 'OLD', deleted: 0 | 1, seen: boolean)
   const key = keyExpr(t, row)
   const match = `tbl = '${t.name}' AND pk = ${key}`
   return seen
-    ? `UPDATE sync_log SET seq = ${NEXT_SEQ}, at = ${AFTER_PREVIOUS}, seen = MAX(at, ${CAUGHT_UP}), deleted = ${deleted}, origin = ${DEVICE} WHERE ${match}; ` +
+    ? `UPDATE sync_log SET seq = ${NEXT_SEQ}, at = ${AFTER_PREVIOUS}, seen = MAX(CASE WHEN origin = ${DEVICE} THEN seen ELSE at END, ${CAUGHT_UP}), deleted = ${deleted}, origin = ${DEVICE} WHERE ${match}; ` +
         `INSERT INTO sync_log (tbl, pk, seq, at, deleted, origin, seen) SELECT '${t.name}', ${key}, ${NEXT_SEQ}, ${NOW}, ${deleted}, ${DEVICE}, ${CAUGHT_UP} WHERE NOT EXISTS (SELECT 1 FROM sync_log WHERE ${match});`
     : `UPDATE sync_log SET seq = ${NEXT_SEQ}, at = ${AFTER_PREVIOUS}, deleted = ${deleted}, origin = ${DEVICE} WHERE ${match}; ` +
         `INSERT INTO sync_log (tbl, pk, seq, at, deleted, origin) SELECT '${t.name}', ${key}, ${NEXT_SEQ}, ${NOW}, ${deleted}, ${DEVICE} WHERE NOT EXISTS (SELECT 1 FROM sync_log WHERE ${match});`

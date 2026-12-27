@@ -31,6 +31,8 @@ let client: SyncClient | null = null
 let state: PhoneSyncStatus['state'] = 'idle'
 let online = false
 let lastError: string | null = null
+/** When this visit last synced. */
+let syncedAt = 0
 let running: Promise<PhoneSyncStatus> | null = null
 const statusListeners = new Set<(s: PhoneSyncStatus) => void>()
 let emitEvent: (ev: unknown) => void = () => {}
@@ -241,6 +243,13 @@ export function syncNow(): Promise<PhoneSyncStatus> {
   return running
 }
 
+/** Up to date with your other devices: synced in the last minute, or now. False when that couldn't be done. */
+export async function caughtUp(): Promise<boolean> {
+  if (!canSync()) return true
+  if (!running && !lastError && Date.now() - syncedAt < 60_000) return true
+  return !(await syncNow()).error
+}
+
 async function doSync(): Promise<PhoneSyncStatus> {
   const cc = cloudClient()
   const c = makeClient()
@@ -261,6 +270,7 @@ async function doSync(): Promise<PhoneSyncStatus> {
       emitEvent({ type: 'sync', received: applied })
     }
     const r = cc ? await syncWithCloud(db(), cc.transport(), { onPage }) : await syncWith(db(), d!.desktopId, c!.transport())
+    syncedAt = Date.now()
     await uploadAttachments(cc ?? c!)
     if (!cc) online = true
     lastError = null

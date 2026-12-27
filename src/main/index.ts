@@ -11,14 +11,15 @@ import { aiQueue } from './ai'
 import { detectClaude, setOverridePath } from './ai/claudePath'
 import { registerIpc, broadcast, setAfterCall, refreshPlanUsage, runHandler } from './ipc'
 import { configureSyncServer, startSyncServer, stopSyncServer } from './sync/server'
-import { configureLink, startLinkSync, stopLinkSync } from './sync/link'
-import { configureCloud, startCloudSync, stopCloudSync, syncOnSwitch } from './sync/cloud'
+import { configureLink, linkCaughtUp, startLinkSync, stopLinkSync } from './sync/link'
+import { cloudCaughtUp, cloudStatus, configureCloud, startCloudSync, stopCloudSync, syncOnSwitch } from './sync/cloud'
 import { buildMenu } from './menu'
 import { loadWindowState, trackWindowState } from './windowState'
 import { onJobEvent, runningJobCount, setUsageProbe } from './jobs'
 import { startUsageLearning } from './services/usageEstimate'
 import { startMarketLive, stopMarketLive } from './services/marketLive'
 import { sendExistingCourseTests } from './services/market'
+import { setCatchUp } from './services/catchUp'
 import { markWaiting } from './services/worksheetMarking'
 import { startMakeNudges } from './services/makeNudge'
 import { requestTitle, type MakeNudge } from '@shared/market'
@@ -337,6 +338,8 @@ app.whenReady().then(async () => {
       markWaiting()
     }
   })
+  // Automatic marketplace work waits for both.
+  setCatchUp({ first: async () => (await linkCaughtUp()) && (await cloudCaughtUp()), shared: () => cloudStatus().on === true })
   startCloudSync()
   app.on('before-quit', () => stopCloudSync())
 
@@ -346,11 +349,7 @@ app.whenReady().then(async () => {
   setTimeout(markWaiting, 8000)
   // End-of-course tests written before they went up automatically: sent up once, a little after launch.
   setTimeout(() => {
-    try {
-      sendExistingCourseTests()
-    } catch (e) {
-      console.error('[market] sending course tests', e)
-    }
+    sendExistingCourseTests().catch((e) => console.error('[market] sending course tests', e))
   }, 30_000).unref()
   // Near the end of your 5-hour window with most of it unused: suggest a wanted week of your course (you choose whether to make it).
   const upFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)

@@ -18,7 +18,8 @@ import * as course from '../main/services/course'
 import * as noteOrder from '../main/services/noteOrder'
 import { cancelJob, clearFinishedJobs, getJob, listJobs, onJobEvent, startJob } from '../main/jobs'
 import type { AddMode } from '@shared/market'
-import { cloudAccount } from './phoneSync'
+import { setCatchUp } from '../main/services/catchUp'
+import { caughtUp, cloudAccount } from './phoneSync'
 
 type Fn = (input: never) => unknown
 type Targets = { targets: { marketCourseId: string; courseId: string | null }[]; mode: AddMode; onlyMine?: boolean; levels?: string[] }
@@ -47,6 +48,8 @@ export function tellLeaderboard(): void {
 
 export function siteHandlers(emit: (ev: unknown) => void): Record<string, Fn> {
   weekShare.noFilesOnDisk()
+  // A tab reopened after weeks has an old library: nothing automatic happens to it until it has synced.
+  setCatchUp({ first: caughtUp, shared: () => true })
   // Downloads run as jobs, like in the app: the Jobs list and the "Added n weeks" message come from these.
   onJobEvent((ev) => emit(ev.type === 'delta' ? { type: 'job:delta', jobId: ev.jobId, text: ev.text } : { type: 'job', job: ev.job }))
   const handlers: Record<string, (i: never) => unknown> = {

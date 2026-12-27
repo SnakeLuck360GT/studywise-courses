@@ -199,6 +199,15 @@ const isQuestion = (q: unknown): q is CourseTestQuestion => {
   return r.success && (r.data.type === 'mcq' || r.data.type === 'explain')
 }
 
+/**
+ * The id a test or worksheet from the marketplace gets in a course: the same
+ * on each of your devices, so two that add it before syncing end up with one.
+ */
+function sharedId(table: 'course_tests' | 'worksheets', courseId: string, questions: string): string {
+  const id = createHash('sha256').update(`${table}:${courseId}:${questions}`).digest('hex').slice(0, 32)
+  return getDb().prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) ? uid() : id
+}
+
 /** Your course's weeks with these labels (or the same week numbers). */
 function weeksLabelled(courseId: string, labels: unknown): string[] {
   if (!Array.isArray(labels) || !labels.length) return []
@@ -233,6 +242,7 @@ export function addSharedTests(courseId: string, tests: unknown, author: string 
       const questions = sharedWorksheetQuestions(t.questions)
       if (!questions || worksheetQuestions(courseId).includes(JSON.stringify(questions))) continue
       insertWorksheet({
+        id: sharedId('worksheets', courseId, JSON.stringify(questions)),
         courseId,
         name: (typeof t.name === 'string' && t.name.trim()) || 'Worksheet',
         setup: cleanWorksheetSetup({ weekIds: weeksLabelled(courseId, t.weeks), count: Math.min(WORKSHEET_COUNT.max, questions.length), style: 'mix', shared: true }),
@@ -279,7 +289,7 @@ export function addSharedTests(courseId: string, tests: unknown, author: string 
     const at = now()
     const written = typeof t.written_at === 'string' && !Number.isNaN(Date.parse(t.written_at)) ? t.written_at : at
     d.prepare('INSERT INTO course_tests (id, course_id, name, setup, questions, attempts, progress, written_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)').run(
-      uid(),
+      sharedId('course_tests', courseId, questions),
       courseId,
       name,
       JSON.stringify(setup),

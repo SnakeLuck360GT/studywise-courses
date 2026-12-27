@@ -149,6 +149,7 @@ const saw = (a: { seen?: string }, b: { at: string }): boolean => !!a.seen && a.
  * old copy, say when opening it touches a course, before it has caught up; its
  * change is later, so it wiped out days of newer work done elsewhere. Now each
  * change says how up to date its device was (`seen`):
+ *  - both made by the same device: its later one
  *  - its device had seen the version here: it's the newer one, it wins
  *  - the version here was made by a device that had seen it: it loses
  *  - neither had seen the other: the one from the more up-to-date device wins,
@@ -163,6 +164,8 @@ export function wins(c: Change, local: Logged | undefined, missing: () => boolea
     // (a child applied before its parent arrived), so put it back.
     return !c.deleted && !!c.row && !local.deleted && missing()
   }
+  // Both made by one device: its later one.
+  if (c.origin === local.origin) return c.at > local.at
   if (saw(c, local)) return true
   if (saw(local, c)) return false
   if (c.seen || local.seen) {

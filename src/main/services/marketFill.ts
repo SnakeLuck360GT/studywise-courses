@@ -8,6 +8,7 @@
 import { rmSync } from 'node:fs'
 import { fillTopicsFrom, getCourse } from './course'
 import { importWeek } from './weekShare'
+import { syncedFirst } from './catchUp'
 import { download, isWeekPrivate, marketAuth, recordAdded, recordWeeksMerged, similar } from './market'
 import { matchTopics, type MergeTopic } from '@shared/weekMerge'
 import type { MarketWeek } from '@shared/market'
@@ -94,7 +95,7 @@ async function fillWeek(w: WeekFull): Promise<{ topics: number; whole: boolean }
  */
 export async function fillFailed(courseId: string): Promise<FillResult> {
   const out: FillResult = { filled: [], topics: 0, weeks: 0 }
-  if (!marketAuth()) return out
+  if (!marketAuth() || !(await syncedFirst())) return out
   let c
   try {
     c = getCourse(courseId)

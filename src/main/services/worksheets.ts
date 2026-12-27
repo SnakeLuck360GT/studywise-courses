@@ -126,8 +126,8 @@ export function ownWorksheets(courseId: string): Worksheet[] {
 /** Each of the course's worksheets' questions, as kept (JSON). */
 export const worksheetQuestions = (courseId: string): string[] => (getDb().prepare('SELECT questions FROM worksheets WHERE course_id = ?').all(courseId) as { questions: string }[]).map((r) => r.questions)
 
-export function insertWorksheet(w: { courseId: string; name: string; setup: WorksheetSetup; questions: WorksheetQuestion[]; device: string; written_at: string }): string {
-  const id = uid()
+export function insertWorksheet(w: { id?: string; courseId: string; name: string; setup: WorksheetSetup; questions: WorksheetQuestion[]; device: string; written_at: string }): string {
+  const id = w.id ?? uid()
   getDb()
     .prepare('INSERT INTO worksheets (id, course_id, name, setup, questions, device, written_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, w.courseId, w.name.trim().slice(0, 200) || 'Worksheet', JSON.stringify(w.setup), JSON.stringify(w.questions), w.device, w.written_at, now())

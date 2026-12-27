@@ -16,6 +16,7 @@ import { mergeWeekZips } from './weekMerge'
 import { planMerge } from './contentCombine'
 import { startJob, type JobContext } from '../jobs'
 import { weekShared } from './profile'
+import { librarySyncs, syncedFirst } from './catchUp'
 import { addSharedTests, addedCourseTests, courseTestsOn, recordTestCopy, setTestsKeptOnCourse, testsForWeek, testsHash, testsKeptOnCourse, wholeCourseTests } from './marketCourseTests'
 import { AUTO_PUBLISH_SETTING, AUTO_TESTS_DONE_SETTING, AUTO_TESTS_SETTING, AUTO_WALKTHROUGHS_SETTING, WALKTHROUGHS_SHARED_SETTING, PUBLISHED_COURSES_SETTING, type SharedTest, AUTO_UPDATE_SETTING, IMPORTED_WEEKS_SETTING, NEWS_SEEN_SETTING, isOutdated, planAdd, type MarketNews, sameCourse, weekNumber, type AddMode, type MarketCopy, type MarketCourse, type MarketCourseFull, type MarketCourseTest, type MarketMatch, type MarketSort, type MarketStatus, type MarketTerms, type MarketWeek, type PublishableWeek } from '@shared/market'
 
@@ -854,6 +855,8 @@ function newsFor(remote: MarketCourseFull, courseId: string, have: Record<string
 /** What's new on the marketplace for the courses you've added from it. Nothing (rather than an error) when it can't be reached. */
 export async function news(): Promise<MarketNews> {
   if (!isReady()) return { courses: [], count: 0 }
+  // Before anything's looked at, not just before it's changed: what to update is worked out from the library.
+  const upToDate = await syncedFirst()
   const have = copies()
   const seen = getSetting<Record<string, string>>(NEWS_SEEN_SETTING, {})
   const exists = getDb().prepare('SELECT 1 FROM courses WHERE id = ?')
@@ -868,14 +871,14 @@ export async function news(): Promise<MarketNews> {
     if (!remote) continue
     seenCourses.add(marketCourseId)
     walksToPull.push(...walksFor(remote, have))
-    if (autoUpdateOn())
+    if (upToDate && autoUpdateOn())
       for (const w of remote.weeks) {
         const copy = have[w.id]
         if (copy?.courseId === courseId && isOutdated(w, copy) && autoTried.get(w.id) !== w.updatedAt && failedTries()[w.id] !== w.updatedAt) toUpdate.push({ w, copy })
       }
     const n = newsFor(remote, courseId, have, seen, new Set(toUpdate.map((u) => u.w.id)))
     if (n) out.push(n)
-    if (autoTestsOn()) testsToAdd.push(...newTestsOf(remote, courseId))
+    if (upToDate && autoTestsOn()) testsToAdd.push(...newTestsOf(remote, courseId))
   }
   // Courses you publish to but haven't added from: only your own weeks' walkthroughs to look for.
   for (const [courseId, marketCourseId] of Object.entries(getSetting<Record<string, string>>(PUBLISHED_COURSES_SETTING, {}))) {
@@ -884,11 +887,13 @@ export async function news(): Promise<MarketNews> {
     const remote = await getCourse(marketCourseId).catch(() => null)
     if (remote) walksToPull.push(...walksFor(remote, have))
   }
+  const result = { courses: out, count: out.reduce((k, c) => k + c.newWeeks.length + c.updated.length, 0) }
+  if (!upToDate) return result
   autoUpdate(toUpdate)
-  autoAddTests(testsToAdd)
+  autoAddTests(await notYours(testsToAdd))
   pullWalkthroughs(walksToPull)
   void autoShareWalkthroughs().catch((e) => console.warn(`Couldn’t put coding walkthroughs on the marketplace: ${(e as Error).message}`))
-  return { courses: out, count: out.reduce((k, c) => k + c.newWeeks.length + c.updated.length, 0) }
+  return result
 }
 
 export const autoUpdateOn = () => getSetting<boolean>(AUTO_UPDATE_SETTING, true) !== false
@@ -974,6 +979,14 @@ function newTestsOf(remote: MarketCourseFull, courseId: string): NewTest[] {
   }
   if (Object.keys(had).length) setSetting(AUTO_TESTS_DONE_SETTING, { ...done, ...had })
   return out
+}
+
+/** Without your own: when your devices share a library they come by syncing, and from the marketplace they'd be second copies. */
+async function notYours(items: NewTest[]): Promise<NewTest[]> {
+  if (!items.length || !librarySyncs()) return items
+  const me = await request<{ user?: { name: string } }>('/api/app/me').then((r) => r.user?.name, () => undefined)
+  // Can't tell whose they are: next time.
+  return me ? items.filter((t) => t.author !== me) : []
 }
 
 /** New tests and cram papers from courses you've added from, into your courses, as a job. Each is tried once: one that can't be added isn't tried again. */
@@ -1339,8 +1352,8 @@ const WORKSHEETS_SENT_SETTING = 'market.worksheetsPlaced'
  * marketplace send anything). After that, a marketplace that couldn't keep
  * tests with a course is asked again.
  */
-export function sendExistingCourseTests(): void {
-  if (!isReady() || !courseTestsOn()) return
+export async function sendExistingCourseTests(): Promise<void> {
+  if (!isReady() || !courseTestsOn() || !(await syncedFirst())) return
   if (!getSetting<boolean>(TESTS_SENT_SETTING, false) || !getSetting<boolean>(CRAM_SENT_SETTING, false) || !getSetting<boolean>(WEEK_TESTS_SENT_SETTING, false) || !getSetting<boolean>(WORKSHEETS_SENT_SETTING, false)) {
     setSetting(TESTS_SENT_SETTING, true)
     setSetting(CRAM_SENT_SETTING, true)
