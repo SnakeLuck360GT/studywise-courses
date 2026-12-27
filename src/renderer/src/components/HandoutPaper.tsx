@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { gapCm, handoutSteps, headingNumbers, isRight, partLetter, questionLabels, questionPoints, type Handout, type HandoutQuestion } from '@shared/handout'
+import { gapCm, handoutSteps, headingNumbers, isExtra, isRight, partLetter, questionLabels, questionPoints, type Handout, type HandoutQuestion } from '@shared/handout'
 import { Markdown } from './Markdown'
 import { Qr } from './Qr'
 
@@ -145,7 +145,10 @@ export function HandoutPaper({ h, course, kind, codes }: { h: Handout; course: s
                 </a>
               )}
               {b.hint && <Markdown className="hp-hint">{b.hint}</Markdown>}
-              <h3>{labels.get(i)}</h3>
+              <h3>
+                {labels.get(i)}
+                {isExtra(h.blocks, b) && ' (extension)'}
+              </h3>
               {b.stem && <Markdown className="hp-md">{b.stem}</Markdown>}
             </div>
             <div className="hp-parts">
@@ -209,12 +212,13 @@ export function HandoutPaper({ h, course, kind, codes }: { h: Handout; course: s
   )
 }
 
-/** The first step that isn't finished: where the lesson opens. */
+/** The first step that isn't finished, leaving the exam questions till last: where the lesson opens. */
 export function firstUndone(h: Handout): number {
   const steps = handoutSteps(h.blocks)
-  const at = steps.findIndex((s) => {
-    const q = s.question === null ? null : h.blocks[s.question]
-    return q?.type === 'question' && !isRight(q, h.results[s.question!])
-  })
-  return at < 0 ? 0 : at
+  const undone = (extra: boolean) =>
+    steps.findIndex((s) => {
+      const q = s.question === null ? null : h.blocks[s.question]
+      return q?.type === 'question' && isExtra(h.blocks, q) === extra && !isRight(q, h.results[s.question!])
+    })
+  return Math.max(0, undone(false) < 0 ? undone(true) : undone(false))
 }

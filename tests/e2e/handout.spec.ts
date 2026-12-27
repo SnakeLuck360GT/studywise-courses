@@ -28,7 +28,7 @@ async function studyweek(): Promise<Buffer> {
   const weekId = randomUUID()
   const topics = ['The photoelectric effect', 'De Broglie waves'].map((title, i) => {
     const plan = { id: `w1t${i + 1}`, title, goal: title, sections: ['Basics'], needs: [], sources: [] }
-    const content = { title, goal: title, sections: [{ heading: 'Basics', notes: `Notes about ${title.toLowerCase()}.`, figure: null, questions: [] }], check: [] }
+    const content = { title, goal: title, sections: ['Photon energy', 'The formula', 'The work function'].map((heading) => ({ heading, notes: `${heading} and ${title.toLowerCase()}.`, figure: null, questions: [] })), check: [] }
     return { id: randomUUID(), course_id: courseId, week_id: weekId, key: plan.id, position: i, plan: JSON.stringify(plan), status: 'ready', error: null, content: JSON.stringify(content), level: 'standard', versions: '{}', progress: '{}', written_with: '{}' }
   })
   const zip = new JSZip()
@@ -99,15 +99,30 @@ test('a handout, step by step from a phone, then on paper', async () => {
   await shot('02-write', win, false)
   await win.getByRole('button', { name: 'Write handout' }).click()
   await win.getByRole('button', { name: 'Open the handout' }).click({ timeout: 20_000 })
-  await expect(win.getByText('0 of 3 questions right')).toBeVisible()
+  await expect(win.getByText('0 of 2 questions right · 1 extension')).toBeVisible()
 
   // Step one: a worked example to read, with nothing to hand in for it, then a question.
   await expect(win.getByRole('region', { name: 'Worked Example 1.1' })).toContainText('We know the frequency and want the energy')
+  // Ticking it off ticks its sections in the topic, which carries on from there in the app, and back.
+  await expect(win.getByText('Ticks off in the topic: ')).toBeVisible()
+  await win.getByRole('button', { name: 'I’ve done this one' }).click()
+  await expect(win.getByRole('button', { name: 'Done', exact: true })).toBeVisible()
+  await shot('02a-ticked')
+  await win.getByRole('button', { name: /Optics 101 · Week 1/ }).click()
+  const list = win.getByRole('listitem').filter({ hasText: 'The photoelectric effect' }).first()
+  await expect(list.locator('ol .text-good')).toHaveCount(2)
+  await shot('02aa-week-ticked')
+  await list.getByRole('button', { name: 'Carry on' }).click()
+  await win.getByRole('button', { name: 'Learn in the app' }).click()
+  await expect(win.getByText('Section 3 of 3')).toBeVisible()
+  await win.getByRole('button', { name: /^Switch to its handout/ }).or(win.getByTitle(/^Switch to its handout/)).first().click()
+  await win.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(win.getByRole('button', { name: 'I’ve done this one' })).toBeVisible()
   // With no AI you can mark it yourself, and start again.
   await win.getByRole('button', { name: 'Show the answer and mark it myself' }).click()
   await shot('02b-mark-myself')
   await win.getByRole('button', { name: 'I didn’t get any' }).click()
-  await expect(win.getByText('0 of 3 questions right · 2 still to try')).toBeVisible()
+  await expect(win.getByText('0 of 2 questions right · 1 still to try')).toBeVisible()
   await expect(win.getByRole('button', { name: 'Move on' })).toBeVisible()
   await win.getByRole('checkbox').first().click()
   await expect(win.getByText(/marked by you/)).toBeVisible()
@@ -139,7 +154,7 @@ test('a handout, step by step from a phone, then on paper', async () => {
   await ph.locator('#file-input').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG })
   await ph.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(win.getByText('That’s right')).toBeVisible({ timeout: 20_000 })
-  await expect(win.getByText('1 of 3 questions right')).toBeVisible()
+  await expect(win.getByText('1 of 2 questions right')).toBeVisible()
   await shot('06-right')
 
   // The tutor.
@@ -159,6 +174,10 @@ test('a handout, step by step from a phone, then on paper', async () => {
   await shot('08-here')
   await win.getByRole('button', { name: 'Hand it in' }).click()
   await expect(win.getByText('Not quite yet')).toBeVisible({ timeout: 20_000 })
+  // Marked too kindly: put right by hand, which leaves half the marks.
+  await win.getByRole('button', { name: 'Show the full answer' }).click()
+  await win.getByRole('checkbox', { checked: true }).first().click()
+  await expect(win.getByText('0 of 2 marks')).toBeVisible()
 
   // The whole thing, and its PDFs.
   await win.getByText('Whole handout', { exact: true }).click()
@@ -185,9 +204,9 @@ test('a handout, step by step from a phone, then on paper', async () => {
   await shot('13-phone-done', ph)
   await win.getByText('Step by step', { exact: true }).click()
   await expect(win.getByRole('button', { name: 'Step 3: Exam question 2.1, not right yet' })).toBeVisible({ timeout: 20_000 })
-  // Every question's been tried: the topic's ticked off, with a warning about the marks.
-  await expect(win.getByText('1 of 3 questions right · topic ticked off')).toBeVisible()
-  await expect(win.getByRole('status').filter({ hasText: 'of the marks' })).toContainText('tried every question')
+  // Every practice question's been tried: the topic's ticked off, with a warning about the marks.
+  await expect(win.getByText('1 of 2 questions right · 1 extension · topic ticked off')).toBeVisible()
+  await expect(win.getByRole('status').filter({ hasText: 'of the marks' })).toContainText('tried every practice question')
   await shot('13b-warned')
 
   // On an iPad: its code opens a page with the PDF on it.
@@ -210,7 +229,7 @@ test('a handout, step by step from a phone, then on paper', async () => {
   await shot('17-narrow')
   await win.setViewportSize({ width: 1280, height: 860 })
   await win.getByRole('button', { name: /Optics 101 · Week 1/ }).click()
-  await expect(win.locator('[data-topic-handout]')).toContainText(/1 of 3 questions right · \d+% of the marks: worth another go/)
+  await expect(win.locator('[data-topic-handout]')).toContainText(/1 of 2 questions right · \d+% of the marks: worth another go/)
   await shot('18-week-after')
 
   // The app's closed: the phone says so and won't send.

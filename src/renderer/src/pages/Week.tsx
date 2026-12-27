@@ -1155,7 +1155,7 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
               {finished && finished.level !== 'good' && <span className={cx('font-medium', finished.level === 'weak' ? 'text-bad' : 'text-warn')}> · {finished.percent}% of the marks: worth another go</span>}
             </span>
             <Button size="sm" variant="ghost" onClick={() => go({ name: 'handout', topicId: t.id })}>
-              <Play className="size-3.5" /> {sheet.right >= sheet.total ? 'Go over it' : finished ? 'Try it again' : sheet.tried ? 'Carry on' : 'Open the handout'}
+              <Play className="size-3.5" /> {sheet.right >= sheet.total ? 'Go over it' : finished ? 'Try it again' : sheet.tried || Object.values(t.handout?.ticks ?? {}).some((x) => x.on) ? 'Carry on' : 'Open the handout'}
             </Button>
           </div>
         )}

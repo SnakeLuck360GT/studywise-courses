@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { cleanHandout, exampleAsked, earlierGoes, handoutFinished, handoutMisses, handoutProgress, handoutScores, handoutSteps, isRight, markable, questionLabels, sharedHandout, type AiHandout, type HandoutQuestion } from '../../src/shared/handout'
+import { cleanHandout, exampleAsked, earlierGoes, handoutFinished, handoutMisses, handoutProgress, handoutReach, handoutScores, handoutSteps, handoutUnits, isRight, markable, questionLabels, sharedHandout, type AiHandout, type HandoutQuestion } from '../../src/shared/handout'
 import { progressFrom } from '../../src/shared/progressMerge'
 
 const SERVER = resolve('../studywise-server')
@@ -77,6 +77,46 @@ describe('a handout as Claude sends it', () => {
     expect(after(5, 0)).toEqual({ percent: 50, level: 'shaky' })
     expect(after(5, 2)).toEqual({ percent: 70, level: 'good' })
   })
+  it('is finished without its exam questions, unless they’re all it has', () => {
+    const q = (kind: string) => ({ ...blank, type: 'question', kind, parts: [part('q')] })
+    const go = { got: [0], read: '', feedback: '', at: T, goes: 1 }
+    const h = cleanHandout(ai([q('practice'), q('exam')]), 'T', T)!
+    expect(handoutFinished({ ...h, results: { 0: go } })).toEqual({ percent: 50, level: 'shaky' })
+    // Getting the exam one doesn't change how the topic went, and doing only that finishes nothing.
+    expect(handoutFinished({ ...h, results: { 0: go, 1: { ...go, got: [0, 1] } } })!.percent).toBe(50)
+    expect(handoutFinished({ ...h, results: { 1: go } })).toBeNull()
+    expect(handoutProgress({ ...h, results: { 1: go } })).toEqual({ right: 0, tried: 0, total: 1, extra: 1 })
+    const exams = cleanHandout(ai([q('exam'), q('exam')]), 'T', T)!
+    expect(handoutFinished({ ...exams, results: { 0: go } })).toBeNull()
+    expect(handoutFinished({ ...exams, results: { 0: go, 1: go } })).not.toBeNull()
+  })
+  it('matches worked examples to the topic’s sections in order, and only ticks as far as you’ve done', () => {
+    const ex = (stem: string) => ({ ...blank, type: 'example', stem, steps: [{ say: 'Go', working: '1' }], answer: '1' })
+    const q = (kind: string) => ({ ...blank, type: 'question', kind, parts: [part('q')] })
+    const sec = (heading: string, notes: string) => ({ heading, notes })
+    const sections = [sec('What is a queue?', 'A queue holds nodes.'), sec('Depth-first search', 'Daughters go at the front.'), sec('Breadth-first search', 'Daughters go at the back.'), sec('Heuristics', 'An estimate orders promising nodes.')]
+    const h = cleanHandout(ai([{ ...blank, type: 'notes', md: 'A queue. Depth-first puts daughters at the front.' }, ex('Trace depth-first search'), q('practice'), { ...blank, type: 'heading', title: 'Breadth-first search' }, { ...blank, type: 'notes', md: 'Daughters at the back.' }, ex('Trace breadth-first'), q('practice'), { ...blank, type: 'notes', md: 'A heuristic is an estimate of the promising nodes.' }, ex('Use the heuristic'), q('exam')]), 'T', T)!
+    expect(handoutUnits(h.blocks, sections)).toEqual([{ block: 1, from: 0, to: 2 }, { block: 5, from: 2, to: 3 }, { block: 8, from: 3, to: 4 }])
+    const on = { on: true, at: T }
+    const go = { got: [], read: '', feedback: '', at: T, goes: 1 }
+    expect(handoutReach(h, sections, 0)).toBe(0)
+    expect(handoutReach({ ...h, ticks: { 1: on } }, sections, 0)).toBe(2)
+    // Trying the question after it does the same, for one done on paper.
+    expect(handoutReach({ ...h, results: { 2: go } }, sections, 0)).toBe(2)
+    // A later one waits for the ones before, however you cover those.
+    expect(handoutReach({ ...h, ticks: { 5: on } }, sections, 0)).toBe(0)
+    expect(handoutReach({ ...h, ticks: { 5: on } }, sections, 2)).toBe(3)
+    // The last section waits for the questions, and an exam question isn't one of those.
+    expect(handoutReach({ ...h, ticks: { 1: on, 5: on, 8: on } }, sections, 0)).toBe(3)
+    // Never back from where you'd got to.
+    expect(handoutReach({ ...h, ticks: { 1: on } }, sections, 3)).toBe(3)
+    // Fewer sections than examples: ticked with the last example on it.
+    const two = sections.slice(1, 3)
+    const units = handoutUnits(h.blocks, two)
+    expect(units.map((u) => u.to - u.from).reduce((a, b) => a + b)).toBe(2)
+    expect(units.at(-1)!.to).toBe(2)
+    expect(handoutUnits(h.blocks, [])).toEqual([])
+  })
   it('remembers what you missed after you get it right', () => {
     const h = cleanHandout(ai([{ ...blank, type: 'question', kind: 'practice', stem: 'Sort it', parts: [part('How?', ['one', 'two', 'three'])] }]), 'T', T)!
     const first = { got: [0], read: '', feedback: '', at: '2026-01-02', goes: 1 }
@@ -102,6 +142,11 @@ describe('a handout as Claude sends it', () => {
     const out = progressFrom('topics', row({ 1: go('2026-01-02', [0]), 2: go('2026-01-05', [1]) }), row({ 1: go('2026-01-03', [0, 1]), 2: go('2026-01-04', []) }))
     expect(JSON.parse(String(out.handout)).results).toEqual({ 1: go('2026-01-03', [0, 1]), 2: go('2026-01-05', [1]) })
     expect(progressFrom('topics', row({}), row({ 1: go('2026-01-03', [0]) }, '2026-02-01')).handout).toBeUndefined()
+    // Ticks the same way: the later of ticking it and taking it back.
+    const ticked = (ticks: object) => ({ id: 't', progress: '{}', handout: JSON.stringify({ title: '', aims: [], blocks: [1], written_at: T, results: {}, ticks }) })
+    const on = (at: string, v = true) => ({ on: v, at })
+    expect(JSON.parse(String(progressFrom('topics', ticked({ 1: on('2026-01-02') }), ticked({ 1: on('2026-01-03', false), 4: on('2026-01-01') })).handout)).ticks).toEqual({ 1: on('2026-01-03', false), 4: on('2026-01-01') })
+    expect(progressFrom('topics', ticked({ 1: on('2026-01-02') }), row({})).handout).toBeUndefined()
   })
 })
 
@@ -172,7 +217,7 @@ describe('a topic’s handout', () => {
     const r = await hs.writeHandout('t0', ctx())
     expect(r.questions).toBe(3)
     expect(handout().title).toBe('Photons')
-    expect(handoutProgress(handout())).toEqual({ right: 0, tried: 0, total: 3 })
+    expect(handoutProgress(handout())).toEqual({ right: 0, tried: 0, total: 2, extra: 1 })
   })
   it('is marked from pages added on this computer, which go once it’s marked; another go gets it right', async () => {
     const i = handout().blocks.findIndex((b) => b.type === 'question')
@@ -208,10 +253,39 @@ describe('a topic’s handout', () => {
     expect(() => hs.setHandoutMark('t0', 0, [0])).toThrow(/isn’t in the handout/)
     for (const i of all) hs.setHandoutMark('t0', i, [0, 1, 2, 3, 4, 5, 6, 7, 8])
     expect(handout().results[all[0]]).toMatchObject({ goes: 0, read: '', feedback: '' })
-    expect(handoutProgress(handout()).right).toBe(all.length)
+    expect(handoutProgress(handout()).right).toBe(all.length - 1)
     expect(svc.getTopic('t0').progress.done).toBe(true)
     hs.resetHandout('t0')
     svc.saveProgress('t0', { ...was, done: false })
+  })
+  it('ticks off the topic’s sections as you do the worked examples, and carries on from the app’s place', () => {
+    const { content, progress } = svc.getTopic('t0')
+    const put = (c: unknown) => db.getDb().prepare('UPDATE topics SET content = ? WHERE id = ?').run(JSON.stringify(c), 't0')
+    const sec = (heading: string) => ({ heading, notes: heading, figure: null, questions: [] })
+    put({ ...content, sections: [sec('Photon energy'), sec('The formula'), sec('The work function')] })
+    svc.saveProgress('t0', { ...progress, done: false, section: 0, answered: 4 })
+    const i = handout().blocks.findIndex((b) => b.type === 'example')
+    expect(() => hs.tickHandoutExample('t0', 0, true)).toThrow(/isn’t in the handout/)
+    hs.tickHandoutExample('t0', i, true)
+    // The last section waits for the questions.
+    expect(svc.getTopic('t0').progress).toMatchObject({ section: 2, done: false, step: null, answered: 4 })
+    hs.tickHandoutExample('t0', i, false)
+    expect(svc.getTopic('t0').progress).toMatchObject({ section: 0, done: false })
+    // Gone on in the app since: taking the tick back leaves that alone.
+    hs.tickHandoutExample('t0', i, true)
+    svc.saveProgress('t0', { ...svc.getTopic('t0').progress, section: 1 })
+    hs.tickHandoutExample('t0', i, false)
+    expect(svc.getTopic('t0').progress.section).toBe(1)
+    // Every practice question tried, the exam one not: done.
+    const qs = handout().blocks.flatMap((b, n) => (b.type === 'question' && b.kind !== 'exam' ? [n] : []))
+    hs.setHandoutMark('t0', qs[0], [])
+    expect(svc.getTopic('t0').progress).toMatchObject({ section: 2, done: false })
+    for (const n of qs.slice(1)) hs.setHandoutMark('t0', n, [])
+    expect(svc.getTopic('t0').progress).toMatchObject({ section: 3, done: true })
+    hs.resetHandout('t0')
+    expect(handout().ticks).toEqual({})
+    put(content)
+    svc.saveProgress('t0', { ...progress, done: false, section: 0 })
   })
   it('has a tutor who knows the question, and only for questions that exist', async () => {
     const i = handout().blocks.findIndex((b) => b.type === 'question')
@@ -255,6 +329,9 @@ describe.skipIf(!hasServer)('handing in from a phone', () => {
   }, 40_000)
   it('all at once, on its own link with the PDF to open on an iPad', async () => {
     hs.resetHandout('t0')
+    // Both practice questions came in through the last link, which was enough.
+    expect(svc.getTopic('t0').progress.done).toBe(true)
+    svc.saveProgress('t0', { ...svc.getTopic('t0').progress, done: false })
     const { link } = await hi.sendSheet({ kind: 'handout', id: 't0', block: null }, Buffer.from('%PDF-1.4\n%%EOF\n'))
     const id = link.split('#')[1]
     expect((await fetch(`${base}/api/drops/${id}/sheet`)).headers.get('content-type')).toBe('application/pdf')
@@ -335,7 +412,7 @@ describe.skipIf(!hasServer)('handouts on the marketplace', () => {
     expect(after.weeks[0].topics[0].handout).toBeTruthy()
     // Written on the copy of the week already here, not a second one.
     expect(count('topics')).toBe(1)
-    expect(handoutProgress(handout()).total).toBe(3)
+    expect(handoutProgress(handout()).total).toBe(2)
     expect((await tasks.todayTask()).task?.status).toBe('done')
 
     // Whoever published the week gets it when they've none...

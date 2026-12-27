@@ -202,6 +202,7 @@ const local: Record<string, Fn> = {
   'courses.setWorksheetMark': (i: { submissionId: string; question: number; got: number[] }) => worksheets.setWorksheetMark(i.submissionId, i.question, i.got),
   'courses.deleteWorksheetGo': (i: { submissionId: string }) => worksheets.deleteSubmission(i.submissionId),
   'courses.setHandoutMark': (i: { topicId: string; block: number; got: number[] }) => handouts.setHandoutMark(i.topicId, i.block, i.got),
+  'courses.tickHandoutExample': (i: { topicId: string; block: number; on: boolean }) => handouts.tickHandoutExample(i.topicId, i.block, i.on),
   'courses.resetHandout': (i: { topicId: string }) => handouts.resetHandout(i.topicId),
   'courses.deleteHandout': (i: { topicId: string }) => handouts.deleteHandout(i.topicId),
   'courses.walkProgress': (i: { weekId: string; topicId?: string; progress: { step: number; done: number[] } }) => walk.saveWalkProgress(i.weekId, i.progress, i.topicId),

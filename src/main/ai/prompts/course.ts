@@ -499,7 +499,7 @@ My note to you: {{note}}`,
 The student may be learning this from the handout alone, so show before you ask. For each concept: notes that explain it, a box with the fact or method, a worked "example", then practice. Every method the questions need has its own worked example first. Every question can be done from what comes before it in the handout. Your examples and questions all use different numbers or cases, and none repeats one from the course material. "kind" is one of:
 - "practice": the same skill alone, with new numbers or a new case, a little harder each part.
 - "exploration": try something small and spot the pattern, before the notes that explain it. At most one or two, only where it helps.
-- "exam": an exam-style question at the end of the handout (or of a big section), harder, all on its own.
+- "exam": an exam-style question at the end of the handout, harder, all on its own. These are optional extension, so the practice before them must already cover every method.
 
 - No biographies, history, famous people, fun facts, warm-up chat or summary of the course. Go straight into the topic.
 - "stem": what all the parts share, with every value they need. Each part's "q" is one instruction, with no letter (the app adds a, b, c, so call them "part a" if you mention one). 1 to 4 parts. For an exam question end each "q" with "[N marks]".

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, Lightbulb, CheckCircle2, XCircle, CircleDot, BookOpen, Trophy, Brain, ArrowRight, Sparkles, Shuffle, NotebookPen, RotateCcw, RefreshCw, HelpCircle, ClipboardCheck, ArrowLeft, Undo2, ChevronDown, Check } from 'lucide-react'
+import { X, FileText, Lightbulb, CheckCircle2, XCircle, CircleDot, BookOpen, Trophy, Brain, ArrowRight, Sparkles, Shuffle, NotebookPen, RotateCcw, RefreshCw, HelpCircle, ClipboardCheck, ArrowLeft, Undo2, ChevronDown, Check } from 'lucide-react'
 import {
   COURSE_QUESTION_LABELS,
   NOTE_LEVELS,
@@ -596,6 +596,11 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
             {!offline && (
               <Button variant="ghost" size="icon" onClick={() => setRewriteOpen(true)} title="Rewrite this topic">
                 <RefreshCw className="size-5" />
+              </Button>
+            )}
+            {topic.handout && (
+              <Button variant="ghost" size="icon" onClick={() => go({ name: 'handout', topicId: topic.id })} title="Switch to its handout. What you’ve covered here is ticked off there.">
+                <FileText className="size-5" />
               </Button>
             )}
             <Button variant="ghost" size="icon" onClick={() => setNotesOpen(true)} title="All notes so far">

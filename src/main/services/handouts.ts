@@ -16,7 +16,7 @@ import { testExamplesForAI } from './examples'
 import { listTracker } from './liveProgress'
 import { topicSource } from './walkthrough'
 import { getWorksheet, markPages, schemeText } from './worksheets'
-import { HANDOUTS_DELETED_SETTING, cleanHandout, exampleAsked, earlierGoes, handoutFinished, markable, questionPoints, type AiHandout, type Handout, type HandoutResult } from '@shared/handout'
+import { HANDOUTS_DELETED_SETTING, cleanHandout, exampleAsked, earlierGoes, handoutFinished, handoutReach, markable, questionPoints, type AiHandout, type ExampleTick, type Handout, type HandoutResult } from '@shared/handout'
 import type { Topic } from '@shared/course'
 import type { WorksheetQuestion } from '@shared/worksheet'
 
@@ -91,13 +91,21 @@ export function deleteHandout(topicId: string): void {
 }
 
 /**
- * A handout with every question tried ticks its topic off, as if you'd gone
- * through it in the app (what you got wrong is for the topic map and cram
- * papers, see ./mastery); a week whose topics are then all done is ticked as learnt.
+ * What you've done on the handout counts as if you'd gone through it in the app,
+ * so you can swap between the two: each worked example done ticks off the
+ * topic's sections it covers, and with every question but the exam ones tried,
+ * the topic (what you got wrong is for the topic map and cram papers, see
+ * ./mastery). A week whose topics are then all done is ticked as learnt.
  */
 function learnFromHandout(topicId: string, h: Handout): void {
   const t = getTopic(topicId)
-  if (t.status !== 'ready' || (t.progress.done && !t.progress.marked) || !handoutFinished(h)) return
+  if (t.status !== 'ready' || (t.progress.done && !t.progress.marked)) return
+  if (!handoutFinished(h)) {
+    if (t.progress.done || !t.content) return
+    const section = handoutReach(h, t.content.sections, t.progress.section)
+    if (section > t.progress.section) saveProgress(topicId, { ...t.progress, section, step: null })
+    return
+  }
   saveProgress(topicId, { ...t.progress, done: true, marked: false, section: t.content?.sections.length ?? t.progress.section, step: null })
   const w = getCourse(t.course_id).weeks.find((x) => x.id === t.week_id)
   if (w && !w.learnt && w.topics.every((x) => x.progress.done)) setWeekTrack(w.id, { learnt: true })
@@ -123,10 +131,33 @@ export function setHandoutMark(topicId: string, block: number, got: number[]): H
   return next
 }
 
-/** Start again: your marks on it go, the handout stays. */
+/** Tick a worked example (or take it back): the topic's sections it covers are ticked off with it. */
+export function tickHandoutExample(topicId: string, block: number, on: boolean): Handout {
+  const { t, h } = handoutOf(topicId)
+  if (h.blocks[block]?.type !== 'example') throw new Error('That example isn’t in the handout any more.')
+  const was = h.ticks?.[block]
+  const save = (tick: ExampleTick) => {
+    const next: Handout = { ...h, ticks: { ...h.ticks, [block]: tick } }
+    setHandout(topicId, next)
+    return next
+  }
+  const from = t.progress.section
+  const at = now()
+  const next = save({ on, at })
+  if (on) {
+    learnFromHandout(topicId, next)
+    const to = getTopic(topicId).progress.section
+    return to > from ? save({ on, at, from, to }) : next
+  }
+  // Ticked by mistake: back to where you were, unless you've gone on since.
+  if (was?.on && was.from !== undefined && was.to === from && !t.progress.done) saveProgress(topicId, { ...t.progress, section: was.from, step: null })
+  return next
+}
+
+/** Start again: your marks and ticks on it go, the handout stays. */
 export function resetHandout(topicId: string): Handout {
   const { h } = handoutOf(topicId)
-  const next = { ...h, results: {} }
+  const next = { ...h, results: {}, ticks: {} }
   setHandout(topicId, next)
   return next
 }

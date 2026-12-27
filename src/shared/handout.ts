@@ -70,6 +70,16 @@ export interface Handout {
   written_at: string
   /** By the question's place in `blocks`. Yours: never shared. */
   results: Record<string, HandoutResult>
+  /** Worked examples you've ticked, by place. Yours: never shared. */
+  ticks?: Record<string, ExampleTick>
+}
+/** A worked example ticked (or unticked again, kept so the later of two devices wins). */
+export interface ExampleTick {
+  on: boolean
+  at: string
+  /** The topic's place before and after ticking it, so a slip can be undone. */
+  from?: number
+  to?: number
 }
 
 export const questionPoints = (q: Pick<HandoutQuestion, 'parts'>): string[] => q.parts.flatMap((p) => p.points)
@@ -122,26 +132,141 @@ export function handoutSteps(blocks: readonly HandoutBlock[]): HandoutStep[] {
 }
 
 export const isRight = (q: HandoutQuestion, r: HandoutResult | undefined) => !!r && r.got.length >= questionPoints(q).length
-/** Questions right so far, and how many there are. */
-export function handoutProgress(h: Pick<Handout, 'blocks' | 'results'>): { right: number; tried: number; total: number } {
-  const qs = h.blocks.flatMap((b, i) => (b.type === 'question' ? [{ b, r: h.results[i] }] : []))
-  return { right: qs.filter(({ b, r }) => isRight(b, r)).length, tried: qs.filter((x) => x.r).length, total: qs.length }
+/** Exam questions are extension: there to try, but nothing waits for them. (Unless they're all a handout has.) */
+export const isExtra = (blocks: readonly HandoutBlock[], b: HandoutBlock | undefined): boolean => b?.type === 'question' && b.kind === 'exam' && blocks.some((x) => x.type === 'question' && x.kind !== 'exam')
+/** The questions that count towards finishing it. */
+const coreQuestions = (h: Pick<Handout, 'blocks' | 'results'>) => h.blocks.flatMap((b, i) => (b.type === 'question' && !isExtra(h.blocks, b) ? [{ b, i, r: h.results?.[i] as HandoutResult | undefined }] : []))
+/** Questions right so far, and how many there are, without the exam ones (`extra`: how many of those). */
+export function handoutProgress(h: Pick<Handout, 'blocks' | 'results'>): { right: number; tried: number; total: number; extra: number } {
+  const qs = coreQuestions(h)
+  return { right: qs.filter(({ b, r }) => isRight(b, r)).length, tried: qs.filter((x) => x.r).length, total: qs.length, extra: h.blocks.filter((b) => isExtra(h.blocks, b)).length }
 }
 
 /** Under this much of the marks, a finished handout warns you: the topic's worth another look; under the lower one, that you don't know it yet. */
 export const HANDOUT_GOOD = 0.7
 export const HANDOUT_WEAK = 0.5
 /**
- * Every question tried and handed in: the topic counts as gone through, whatever
- * you got. `level` says how well it went, so a weak one can say so. Null until then.
+ * Every question but the exam ones tried and handed in: the topic counts as gone
+ * through, whatever you got. `level` says how well it went, so a weak one can say so. Null until then.
  */
 export function handoutFinished(h: Pick<Handout, 'blocks' | 'results'>): { percent: number; level: 'good' | 'shaky' | 'weak' } | null {
-  const qs = h.blocks.flatMap((b, i) => (b.type === 'question' ? [{ of: questionPoints(b).length, r: h.results[i] }] : []))
-  const total = qs.reduce((n, q) => n + q.of, 0)
+  const qs = coreQuestions(h)
+  const total = qs.reduce((n, q) => n + questionPoints(q.b).length, 0)
   if (!total || !qs.every((q) => q.r)) return null
-  const share = qs.reduce((n, q) => n + q.r.got.length, 0) / total
+  const share = qs.reduce((n, q) => n + q.r!.got.length, 0) / total
   // Rounded down, so it never says 70% under a warning for less.
   return { percent: Math.floor(share * 100 + 1e-9), level: share >= HANDOUT_GOOD ? 'good' : share >= HANDOUT_WEAK ? 'shaky' : 'weak' }
+}
+
+// ---------------------------------------------------------------------------
+// Which of the topic's sections each worked example covers, so doing it ticks
+// them off, and you can swap between the handout and learning it in the app
+
+/** One worked example (a practice question, in a handout without any) and the sections it covers: `from` up to, not including, `to`. */
+export interface HandoutUnit {
+  block: number
+  from: number
+  to: number
+}
+
+const STOP = new Set('the and for with that this from are was you your its what how why when which where does into then than have has not can one two each all use using it is in of to a an on at by as be or do we so if'.split(' '))
+function wordsOf(text: string): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const w of text.toLowerCase().match(/[\p{L}\d]+/gu) ?? []) {
+    if (w.length < 2 || STOP.has(w)) continue
+    const stem = w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w
+    out.set(stem, (out.get(stem) ?? 0) + 1)
+  }
+  return out
+}
+/** How alike each of `a` is to each of `b`, 0 to 1: shared words, the rare ones counting most. */
+function likeness(a: string[], b: string[]): number[][] {
+  const [x, y] = [a.map(wordsOf), b.map(wordsOf)]
+  const all = [...x, ...y]
+  const seen = new Map<string, number>()
+  for (const d of all) for (const w of d.keys()) seen.set(w, (seen.get(w) ?? 0) + 1)
+  const weigh = (d: Map<string, number>) => {
+    const v = new Map([...d].map(([w, n]) => [w, (1 + Math.log(n)) * Math.log((all.length + 1) / seen.get(w)!)]))
+    const size = Math.sqrt([...v.values()].reduce((n, z) => n + z * z, 0)) || 1
+    return new Map([...v].map(([w, z]) => [w, z / size]))
+  }
+  const [p, q] = [x.map(weigh), y.map(weigh)]
+  return p.map((d) => q.map((e) => [...d].reduce((n, [w, z]) => n + z * (e.get(w) ?? 0), 0)))
+}
+/** Share `many` things out over `few` in order, every one of the few getting at least one, the best fit overall: which of the few each goes to. */
+function shareOut(score: (many: number, few: number) => number, many: number, few: number): number[] {
+  const best = Array.from({ length: many }, () => new Array<number>(few).fill(-Infinity))
+  const moved = Array.from({ length: many }, () => new Array<boolean>(few).fill(false))
+  for (let i = 0; i < many; i++)
+    for (let j = 0; j < Math.min(few, i + 1); j++) {
+      const stay = i ? best[i - 1][j] : -Infinity
+      const move = i && j ? best[i - 1][j - 1] : i ? -Infinity : j ? -Infinity : 0
+      moved[i][j] = move > stay
+      best[i][j] = Math.max(stay, move) + score(i, j)
+    }
+  const out = new Array<number>(many)
+  for (let i = many - 1, j = few - 1; i >= 0; i--) {
+    out[i] = j
+    if (moved[i][j] && j) j--
+  }
+  return out
+}
+
+/** The handout's worked examples matched to the topic's sections: both go through it in the same order, so by order and by the words they share. */
+export function handoutUnits(blocks: readonly HandoutBlock[], sections: readonly { heading: string; notes: string }[]): HandoutUnit[] {
+  const examples = blocks.some((b) => b.type === 'example')
+  const units: { block: number; text: string }[] = []
+  let text = ''
+  let heading = ''
+  blocks.forEach((b, i) => {
+    if (b.type === 'heading') heading = b.text
+    else if (b.type === 'notes') text += `\n${b.md}`
+    else if (b.type === 'box') text += `\n${b.title}\n${b.title}\n${b.md}`
+    else if (b.type === 'example' || (!examples && !isExtra(blocks, b))) {
+      units.push({ block: i, text: `${heading}\n${heading}\n${text}\n${b.stem}` })
+      text = ''
+    }
+  })
+  if (!units.length || !sections.length) return []
+  // Notes after the last one belong to it.
+  units[units.length - 1].text += text
+  const texts = units.map((u) => u.text)
+  const alike = likeness(texts, sections.map((s) => `${s.heading}\n${s.heading}\n${s.heading}\n${s.notes}`))
+  // What a section's called says most about which example it goes with.
+  const named = likeness(texts, sections.map((s) => s.heading))
+  const [m, n] = [units.length, sections.length]
+  // Leaning towards the same way through both, for sections that match nothing much.
+  const fit = (u: number, s: number) => alike[u][s] + named[u][s] - 0.15 * Math.abs((u + 0.5) / m - (s + 0.5) / n)
+  if (n >= m) {
+    const unitOf = shareOut((s, u) => fit(u, s), n, m)
+    return units.map((u, k) => ({ block: u.block, from: unitOf.indexOf(k), to: unitOf.lastIndexOf(k) + 1 }))
+  }
+  // More examples than sections: a section is covered by the last of its examples.
+  const sectionOf = shareOut(fit, m, n)
+  return units.map((u, k) => ({ block: u.block, from: sectionOf[k], to: sectionOf[k] + (sectionOf[k + 1] === sectionOf[k] ? 0 : 1) }))
+}
+
+/** A worked example's done: ticked, or you've tried the question after it (which is how one done on paper gets ticked). */
+export function exampleDone(h: Pick<Handout, 'blocks' | 'results' | 'ticks'>, block: number): boolean {
+  if (h.ticks?.[block]?.on || h.results?.[block]) return true
+  const next = h.blocks.findIndex((b, i) => i > block && b.type === 'question')
+  return next >= 0 && !isExtra(h.blocks, h.blocks[next]) && !!h.results?.[next]
+}
+/** You've been through its sections already, whichever way you learnt them. */
+export const unitCovered = (u: HandoutUnit, section: number) => (u.to > u.from ? u.to <= section : u.from < section)
+/**
+ * How far through the topic's sections you are, counting the handout: on from
+ * `section` over each example done, stopping at the first that isn't. The last
+ * section waits for the questions (see handoutFinished).
+ */
+export function handoutReach(h: Pick<Handout, 'blocks' | 'results' | 'ticks'>, sections: readonly { heading: string; notes: string }[], section: number): number {
+  let at = section
+  for (const u of handoutUnits(h.blocks, sections)) {
+    if (unitCovered(u, at)) continue
+    if (!exampleDone(h, u.block)) break
+    at = Math.max(at, u.to)
+  }
+  return Math.max(section, Math.min(at, sections.length - 1))
 }
 
 /** Earlier goes kept at each question. */

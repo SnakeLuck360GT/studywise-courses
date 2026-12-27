@@ -751,6 +751,7 @@ export const handlers = {
     ),
     deleteHandout: h(z.object({ topicId: id }), (i) => handouts.deleteHandout(i.topicId)),
     setHandoutMark: h(z.object({ topicId: id, block: z.number().int().min(0).max(1000), got: z.array(z.number().int().min(0)).max(WORKSHEET_MARKS_MAX) }), (i) => handouts.setHandoutMark(i.topicId, i.block, i.got)),
+    tickHandoutExample: h(z.object({ topicId: id, block: z.number().int().min(0).max(1000), on: z.boolean() }), (i) => handouts.tickHandoutExample(i.topicId, i.block, i.on)),
     resetHandout: h(z.object({ topicId: id }), (i) => handouts.resetHandout(i.topicId)),
     /** A tutor for one question of a handout or worksheet (a conversation, streamed). */
     questionHelp: h(

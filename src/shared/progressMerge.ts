@@ -80,21 +80,24 @@ function walkProgress(keepText: unknown, otherText: unknown): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Handouts: each question's latest go
+// Handouts: each question's latest go, and the worked examples ticked
 
 interface HandoutLike {
   blocks?: unknown[]
   written_at?: string
   results?: Record<string, { at?: string }>
+  ticks?: Record<string, { at?: string }>
 }
 
-/** The handout with the later go at each question from either, or null when `keep`'s has them all. */
+/** The handout with the later go at each question, and tick on each example, from either, or null when `keep`'s has them all. */
 function handoutResults(keepText: unknown, otherText: unknown): string | null {
   const k = parse<HandoutLike>(keepText)
   const o = parse<HandoutLike>(otherText)
   if (!k || !o || k.written_at !== o.written_at || JSON.stringify(k.blocks) !== JSON.stringify(o.blocks)) return null
-  const newer = Object.entries(o.results ?? {}).filter(([i, r]) => later(r?.at, k.results?.[i]?.at))
-  return newer.length ? JSON.stringify({ ...k, results: { ...k.results, ...Object.fromEntries(newer) } }) : null
+  const newer = (what: 'results' | 'ticks') => Object.entries(o[what] ?? {}).filter(([i, r]) => later(r?.at, k[what]?.[i]?.at))
+  const [results, ticks] = [newer('results'), newer('ticks')]
+  if (!results.length && !ticks.length) return null
+  return JSON.stringify({ ...k, results: { ...k.results, ...Object.fromEntries(results) }, ...(ticks.length ? { ticks: { ...k.ticks, ...Object.fromEntries(ticks) } } : {}) })
 }
 
 // ---------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowRight, Check, Download, FileText, Lightbulb, MoreHorizontal, PencilLine, Printer, RotateCcw, Tablet, Trash2, TriangleAlert, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, Download, FileText, Lightbulb, MoreHorizontal, PencilLine, Printer, RotateCcw, Tablet, Trash2, TriangleAlert, X } from 'lucide-react'
 import type { CourseFull, Topic } from '@shared/course'
-import { handoutFinished, handoutProgress, handoutSteps, headingNumbers, isRight, partLetter, questionLabels, questionPoints, type Handout, type HandoutBlock, type HandoutQuestion } from '@shared/handout'
+import { exampleDone, handoutFinished, handoutProgress, handoutReach, handoutSteps, handoutUnits, headingNumbers, isExtra, isRight, partLetter, questionLabels, questionPoints, unitCovered, type Handout, type HandoutBlock, type HandoutQuestion } from '@shared/handout'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
@@ -87,14 +87,14 @@ export function HandoutPage({ topicId }: { topicId: string }) {
     )
   const setHandout = (next: Handout) => {
     setT({ ...t, handout: next })
-    // Marking the last question yourself ticks the topic off too.
+    // It ticks off the topic's sections too.
     void api.courses.topic({ id: topicId }).then(setT, () => {})
   }
   const p = handoutProgress(h)
   const finished = handoutFinished(h)
   const print = (kind: PaperKind, to: 'file' | 'ipad' | 'print') => output.make({ h, course: c.name, kind, to })
   const startAgain = async () => {
-    if (!(await confirmDialog('Start this handout again?', 'Your marks and feedback on it go. The handout stays the same.', { confirmText: 'Start again', danger: true }))) return
+    if (!(await confirmDialog('Start this handout again?', 'Your marks, feedback and ticks on it go. The handout stays the same, and so does what’s ticked off in the topic.', { confirmText: 'Start again', danger: true }))) return
     setHandout(await api.courses.resetHandout({ topicId }))
   }
   const remove = async () => {
@@ -110,6 +110,11 @@ export function HandoutPage({ topicId }: { topicId: string }) {
         title={h.title}
         actions={
           <>
+            {t.status === 'ready' && t.content && (
+              <Button onClick={() => go({ name: 'topic', id: topicId })} title="Learn this topic in the app instead. It carries on from what you’ve ticked off here, and the other way round.">
+                <BookOpen className="size-4" /> Learn in the app
+              </Button>
+            )}
             {!IS_MOBILE && (
               <>
                 <Button loading={output.busy === 'ipad'} disabled={!!output.busy} onClick={() => void print('blank', 'ipad').then((ok) => ok && setWhole(true))}>
@@ -152,7 +157,7 @@ export function HandoutPage({ topicId }: { topicId: string }) {
             >
               {(close) => (
                 <>
-                  {p.tried > 0 && (
+                  {(Object.keys(h.results).length > 0 || Object.values(h.ticks ?? {}).some((x) => x.on)) && (
                     <MenuItem icon={<RotateCcw className="size-4" />} onClick={() => (close(), void startAgain())}>
                       Start again…
                     </MenuItem>
@@ -171,7 +176,7 @@ export function HandoutPage({ topicId }: { topicId: string }) {
           </>
         }
       >
-        {p.right} of {p.total} questions right{p.tried > 0 && !finished && ` · ${p.total - p.tried} still to try`}{t.progress.done && ' · topic ticked off'}
+        {p.right} of {p.total} questions right{p.tried > 0 && !finished && ` · ${p.total - p.tried} still to try`}{p.extra > 0 && ` · ${p.extra} extension`}{t.progress.done && ' · topic ticked off'}
       </PageTitle>
       {finished && finished.level !== 'good' && (
         <div role="status" className={cx('mb-6 flex items-start gap-3 rounded-2xl px-4 py-3 text-[0.94rem]', finished.level === 'weak' ? 'bg-bad-soft' : 'bg-warn-soft')}>
@@ -180,7 +185,7 @@ export function HandoutPage({ topicId }: { topicId: string }) {
             <p className="font-medium">
               {finished.level === 'weak' ? 'You don’t know this one yet' : 'This one’s still shaky'}: {finished.percent}% of the marks
             </p>
-            <p className="mt-0.5 text-muted">{t.progress.done && 'The topic’s ticked off because you’ve tried every question. '}Have another go at the orange steps. Cram papers will ask about what you missed.</p>
+            <p className="mt-0.5 text-muted">{t.progress.done && 'The topic’s ticked off because you’ve tried every practice question. '}Have another go at the orange steps. Cram papers will ask about what you missed.</p>
           </div>
         </div>
       )}
@@ -206,7 +211,7 @@ export function HandoutPage({ topicId }: { topicId: string }) {
         )}
       </div>
       {view === 'lesson' ? (
-        <Lesson key={h.written_at} topicId={topicId} h={h} onChange={setHandout} />
+        <Lesson key={h.written_at} t={t} h={h} onChange={setHandout} />
       ) : (
         <div className="pb-10">
           {!IS_MOBILE && <HandInStatus of={{ kind: 'handout', id: topicId, block: null }} />}
@@ -226,12 +231,24 @@ export function HandoutPage({ topicId }: { topicId: string }) {
 
 const stepKey = (topicId: string, h: Handout) => `studywise.handoutStep.${topicId}.${h.written_at}`
 
-function Lesson({ topicId, h, onChange }: { topicId: string; h: Handout; onChange: (h: Handout) => void }) {
+function Lesson({ t, h, onChange }: { t: Topic; h: Handout; onChange: (h: Handout) => void }) {
+  const topicId = t.id
+  const sections = t.content?.sections
+  const units = useMemo(() => handoutUnits(h.blocks, sections ?? []), [h.blocks, sections])
+  /** Its sections are ticked off, by the example or by learning them in the app. */
+  const covered = (block: number) => {
+    const u = units.find((x) => x.block === block)
+    return t.progress.done || exampleDone(h, block) || (!!u && unitCovered(u, t.progress.section))
+  }
   const steps = useMemo(() => handoutSteps(h.blocks), [h.blocks])
   const labels = useMemo(() => questionLabels(h.blocks), [h.blocks])
   const [at, setAt] = useState(() => {
     const saved = Number(localStorage.getItem(stepKey(topicId, h)) ?? NaN)
-    return Number.isInteger(saved) && saved >= 0 && saved < steps.length ? saved : firstUndone(h)
+    const here = Number.isInteger(saved) && saved >= 0 && saved < steps.length ? saved : firstUndone(h)
+    // Further on in the app than on here: skip to the first example you haven't covered.
+    if (t.progress.done || !sections || t.progress.section <= handoutReach(h, sections, 0)) return here
+    const next = units.find((u) => !unitCovered(u, t.progress.section) && !exampleDone(h, u.block))
+    return next ? Math.max(here, steps.findIndex((s) => s.read.includes(next.block) || s.question === next.block)) : here
   })
   const top = useRef<HTMLDivElement>(null)
   const to = (n: number) => {
@@ -239,9 +256,17 @@ function Lesson({ topicId, h, onChange }: { topicId: string; h: Handout; onChang
     localStorage.setItem(stepKey(topicId, h), String(n))
     top.current?.scrollIntoView({ block: 'start' })
   }
+  const tick = async (block: number, on: boolean) => {
+    try {
+      onChange(await api.courses.tickHandoutExample({ topicId, block, on }))
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
+  }
   const step = steps[at]
   const q = step.question === null ? null : (h.blocks[step.question] as HandoutQuestion)
   const right = q ? isRight(q, h.results[step.question!]) : true
+  const extra = !!q && isExtra(h.blocks, q)
   const last = at === steps.length - 1
   return (
     <div ref={top} className="flex scroll-mt-20 flex-col gap-6 pb-10">
@@ -258,7 +283,7 @@ function Lesson({ topicId, h, onChange }: { topicId: string; h: Handout; onChang
                 onClick={() => to(i)}
                 aria-current={i === at ? 'step' : undefined}
                 aria-label={`Step ${i + 1}: ${name}${ok ? ', right' : r ? ', not right yet' : ''}`}
-                title={name}
+                title={b && isExtra(h.blocks, b) ? `${name} (extension)` : name}
                 className={cx(
                   'grid size-8 place-items-center rounded-full border text-[0.84rem] font-medium tabular transition-colors',
                   ok ? 'border-good/40 bg-good-soft text-good' : r ? 'border-warn/40 bg-warn-soft text-warn' : 'border-line bg-surface text-muted hover:text-ink',
@@ -274,7 +299,7 @@ function Lesson({ topicId, h, onChange }: { topicId: string; h: Handout; onChang
       {step.read.length > 0 && (
         <div className="flex flex-col gap-4">
           {step.read.map((i) => (
-            <Read key={i} b={h.blocks[i]} n={headingNumbers(h.blocks).get(i)} label={labels.get(i)} topicId={topicId} i={i} />
+            <Read key={i} b={h.blocks[i]} n={headingNumbers(h.blocks).get(i)} label={labels.get(i)} topicId={topicId} i={i} example={h.blocks[i].type === 'example' ? { covered: covered(i), ticked: !!h.ticks?.[i]?.on, covers: units.filter((u) => u.block === i).flatMap((u) => (sections ?? []).slice(u.from, u.to).map((s) => s.heading.replace(/:\s*$/, ''))), waits: !t.progress.done && units.some((u) => u.block === i && u.to > u.from && u.to === sections?.length), onTick: (on) => void tick(i, on) } : undefined} />
           ))}
         </div>
       )}
@@ -286,7 +311,7 @@ function Lesson({ topicId, h, onChange }: { topicId: string; h: Handout; onChang
         <span className="flex-1" />
         {!last && (
           <Button variant={right ? 'primary' : 'outline'} onClick={() => to(at + 1)}>
-            {right ? 'Next step' : h.results[step.question!] ? 'Move on' : 'Skip for now'} <ArrowRight className="size-4" />
+            {right ? 'Next step' : h.results[step.question!] ? 'Move on' : extra ? 'Skip' : 'Skip for now'} <ArrowRight className="size-4" />
           </Button>
         )}
       </div>
@@ -303,7 +328,17 @@ function Hint({ text }: { text: string }) {
   )
 }
 
-function Read({ b, n, label, topicId, i }: { b: HandoutBlock; n?: number; label?: string; topicId: string; i: number }) {
+interface ExampleState {
+  covered: boolean
+  ticked: boolean
+  /** The topic's sections it ticks off. */
+  covers: string[]
+  /** One of them is the topic's last section, which waits for the practice questions. */
+  waits: boolean
+  onTick: (on: boolean) => void
+}
+
+function Read({ b, n, label, topicId, i, example }: { b: HandoutBlock; n?: number; label?: string; topicId: string; i: number; example?: ExampleState }) {
   if (b.type === 'heading')
     return (
       <h2 className="text-[1.25rem] font-semibold tracking-tight">
@@ -342,9 +377,20 @@ function Read({ b, n, label, topicId, i }: { b: HandoutBlock; n?: number; label?
         </ol>
         {b.answer && <Markdown>{`**Answer:** ${b.answer}`}</Markdown>}
         {b.hint && <Hint text={b.hint} />}
-        <div>
+        <div className="flex flex-wrap items-start gap-2">
+          {example &&
+            (example.covered && !example.ticked ? (
+              <span className="inline-flex items-center gap-1.5 px-1 py-1.5 text-[0.9rem] font-medium text-good">
+                <Check className="size-4" /> Done
+              </span>
+            ) : (
+              <Button size="sm" variant={example.ticked ? 'soft' : 'outline'} aria-pressed={example.ticked} onClick={() => example.onTick(!example.ticked)}>
+                <Check className="size-4" /> {example.ticked ? 'Done' : 'I’ve done this one'}
+              </Button>
+            ))}
           <QuestionHelp kind="handout" id={topicId} index={i} handedIn={false} example />
         </div>
+        {!!example?.covers.length && <p className="text-[0.86rem] text-muted">{example.covered ? 'Covers' : 'Ticks off'} in the topic: {example.covers.join(' · ')}{example.waits && '. The last one ticks once you’ve tried every practice question.'}</p>}
       </section>
     )
   return null
@@ -384,7 +430,10 @@ function Try({ topicId, h, i, q, label, onChange }: { topicId: string; h: Handou
       <div className={cx('grid gap-6', handIn && 'md:grid-cols-[minmax(0,1fr)_16rem]')}>
         <div className="flex min-w-0 flex-col gap-4">
           <div className="flex items-baseline justify-between gap-3">
-            <h3 className="text-[1.08rem] font-semibold">{label}</h3>
+            <h3 className="text-[1.08rem] font-semibold">
+              {label}
+              {isExtra(h.blocks, q) && <span className="ml-2 text-[0.86rem] font-normal text-muted">Extension: you can finish without it</span>}
+            </h3>
             <span className="shrink-0 text-[0.86rem] text-muted tabular">
               {points.length} mark{points.length === 1 ? '' : 's'}
             </span>
