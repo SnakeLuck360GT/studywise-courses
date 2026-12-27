@@ -77,7 +77,11 @@ test('the meter, and a worksheet handed in as a photo and marked', async () => {
   await to('Home')
   await expect(win.getByRole('meter')).toHaveCount(1)
   await shot('2-home')
-  await win.getByRole('article', { name: 'How cooked: Optics 101' }).getByRole('button', { name: 'Optics 101' }).click()
+  const exam = win.getByRole('article', { name: 'How cooked: Optics 101' })
+  await exam.getByRole('button', { name: /Optics 101/ }).click()
+  await expect(exam.getByText('Light as particles')).toBeVisible()
+  await shot('2b-home-open')
+  await exam.getByRole('button', { name: 'Cram mode' }).click()
 
   // A worksheet.
   await win.getByRole('button', { name: /^Worksheets/ }).click()

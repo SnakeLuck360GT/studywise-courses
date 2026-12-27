@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, Circle, CookingPot, Flame, Snowflake, ThermometerSun, type LucideIcon } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Circle, CookingPot, Flame, Snowflake, ThermometerSun, type LucideIcon } from 'lucide-react'
 import { COOKED_INFO, TARGETS, TARGET_SETTING, type Cooked, type CookedLevel, type CookedPick } from '@shared/cooked'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
@@ -51,7 +51,7 @@ function Today({ picks }: { picks: CookedPick[] }) {
           <button
             type="button"
             onClick={() => go({ name: 'topic', id: p.id, ...(p.todo === 'practise' && p.canTest ? { test: true } : {}) })}
-            className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[0.92rem] transition-colors hover:bg-surface-2"
+            className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2.5 rounded-lg px-2 py-1 text-left text-[0.88rem] transition-colors hover:bg-surface-2"
           >
             {p.done ? <CheckCircle2 className="size-4 shrink-0 text-good" /> : <Circle className="size-4 shrink-0 text-muted" />}
             <span className={cx('min-w-0 flex-1 truncate', p.done && 'text-muted line-through')}>
@@ -66,73 +66,71 @@ function Today({ picks }: { picks: CookedPick[] }) {
   )
 }
 
-function Meter({ m, title }: { m: Cooked; /** The course's name as a link to its Cram mode (Home). */ title?: boolean }) {
+/** One exam on a line: how cooked, and the topics a day. Opened, today's topics and the mark you're after. */
+function Meter({ m, title }: { m: Cooked; /** On Home: the course's name, and shut until you click it. */ title?: boolean }) {
   const go = useStore((s) => s.go)
+  const [open, setOpen] = useState(!title)
   const info = COOKED_INFO[m.level]
   const Icon = ICON[m.level]
-  const todayLeft = m.today.filter((p) => !p.done).length
-  return (
-    <article className="flex min-w-0 flex-col rounded-xl border border-line bg-surface p-5" aria-label={`How cooked: ${m.name}`}>
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          {title && (
-            <button type="button" className="block max-w-full truncate font-semibold hover:text-accent" onClick={() => go({ name: 'cram', courseId: m.courseId })}>
-              {m.name}
-            </button>
-          )}
-          <div className="text-[0.86rem] text-muted">
-            {daysLeft(m.days)} · about {m.now}% ready
-          </div>
-        </div>
-        <Select value={m.target} onChange={(e) => void setTarget(m.courseId, Number(e.target.value))} className="h-8 w-auto text-[0.86rem]" aria-label="The mark you’re aiming for">
-          {TARGETS.map((t) => (
-            <option key={t} value={t}>
-              Aim for {t}%
-            </option>
-          ))}
-        </Select>
-      </div>
-
-      <div className="mt-4 flex items-center gap-2 text-[1.25rem] font-semibold tracking-tight">
-        <Icon className={cx('size-5 shrink-0', INK[info.tone])} />
-        {info.label}
-      </div>
-      <div
+  const when = m.days === 0 ? 'today' : m.days === 1 ? 'tomorrow' : `${m.days} days`
+  const pace = m.perDay ? `${topics(m.perDay)} ${m.days > 1 ? 'a day' : 'today'}` : 'On track'
+  const line = (
+    <>
+      <span className="flex min-w-0 flex-1 basis-40 items-baseline gap-2">
+        {title && <span className="truncate font-medium">{m.name}</span>}
+        <span className="shrink-0 text-[0.82rem] text-muted tabular">{title ? when : daysLeft(m.days)}</span>
+      </span>
+      <span className="flex w-36 shrink-0 items-center gap-1.5 text-[0.86rem]">
+        <Icon className={cx('size-4 shrink-0', INK[info.tone])} />
+        <span className="truncate">{info.label}</span>
+      </span>
+      <span
         role="meter"
         aria-label="How cooked you are"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={m.score}
-        aria-valuetext={`${info.label}: ${topics(m.perDay)} a day`}
-        className="mt-2 h-2 overflow-hidden rounded-full bg-surface-2"
+        aria-valuetext={`${info.label}: ${pace}`}
+        className="hidden h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-surface-2 sm:block"
       >
-        <div className={cx('h-full rounded-full transition-[width] duration-700 ease-out-soft', FILL[info.tone])} style={{ width: `${Math.max(2, m.score)}%` }} />
-      </div>
-
-      {m.perDay === 0 ? (
-        <p className="mt-3 text-[0.92rem]">
-          You’re already at about {m.target}%. <span className="text-muted">Do a timed paper to make sure it sticks.</span>
-        </p>
+        <span className={cx('block h-full rounded-full transition-[width] duration-700 ease-out-soft', FILL[info.tone])} style={{ width: `${Math.max(3, m.score)}%` }} />
+      </span>
+      <span className="w-28 shrink-0 text-right text-[0.88rem] font-semibold tabular">{pace}</span>
+    </>
+  )
+  return (
+    <article aria-label={`How cooked: ${m.name}`}>
+      {title ? (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-0.5 px-4 py-2.5 text-left transition-colors hover:bg-surface-2/60">
+          {line}
+          <ChevronDown className={cx('hidden size-4 shrink-0 text-muted transition-transform sm:block', open && 'rotate-180')} />
+        </button>
       ) : (
-        <>
-          <p className="mt-3 text-[0.95rem]">
-            <span className="font-semibold tabular">
-              {topics(m.perDay)} {m.days > 1 ? 'a day' : 'today'}
-            </span>{' '}
-            to get {m.target}%.{' '}
-            <span className="text-muted">
-              {m.left} of {m.topics} left to go over. {m.outOfReach ? `Even all of them might land just under ${m.target}%, so add a timed paper or two.` : info.about}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 px-4 py-2.5">{line}</div>
+      )}
+      {open && (
+        <div className="px-4 pb-3">
+          {m.perDay > 0 && <Today picks={m.today.slice(0, 5)} />}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.82rem] text-muted">
+            <span className="min-w-0 flex-1 basis-52">
+              {m.perDay === 0
+                ? `You’re already at about ${m.target}%. Do a timed paper to make sure it sticks.`
+                : `${m.today.length > 5 ? `And ${m.today.length - 5} more today. ` : ''}${m.doneToday >= m.perDay ? 'All done for today. ' : ''}${m.left} of ${m.topics} topics left, about ${m.now}% ready.${m.outOfReach ? ` Even all of them might land just under ${m.target}%.` : ''}`}
             </span>
-          </p>
-          <div className="mt-4 border-t border-line pt-3">
-            <div className="mb-1 flex items-baseline justify-between gap-2 text-[0.86rem]">
-              <span className="font-semibold">Today</span>
-              <span className="text-muted tabular">{todayLeft ? `${m.doneToday} of ${m.perDay} done` : 'All done for today'}</span>
-            </div>
-            <Today picks={m.today.slice(0, 8)} />
-            {m.today.length > 8 && <p className="mt-1 text-[0.82rem] text-muted">and {m.today.length - 8} more today</p>}
+            {title && (
+              <button type="button" className="font-medium text-accent hover:underline" onClick={() => go({ name: 'cram', courseId: m.courseId })}>
+                Cram mode
+              </button>
+            )}
+            <Select value={m.target} onChange={(e) => void setTarget(m.courseId, Number(e.target.value))} className="h-7 w-auto text-[0.82rem]" aria-label="The mark you’re aiming for">
+              {TARGETS.map((t) => (
+                <option key={t} value={t}>
+                  Aim for {t}%
+                </option>
+              ))}
+            </Select>
           </div>
-        </>
+        </div>
       )}
     </article>
   )
@@ -153,11 +151,13 @@ export function CourseCooked({ courseId, examDate }: { courseId: string; examDat
   if (!m && examDate && examDate >= new Date().toLocaleDateString('en-CA')) return null
   return (
     <section>
-      <h2 className="mb-3 flex items-center gap-1.5 text-[1.05rem] font-semibold tracking-tight">
+      <h2 className="mb-2 flex items-center gap-1.5 text-[1.05rem] font-semibold tracking-tight">
         How cooked am I? <About />
       </h2>
       {m ? (
-        <Meter m={m} />
+        <div className="rounded-xl border border-line bg-surface">
+          <Meter m={m} />
+        </div>
       ) : (
         <form
           className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line px-5 py-4 text-[0.92rem]"
@@ -198,7 +198,7 @@ export function HomeCooked() {
           </span>
         )}
       </div>
-      <div className={cx('grid gap-4', list.length > 1 && 'md:grid-cols-2')}>
+      <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
         {list.map((m) => (
           <Meter key={m.courseId} m={m} title />
         ))}
