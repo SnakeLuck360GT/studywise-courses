@@ -21,11 +21,15 @@ export const WORKSHEET_STYLE_INFO: Record<WorksheetStyle, { label: string; promp
   mix: { label: 'A mix', prompt: 'A mix: working-out questions (calculations, proofs, running an algorithm by hand) where the topic has them, and short written questions where it doesn’t.' }
 }
 export const WORKSHEET_COUNT = { min: 1, max: 20, usual: 6 } as const
+/** Questions on one topic's worksheet. */
+export const TOPIC_WORKSHEET_COUNT = 3
 export const WORKSHEET_MARKS_MAX = 20
 
 export interface WorksheetSetup {
   /** The weeks it covers; empty for every week with topics. */
   weekIds: string[]
+  /** Just these topics (a topic's own worksheet, from its week's page); empty for all of the weeks'. */
+  topicIds: string[]
   count: number
   style: WorksheetStyle
   difficulty: CourseTestLevel
@@ -35,6 +39,7 @@ export interface WorksheetSetup {
 export function cleanWorksheetSetup(s: Partial<WorksheetSetup>): WorksheetSetup {
   return {
     weekIds: Array.isArray(s.weekIds) ? s.weekIds.filter((x) => typeof x === 'string') : [],
+    topicIds: Array.isArray(s.topicIds) ? s.topicIds.filter((x) => typeof x === 'string') : [],
     count: Math.max(WORKSHEET_COUNT.min, Math.min(WORKSHEET_COUNT.max, Math.round(Number(s.count) || WORKSHEET_COUNT.usual))),
     style: WORKSHEET_STYLES.includes(s.style as WorksheetStyle) ? s.style! : 'maths',
     difficulty: COURSE_TEST_LEVELS.includes(s.difficulty as CourseTestLevel) ? s.difficulty! : 'examples',
@@ -128,6 +133,8 @@ export interface WorksheetSummary {
   id: string
   course_id: string
   name: string
+  /** The topics it was made for, when it's not for whole weeks. */
+  topicIds: string[]
   questions: number
   marks: number
   written_at: string

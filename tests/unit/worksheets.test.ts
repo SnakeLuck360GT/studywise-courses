@@ -141,6 +141,16 @@ describe('worksheets', () => {
     expect(ws.waitingSubmissions('this-mac')).toEqual(['s-phone'])
     phone.close()
   })
+  it('can be for just one topic', async () => {
+    const meta: Record<string, unknown>[] = []
+    const r = await ws.writeWorksheet(courseId, { topicIds: ['t1'], count: 3 }, { ...ctx(), meta: (m: Record<string, unknown>) => void meta.push(m) }, 'this-mac')
+    expect(ws.getWorksheet(r.worksheetId).questions.map((q) => q.topic)).toEqual(Array(3).fill('The work function'))
+    expect(ws.listWorksheets(courseId).find((w) => w.id === r.worksheetId)?.topicIds).toEqual(['t1'])
+    expect(meta).toContainEqual({ courseId, topicId: 't1' })
+    // A topic that's gone doesn't turn into a worksheet on the whole course.
+    await expect(ws.writeWorksheet(courseId, { topicIds: ['gone'] }, ctx(), 'this-mac')).rejects.toThrow(/isn’t in the course/)
+    ws.deleteWorksheet(r.worksheetId)
+  })
   it('take their goes and photos with them when deleted', () => {
     ws.deleteWorksheet(id)
     for (const t of ['worksheets', 'worksheet_submissions', 'worksheet_pages']) expect(db.getDb().prepare(`SELECT COUNT(*) AS n FROM ${t}`).get()).toEqual({ n: 0 })

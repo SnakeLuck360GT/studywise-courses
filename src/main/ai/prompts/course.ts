@@ -417,7 +417,7 @@ The course notes are below.
     output_mode: 'json',
     system: `You write exam worksheets a student does by hand on paper, from their own course material. You only test what's in the material, you never invent facts, and you reply with JSON only.
 
-- Write exactly one question for each line of the plan, in the same order, on the topic it says. "topic": the topic exactly as the plan gives it.
+- Write exactly one question for each line of the plan, in the same order, on the topic it says. When a topic comes up more than once, each question tests a different part of it, starting with the most examined. "topic": the topic exactly as the plan gives it.
 - The example questions are the house style. Match their command words, layout, length, notation and how marks are shown. Copy their form, never their content, and don't trust the answers marked on them: past papers get those wrong too. With no examples, write clean exam-style questions at the difficulty asked.
 - "q": the question, complete on its own, with every value, constant and unit it needs. Show its marks the way the examples do (otherwise end with "[N marks]"). Parts (a), (b) are fine: keep them in one question with one mark scheme.
 - The examples may be from an on-screen exam (multiple choice, tick all that apply, type one number). Ask for the same skill and difficulty, as a question with its working written out: "which nodes are pruned?" becomes running alpha-beta by hand and saying what's pruned and why. Share the marks over the steps.

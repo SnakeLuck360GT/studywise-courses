@@ -37,7 +37,7 @@ import {
   Zap,
   FilePlus2,
   Merge,
-  BookOpen, UploadCloud, Download, CodeXml } from 'lucide-react'
+  BookOpen, UploadCloud, Download, CodeXml, PencilLine } from 'lucide-react'
 import { NOTE_LEVEL_INFO, NOTE_LEVELS, READING_WEEK, isNoteLevel, showError, WEEK_TEST_INFO, asReadingWeek, isReadingWeek, notReadingWeek, unreviewedSections, weekNumber, type CourseFile, type CourseFull, type NoteLevel, type Topic, type WeekFull } from '@shared/course'
 import { estimateText, guessNote, topicSections, useUsageRate } from '../lib/usageEstimate'
 import { looksLikeCoding, mergeWeekWith, offerPlan, switchLevel, switchWeekLevel, writeQuickReview, topicWalk, writeTopics, writeWalkthrough, writeWeekTest, type WalkFor } from '../lib/courseFlows'
@@ -59,7 +59,9 @@ import { JobBar, JobLive, JobPercent, JobStage } from '../components/JobLive'
 import { useJobWhere, useRunningJob } from '../lib/jobs'
 import { PrivatePill } from '../components/Visibility'
 import { StruggleMark, markTopicStruggling, markWeekStruggling } from '../components/Struggling'
-import { IS_MOBILE } from '../lib/platform'
+import { IS_MOBILE, IS_SITE } from '../lib/platform'
+import { TopicWorksheetButton, useTopicWorksheets, writeTopicWorksheet } from '../components/TopicWorksheet'
+import type { WorksheetSummary } from '@shared/worksheet'
 
 export { runningJob } from '../lib/jobs'
 
@@ -116,6 +118,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
   const unwritten = w.topics.filter((t) => t.status === 'planned' || t.status === 'error')
   const done = w.topics.filter((t) => t.progress.done).length
   const nextUp = w.topics.find((t) => t.status === 'ready' && !t.progress.done)
+  const worksheets = useTopicWorksheets(c.id)
   // Written topics, and the ones that don't have a quick review yet.
   const written = w.topics.filter((t) => t.status === 'ready')
   const noQuick = written.filter((t) => !t.levels.includes('quick'))
@@ -522,7 +525,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
           {!planning && w.topics.length > 0 && (
             <ol className="flex flex-col gap-2">
               {shown.map((t) => (
-                <TopicRow key={t.id} t={t} n={w.topics.indexOf(t) + 1} write={writeNotes} canWalk={!planning} onWalk={() => setTopicWalkAsk(t)} saveNote={saveNote} reload={reload} onTrim={() => setTrim({ topicId: t.id, title: t.content?.title ?? t.plan.title })} />
+                <TopicRow key={t.id} t={t} worksheets={worksheets.get(t.id) ?? []} n={w.topics.indexOf(t) + 1} write={writeNotes} canWalk={!planning} onWalk={() => setTopicWalkAsk(t)} saveNote={saveNote} reload={reload} onTrim={() => setTrim({ topicId: t.id, title: t.content?.title ?? t.plan.title })} />
               ))}
             </ol>
           )}
@@ -873,10 +876,11 @@ function useWeekDepth(weekId: string): [NoteLevel | null, (l: NoteLevel | null) 
 }
 
 /** `n`: its place in the week (1-based), whatever its key says after merging. */
-function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { t: Topic; n: number; write: (topics: Topic[]) => void; canWalk: boolean; onWalk: () => void; saveNote: (t: Topic) => void; reload: () => void; onTrim: () => void }) {
+function TopicRow({ t, worksheets, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { t: Topic; worksheets: WorksheetSummary[]; n: number; write: (topics: Topic[]) => void; canWalk: boolean; onWalk: () => void; saveNote: (t: Topic) => void; reload: () => void; onTrim: () => void }) {
   const go = useStore((s) => s.go)
   const job = useRunningJob('course_topic', 'topicId', t.id)
   const walkJob = useRunningJob('course_walkthrough', 'topicId', t.id)
+  const sheetJob = useRunningJob('course_worksheet', 'topicId', t.id)
   const walk = t.walkthrough
   const walkItem = (close: () => void) =>
     canWalk &&
@@ -1046,6 +1050,11 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
                         Remove coding walkthrough
                       </MenuItem>
                     )}
+                    {worksheets.length > 0 && !sheetJob && !IS_SITE && (
+                      <MenuItem icon={<PencilLine className="size-4" />} onClick={() => (close(), void writeTopicWorksheet(t.course_id, t.id))}>
+                        Another worksheet
+                      </MenuItem>
+                    )}
                     <MenuItem
                       icon={<RefreshCw className="size-4" />}
                       onClick={async () => {
@@ -1120,6 +1129,18 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
                 <Zap className="size-3.5" /> Add a quick review
               </Button>
             )}
+            <TopicWorksheetButton courseId={t.course_id} topicId={t.id} sheets={worksheets} job={sheetJob} />
+          </div>
+        )}
+        {sheetJob && (
+          <div className="basis-full sm:pl-13">
+            <div className="mb-2 flex items-center gap-1.5 text-[0.85rem] text-accent">
+              <PencilLine className="size-3.5" /> Writing its worksheet <Dots />
+              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void api.jobs.cancel({ id: sheetJob.id })}>
+                Cancel
+              </Button>
+            </div>
+            <JobLive job={sheetJob} />
           </div>
         )}
         {walk && !walkJob && (

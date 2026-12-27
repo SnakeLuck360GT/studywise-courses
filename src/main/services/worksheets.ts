@@ -106,6 +106,7 @@ export function listWorksheets(courseId: string): WorksheetSummary[] {
       id: w.id,
       course_id: w.course_id,
       name: w.name,
+      topicIds: w.setup.topicIds,
       questions: w.questions.length,
       marks: worksheetMarks(w),
       written_at: w.written_at,
@@ -214,14 +215,21 @@ export async function writeWorksheet(courseId: string, input: Partial<WorksheetS
   const c = getCourse(courseId)
   ctx.meta({ courseId })
   const cleaned = cleanWorksheetSetup(input)
-  const setup = { ...cleaned, weekIds: cleaned.weekIds.filter((id) => c.weeks.some((w) => w.id === id)) }
-  const weeks = courseTestTopics(courseId, setup)
+  const setup = { ...cleaned, weekIds: cleaned.weekIds.filter((id) => c.weeks.some((w) => w.id === id)), topicIds: cleaned.topicIds.filter((id) => c.weeks.some((w) => w.topics.some((t) => t.id === id))) }
+  if (cleaned.topicIds.length && !setup.topicIds.length) throw new Error('That topic isn’t in the course any more.')
+  // One topic's own worksheet: its week's page shows it being written there.
+  if (setup.topicIds.length === 1) ctx.meta({ courseId, topicId: setup.topicIds[0] })
+  const only = new Set(setup.topicIds)
+  const weeks = courseTestTopics(courseId, setup).flatMap((w) => {
+    const topics = only.size ? w.topics.filter((t) => only.has(t.id)) : w.topics
+    return topics.length ? [{ ...w, topics }] : []
+  })
   if (!weeks.length) throw new Error('Plan some weeks first: worksheets are made from their topics.')
   const live = ctx.live ?? (() => {})
   ctx.progress(`Writing a worksheet for ${c.name}…`)
   live({ stage: 'Working out what to ask…', percent: 0.03 })
   const at = new Date()
-  const titles = courseTopicTitles(c, setup.weekIds)
+  const titles = only.size ? weeks.flatMap((w) => w.topics.map((t) => t.content?.title ?? t.plan.title)) : courseTopicTitles(c, setup.weekIds)
   const asked = (getDb().prepare('SELECT questions FROM worksheets WHERE course_id = ? ORDER BY written_at DESC LIMIT 6').all(courseId) as { questions: string }[]).flatMap((r) => parse<WorksheetQuestion[]>(r.questions, []))
   const picked = worksheetTopics(setup.count, new Map(topicMastery(titles, courseEvidence(courseId, c), at).map((m) => [m.topic, topicNeed(m, at)])), asked.map((q) => q.topic))
   const source = await courseTestSource(weeks, courseId, { asked: picked, chars: testSourceChars(picked.length) })

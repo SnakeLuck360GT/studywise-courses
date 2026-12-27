@@ -129,4 +129,13 @@ test('the meter, and a worksheet handed in as a photo and marked', async () => {
   await win.getByRole('heading', { name: 'Optics 101', level: 3 }).click()
   await expect(win.getByText('Photon energy practice', { exact: true })).toBeVisible()
   await shot('10-tests')
+  // One for a single topic, from its row in the week.
+  await win.getByRole('button', { name: 'Open the course' }).click()
+  await win.getByText('Week 1', { exact: true }).first().click()
+  const row = win.getByRole('listitem').filter({ hasText: 'The work function' }).first()
+  await shot('11-week')
+  await row.getByRole('button', { name: 'Add a worksheet' }).click()
+  await row.getByRole('button', { name: 'Worksheet', exact: true }).click({ timeout: 20000 })
+  await expect(win.getByRole('list', { name: 'Questions' }).locator('> li')).toHaveCount(3)
+  await expect(win.getByText('The work function')).toHaveCount(3)
 })
