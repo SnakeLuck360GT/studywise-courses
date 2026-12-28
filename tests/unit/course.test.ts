@@ -511,6 +511,14 @@ describe('cards wait until you study them', () => {
     // Finished: everything's in review.
     svc.saveProgress(t.id, { ...base, section: 3, done: true })
     expect(repo.dueCountsByDeck().get(deck)).toBe(total - 1) // the learnt one isn't due again yet
+
+    // "Already know this topic?" from the start. Not passed: its cards wait, and it's remembered. Passed: they're all in review.
+    svc.resetTopicProgress(t.id)
+    expect(svc.saveProgress(t.id, { ...base, section: 0, checkScore: 1, checkTotal: 4, knowFailed: true }).progress).toMatchObject({ done: false, knowFailed: true })
+    expect(svc.dueCards(c.id)).toEqual([])
+    svc.saveProgress(t.id, { ...base, section: 3, done: true, checkScore: 3, checkTotal: 4, step: null, marked: false, knowFailed: false })
+    expect(svc.dueCards(c.id).length).toBe(total - 1)
+    expect(repo.dueCountsByDeck().get(deck)).toBe(total - 1)
   })
 })
 

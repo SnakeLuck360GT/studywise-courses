@@ -53,6 +53,7 @@ import { askText, confirmDialog } from '../lib/dialogs'
 import { chooseReviewAll } from '../lib/reviewAll'
 import { useWrongCount } from '../lib/wrongCards'
 import { Shell, PageTitle } from '../components/Shell'
+import { offerKnowCheck } from '@shared/knowCheck'
 import { Button, Dots, Field, Menu, MenuItem, MenuSub, Modal, Pill, ProgressBar, Segmented, Textarea, cx } from '../components/ui'
 import { TrimCardsModal } from '../components/TrimCards'
 import { AddNotesModal } from '../components/AddNotes'
@@ -891,6 +892,7 @@ function useWeekDepth(weekId: string): [NoteLevel | null, (l: NoteLevel | null) 
 /** `n`: its place in the week (1-based), whatever its key says after merging. */
 function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { t: Topic; n: number; write: (topics: Topic[]) => void; canWalk: boolean; onWalk: () => void; saveNote: (t: Topic) => void; reload: () => void; onTrim: () => void }) {
   const go = useStore((s) => s.go)
+  const offline = useStore((s) => s.offline)
   const job = useRunningJob('course_topic', 'topicId', t.id)
   const walkJob = useRunningJob('course_walkthrough', 'topicId', t.id)
   const handoutJob = useRunningJob('course_handout', 'topicId', t.id)
@@ -924,6 +926,8 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
   const ready = t.status === 'ready' && !!t.content
   const [open, setOpen] = useState(ready)
   const p = t.progress
+  // Until you've had your go or done the topic, this takes the Test button's place (the full test is in the menu).
+  const knowIt = offerKnowCheck(t, offline)
   const headings = ready ? t.content!.sections.map((s) => s.heading) : t.plan.sections
   // Added by "Add new notes": sections you haven't reviewed yet, or a whole new topic.
   const fresh = new Set(unreviewedSections(t))
@@ -1028,7 +1032,11 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
               <Button size="sm" variant={p.done ? 'ghost' : 'soft'} onClick={() => go({ name: 'topic', id: t.id })}>
                 {p.done ? <RotateCcw className="size-4" /> : <Play className="size-4" />} {p.done ? 'Again' : p.section > 0 || p.step ? 'Continue' : 'Start'}
               </Button>
-              {!!t.content?.check.length && (
+              {knowIt ? (
+                <Button size="sm" variant="ghost" onClick={() => go({ name: 'topic', id: t.id, known: true })} title="Already know this? A few harder questions. Get most of them right and it’s ticked off.">
+                  <CircleCheckBig className="size-4" /> Already know it?
+                </Button>
+              ) : !!t.content?.check.length && (
                 <Button size="sm" variant="ghost" onClick={() => go({ name: 'topic', id: t.id, test: true })} title={`Topic test: ${t.content.check.length} questions, from memory`}>
                   <ClipboardCheck className="size-4" /> Test
                 </Button>
@@ -1045,6 +1053,11 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
                     <MenuItem icon={<NotebookPen className="size-4" />} onClick={() => (close(), void saveNote(t))}>
                       Open notes
                     </MenuItem>
+                    {knowIt && !!t.content?.check.length && (
+                      <MenuItem icon={<ClipboardCheck className="size-4" />} onClick={() => (close(), go({ name: 'topic', id: t.id, test: true }))}>
+                        Take the full topic test
+                      </MenuItem>
+                    )}
                     <MenuItem icon={p.done ? <CircleDashed className="size-4" /> : <CircleCheckBig className="size-4" />} onClick={() => (close(), void setDone(!p.done))}>
                       {p.done ? 'Mark as not complete' : 'Mark as complete'}
                     </MenuItem>

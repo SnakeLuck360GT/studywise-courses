@@ -897,7 +897,8 @@ export const handlers = {
           checkTotal: z.number().nullable(),
           lastStudied: z.string().nullable(),
           step: z.object({ kind: z.enum(['notes', 'cards', 'q']), section: z.number().int().min(0), index: z.number().int().min(0).optional() }).nullable().optional(),
-          marked: z.boolean().optional()
+          marked: z.boolean().optional(),
+          knowFailed: z.boolean().optional()
         })
       }),
       (i) => course.saveProgress(i.topicId, i.progress)

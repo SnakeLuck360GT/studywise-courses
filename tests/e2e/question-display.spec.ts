@@ -78,7 +78,9 @@ test('questions show the wrong word, mix what there is to sort, and draw code as
   await win.getByText('Week 1', { exact: true }).first().click()
   await expect(win.getByText(/1 topic · .* · 0 done/)).toBeVisible()
 
-  await win.getByTitle(/^Topic test: 3 questions/).click()
+  // Not done yet, so the row offers “Already know it?” and the full test is in the menu.
+  await win.getByRole('button', { name: 'Topic options' }).first().click()
+  await win.getByText('Take the full topic test').click()
   await win.getByRole('button', { name: /start|begin|continue/i }).last().click()
 
   // Tapping another word shows which was wrong and what it should be.

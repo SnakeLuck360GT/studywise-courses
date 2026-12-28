@@ -642,10 +642,11 @@ function Page({ route }: { route: Route }) {
     case 'topic':
       return (
         <TopicPage
-          key={`${route.id}:${route.test ? 'test' : 'learn'}`}
+          key={`${route.id}:${route.known ? 'known' : route.test ? 'test' : 'learn'}`}
           id={route.id}
           section={route.section}
           test={!!route.test}
+          known={!!route.known}
         />
       )
   }

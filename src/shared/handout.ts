@@ -180,7 +180,7 @@ function wordsOf(text: string): Map<string, number> {
   return out
 }
 /** How alike each of `a` is to each of `b`, 0 to 1: shared words, the rare ones counting most. */
-function likeness(a: string[], b: string[]): number[][] {
+export function likeness(a: string[], b: string[]): number[][] {
   const [x, y] = [a.map(wordsOf), b.map(wordsOf)]
   const all = [...x, ...y]
   const seen = new Map<string, number>()

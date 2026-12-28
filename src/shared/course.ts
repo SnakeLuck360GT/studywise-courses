@@ -286,6 +286,8 @@ export interface TopicProgress {
   step?: TopicPlace | null
   /** Marked complete from its week without going through it: counts as done, but earns no experience. Studying it clears this. */
   marked?: boolean
+  /** Had a go at "Already know this topic?" and didn't pass: it's the real topic from here. Finishing or resetting it clears this. */
+  knowFailed?: boolean
 }
 /** A place in a topic that survives the steps being rebuilt (recall cards are random). */
 export interface TopicPlace {

@@ -106,7 +106,7 @@ function learnFromHandout(topicId: string, h: Handout): void {
     if (section > t.progress.section) saveProgress(topicId, { ...t.progress, section, step: null })
     return
   }
-  saveProgress(topicId, { ...t.progress, done: true, marked: false, section: t.content?.sections.length ?? t.progress.section, step: null })
+  saveProgress(topicId, { ...t.progress, done: true, marked: false, knowFailed: false, section: t.content?.sections.length ?? t.progress.section, step: null })
   const w = getCourse(t.course_id).weeks.find((x) => x.id === t.week_id)
   if (w && !w.learnt && w.topics.every((x) => x.progress.done)) setWeekTrack(w.id, { learnt: true })
 }

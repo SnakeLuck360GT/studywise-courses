@@ -31,8 +31,9 @@ export type Route =
   /**
    * section opens the topic at that section's notes instead of where you left off.
    * test: take the topic's test (its check questions) instead of learning it.
+   * known: "Already know this?", a few harder questions that tick the topic off if you pass.
    */
-  | { name: 'topic'; id: string; section?: number; test?: boolean }
+  | { name: 'topic'; id: string; section?: number; test?: boolean; known?: boolean }
   /** A week's end-of-week test (multiple choice). */
   | { name: 'weektest'; courseId: string; weekId: string; attemptId?: string }
   /**

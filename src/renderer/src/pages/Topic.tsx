@@ -14,6 +14,7 @@ import {
   type NoteLevel,
   type CourseQuestion,
   type Topic,
+  type TopicContent,
   type TopicProgress,
   type TopicSection
 } from '@shared/course'
@@ -31,6 +32,7 @@ import { insertRetry, retryPosition } from '@shared/retry'
 import { GREENS_TO_PASS, RED_GAP, nextPile, type PileRating } from '@shared/cardPile'
 import { DEFAULT_SCHEDULER } from '@shared/scheduler'
 import { SUBMIT_EVENT } from '../learn/Questions'
+import { canKnowCheck, offerKnowCheck, knowNeeded, knowPassed, pickKnowQuestions } from '@shared/knowCheck'
 import { StruggleMark, markTopicStruggling } from '../components/Struggling'
 import { VoiceButton } from '../components/VoiceButton'
 import { useReadAloud } from '../lib/voice'
@@ -43,7 +45,7 @@ type Step =
   /** The section's flashcards, between its notes and its questions. */
   | { kind: 'cards'; section: number }
   // section -1 = topic check; retry counts how many times it's come back
-  | { kind: 'q'; section: number; index: number; q: CourseQuestion; retry?: number }
+  | { kind: 'q'; section: number; index: number; q: CourseQuestion; retry?: number; /** "Already know this?": the section it's closest to (-1: can't tell). */ covers?: number }
   /**
    * A surprise recall card from another topic. `again` is one you missed coming back:
    * the same card, with how many more times in a row you need to get it right.
@@ -89,6 +91,13 @@ function buildSteps(t: Topic, test: boolean, offline = false): Step[] {
   })
   steps.push({ kind: 'summary' })
   return steps
+}
+
+/** "Already know this?": a few of the topic's harder questions, straight through. */
+function knownSteps(t: Topic, offline: boolean): Step[] {
+  const picked = pickKnowQuestions(t.content!, { offline })
+  const dealt = shuffleMcqs(picked.map((p) => p.q))
+  return [{ kind: 'check_intro' }, ...picked.map((p, i): Step => ({ kind: 'q', section: -1, index: i, q: dealt[i], covers: p.covers })), { kind: 'summary' }]
 }
 
 const credit = (m: Mark | null) => (!m ? 0 : m.verdict === 'correct' ? 1 : m.verdict === 'partial' ? 0.5 : 0)
@@ -187,7 +196,9 @@ const changedElsewhere = (id: string, lastStudied: string | null | undefined) =>
 const placeKey = (p: Pick<TopicProgress, 'section' | 'step' | 'done'>) =>
   JSON.stringify([p.done, p.section, p.step ?? (p.section === 0 ? { kind: 'notes', section: 0 } : null)])
 
-export function TopicPage({ id, section, test = false }: { id: string; section?: number; test?: boolean }) {
+export function TopicPage({ id, section, test: fullTest = false, known = false }: { id: string; section?: number; test?: boolean; known?: boolean }) {
+  // "Already know this?" is a short test: from memory, with nothing of your place in the topic touched unless you pass.
+  const test = fullTest || known
   const go = useStore((s) => s.go)
   const openExplain = useStore((s) => s.openExplain)
   const offline = useStore((s) => s.offline)
@@ -202,7 +213,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
   /** Bumped after switching depth, to load the topic again at that depth. */
   const [reloadKey, setReloadKey] = useState(0)
   const progress = useRef<TopicProgress | null>(null)
-  const sessionKey = `${id}:${test ? 'test' : 'learn'}`
+  const sessionKey = `${id}:${known ? 'known' : test ? 'test' : 'learn'}`
   const cards = useRef<Record<number, CardsState>>({})
   const contentKey = useRef('')
   const run = useRef(Math.random().toString(36).slice(2, 8))
@@ -214,8 +225,10 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
       .then(async (t) => {
         if (!alive) return
         if (!t.content) throw new Error('This topic hasn’t been written yet.')
-        if (test && !t.content.check.length) throw new Error('This topic has no test questions. Write it again to get some.')
-        if (test && offline && t.content.check.every((q) => q.type === 'explain'))
+        if (known && t.progress.knowFailed) throw new Error('You’ve had your go at skipping this topic. Learn it to tick it off.')
+        if (known && !canKnowCheck(t.content, offline)) throw new Error('This topic doesn’t have enough questions to check you on.')
+        if (fullTest && !t.content.check.length) throw new Error('This topic has no test questions. Write it again to get some.')
+        if (fullTest && offline && t.content.check.every((q) => q.type === 'explain'))
           throw new Error('This topic’s test is all written answers, which only AI can mark. Turn off offline mode to take it.')
         const p = t.progress
         // A session kept from before offline mode changed has the wrong questions in it, so it starts fresh from your saved place.
@@ -243,7 +256,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
         sessions.delete(sessionKey)
         cards.current = {}
         run.current = Math.random().toString(36).slice(2, 8)
-        const s = buildSteps(t, test, offline)
+        const s = known ? knownSteps(t, offline) : buildSteps(t, test, offline)
         // Open at the section picked on the week page, or resume where you left off; a
         // finished topic starts over. A test always starts at the beginning.
         let start = 0
@@ -267,7 +280,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
     return () => {
       alive = false
     }
-  }, [id, section, test, offline, reloadKey])
+  }, [id, section, test, known, offline, reloadKey])
 
   // Keep the session up to date as you go; a finished one is let go, so Again starts over.
   useEffect(() => {
@@ -281,7 +294,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
 
   const step = steps[at]
   // Home offers Continue for a topic (or test) left partway through.
-  useStudySession(topic?.content ? { name: 'topic', id, ...(test ? { test: true } : {}) } : null, topic?.content?.title ?? '', step?.kind === 'summary')
+  useStudySession(topic?.content && !known ? { name: 'topic', id, ...(test ? { test: true } : {}) } : null, topic?.content?.title ?? '', step?.kind === 'summary')
   const slot = slots[at] ?? emptySlot()
   const patch = (i: number, p: Partial<Slot>) => setSlots((cur) => ({ ...cur, [i]: { ...(cur[i] ?? emptySlot()), ...p } }))
 
@@ -291,7 +304,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
     if (!progress.current || !topic) return
     const before = progress.current
     // Finishing it for real: no longer just marked complete, so it earns its experience.
-    progress.current = { ...before, ...p, ...(p.done ? { marked: false } : {}) }
+    progress.current = { ...before, ...p, ...(p.done ? { marked: false, knowFailed: false } : {}) }
     // Just opening a topic where you were doesn't save: that would stamp this device's
     // copy as newer and could undo progress another device hasn't synced yet.
     const keys = Object.keys(p) as (keyof TopicProgress)[]
@@ -339,7 +352,15 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
         // Only your first try at each question counts.
         const checks = steps.map((s, i) => [s, i] as const).filter(([s]) => s.kind === 'q' && s.section === -1 && !s.retry)
         const score = checks.reduce((n, [, i]) => n + credit(slots[i]?.mark ?? null), 0)
-        save({ checkScore: Math.round(score * 10) / 10, checkTotal: checks.length })
+        const passed = known && knowPassed(score, checks.length)
+        // Skipped all the way through says nothing about what you know, so there's no score, but it's still your go.
+        const scored = !known || checks.some(([, i]) => slots[i]?.mark)
+        save({
+          ...(scored ? { checkScore: Math.round(score * 10) / 10, checkTotal: checks.length } : {}),
+          ...(passed ? { section: topic.content.sections.length, done: true, step: null } : known ? { knowFailed: true } : {})
+        })
+        // Ticked off: a half-finished go through the topic is let go too.
+        if (passed) sessions.delete(`${id}:learn`)
       } else save({ section: topic.content.sections.length, done: true, step: null })
       useStore.getState().bump()
     }
@@ -363,7 +384,8 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
 
   const next = () => {
     // Not right yet: it comes back a little later in this session.
-    if (step?.kind === 'q' && slot.mark && slot.mark.verdict !== 'correct' && !slot.requeued) {
+    // ("Already know this?" asks each once: it's meant to be quick.)
+    if (!known && step?.kind === 'q' && slot.mark && slot.mark.verdict !== 'correct' && !slot.requeued) {
       const r = withRetry(steps, at)
       if (r) {
         reshape(r.list, r.at, 1, { requeued: true })
@@ -478,7 +500,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
         if (slot.mark) next()
         else window.dispatchEvent(new Event(SUBMIT_EVENT))
       } else if (!slot.mark && step.q.type === 'true_false' && (e.key === 't' || e.key === 'f')) void submit({ type: 'true_false', value: e.key === 't' })
-      else if (!slot.mark && e.key === 'h' && step?.kind === 'q') patch(at, { hint: Math.min(questionHints(step.q).length, Number(slot.hint) + 1) })
+      else if (!known && !slot.mark && e.key === 'h' && step?.kind === 'q') patch(at, { hint: Math.min(questionHints(step.q).length, Number(slot.hint) + 1) })
       else if (slot.mark && e.key === 'r') slot.overridden ? undoOverride() : override()
       else if (slot.overridden && e.key === 'u') undoOverride()
     }
@@ -507,7 +529,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
   const nextTopic = siblings.slice(idx + 1).find((t) => t.status === 'ready' && !t.progress.done)
   const verdict = slot.mark?.verdict
   // Hints come one at a time, only when asked for.
-  const hints = step?.kind === 'q' ? questionHints(step.q) : []
+  const hints = step?.kind === 'q' && !known ? questionHints(step.q) : []
   const shownHints = Math.min(hints.length, Number(slot.hint) || 0)
 
   return (
@@ -521,11 +543,11 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
             if (!test && step.kind !== 'summary') toast('Progress saved. You’ll carry on from here.', 'good')
             go({ name: 'week', courseId: topic.course_id, weekId: topic.week_id })
           }}
-          title={test ? 'Leave the test (esc)' : 'Save your place and go back to the week (esc)'}
+          title={known ? 'Leave the check (esc)' : test ? 'Leave the test (esc)' : 'Save your place and go back to the week (esc)'}
           aria-label={test ? 'Exit test' : 'Save and exit'}
           className={cx('shrink-0', IS_MOBILE && 'size-10 px-0')}
         >
-          <X className={IS_MOBILE ? 'size-5' : 'size-4'} /> {!IS_MOBILE && (test ? 'Exit test' : 'Save & exit')}
+          <X className={IS_MOBILE ? 'size-5' : 'size-4'} /> {!IS_MOBILE && (known ? 'Exit' : test ? 'Exit test' : 'Save & exit')}
         </Button>
         <Button variant="ghost" size="icon" onClick={back} disabled={at === 0} title="Back a step (B)">
           <ArrowLeft className="size-5" />
@@ -567,7 +589,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
               {test
                 ? step.kind === 'summary'
                   ? 'Done'
-                  : `${IS_MOBILE ? '' : 'Topic test · '}${Math.min(qDone + (step.kind === 'q' ? 1 : 0), qCount)}${IS_MOBILE ? '/' : ' of '}${qCount}`
+                  : `${IS_MOBILE ? '' : known ? 'Already know this? · ' : 'Topic test · '}${Math.min(qDone + (step.kind === 'q' ? 1 : 0), qCount)}${IS_MOBILE ? '/' : ' of '}${qCount}`
                 : step.kind === 'summary'
                   ? 'Done'
                   : IS_MOBILE
@@ -611,7 +633,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
       </div>
 
       <div className={cx('mx-auto w-full max-w-[860px] flex-1', IS_MOBILE ? 'mt-4' : 'mt-7')}>
-        {step.kind === 'notes' && <NotesStep key={at} section={content.sections[step.section]} first={step.section === 0} goal={content.goal} onNext={next} onAsk={offline ? null : () => askAbout(content.sections[step.section])} />}
+        {step.kind === 'notes' && <NotesStep key={at} section={content.sections[step.section]} first={step.section === 0} onKnown={step.section === 0 && offerKnowCheck(topic, offline) ? () => go({ name: 'topic', id: topic.id, known: true }) : null} goal={content.goal} onNext={next} onAsk={offline ? null : () => askAbout(content.sections[step.section])} />}
 
         {step.kind === 'cards' && (
           <CardsStep
@@ -634,13 +656,15 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
         {step.kind === 'check_intro' && (
           <div className="pop-in flex flex-col items-start gap-4 rounded-xl border border-line bg-surface p-[clamp(18px,3.4vw,36px)]">
             <Brain className="size-8 text-accent" strokeWidth={1.6} />
-            <h2 className="text-[clamp(1.4rem,2.6vw,1.9rem)] leading-tight font-semibold tracking-tight">Topic test</h2>
+            <h2 className="text-[clamp(1.4rem,2.6vw,1.9rem)] leading-tight font-semibold tracking-tight">{known ? 'Already know this?' : 'Topic test'}</h2>
             <p className="text-muted">
-              {qCount} questions across the whole topic, a bit harder than the ones while you learn it. No notes this time. Only your first try at each counts towards your score.
-              {offline && qCount < content.check.length && ` Offline mode leaves out ${content.check.length - qCount} written ${content.check.length - qCount === 1 ? 'answer' : 'answers'}, since only AI can mark them.`}
+              {known
+                ? `${qCount} of this topic’s harder questions, from memory. Get ${knowNeeded(qCount)} right and it’s ticked off. You get one go: any less and you do the topic properly.`
+                : <>{qCount} questions across the whole topic, a bit harder than the ones while you learn it. No notes this time. Only your first try at each counts towards your score.
+              {offline && qCount < content.check.length && ` Offline mode leaves out ${content.check.length - qCount} written ${content.check.length - qCount === 1 ? 'answer' : 'answers'}, since only AI can mark them.`}</>}
             </p>
             <Button variant="primary" size="lg" onClick={next}>
-              Start the test <Kbd className="ml-1 border-current/30">↩</Kbd>
+              {known ? 'Check me' : 'Start the test'} <Kbd className="ml-1 border-current/30">↩</Kbd>
             </Button>
           </div>
         )}
@@ -660,7 +684,7 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
                   <Lightbulb className="size-4" /> {shownHints === 0 ? 'Hint' : shownHints < hints.length ? `Another hint (${shownHints + 1} of ${hints.length})` : 'No more hints'}
                 </Button>
               )}
-              {!offline && (
+              {!offline && (!known || slot.mark) && (
                 <Button size="sm" variant="ghost" onClick={explain} title="Explain">
                   Explain
                 </Button>
@@ -731,7 +755,20 @@ export function TopicPage({ id, section, test = false }: { id: string; section?:
           </div>
         )}
 
-        {step.kind === 'summary' && (
+        {step.kind === 'summary' && known && (
+          <KnownSummary
+            steps={steps}
+            slots={slots}
+            content={content}
+            onSection={(i) => go({ name: 'topic', id: topic.id, section: i })}
+            onLearn={() => go({ name: 'topic', id: topic.id })}
+            onNext={nextTopic ? () => go({ name: 'topic', id: nextTopic.id }) : null}
+            nextTitle={nextTopic?.content?.title ?? nextTopic?.plan.title}
+            onCourse={() => go({ name: 'week', courseId: topic.course_id, weekId: topic.week_id })}
+          />
+        )}
+
+        {step.kind === 'summary' && !known && (
           <Summary
             steps={steps}
             slots={slots}
@@ -840,7 +877,7 @@ function RewriteDialog({ level, levels, section, onClose, onRewrite }: { level: 
   )
 }
 
-function NotesStep({ section, first, goal, onNext, onAsk }: { section: TopicSection; first: boolean; goal: string; onNext: () => void; onAsk: (() => void) | null }) {
+function NotesStep({ section, first, onKnown, goal, onNext, onAsk }: { section: TopicSection; first: boolean; /** "Already know this topic?", on its first notes. */ onKnown: (() => void) | null; goal: string; onNext: () => void; onAsk: (() => void) | null }) {
   const [img, setImg] = useState<string | null>(null)
   const [imgErr, setImgErr] = useState(false)
   const [zoom, setZoom] = useState(false)
@@ -891,6 +928,11 @@ ${section.notes}`
         {onAsk && (
           <Button variant="ghost" size="lg" onClick={onAsk} title="Ask about this section">
             <HelpCircle className="size-4" /> I don’t get this
+          </Button>
+        )}
+        {onKnown && (
+          <Button variant="ghost" size="lg" onClick={onKnown} title="A few harder questions. Get most of them right and the topic’s ticked off.">
+            <CheckCircle2 className="size-4" /> Already know this topic?
           </Button>
         )}
       </div>
@@ -1296,6 +1338,82 @@ function RecallStep({
 }
 /** Recall cards already shown this session, so the same one doesn't come back. */
 const shownCards = new Set<string>()
+
+/** How "Already know this?" went: ticked off or not, and the sections behind anything you missed. */
+function KnownSummary({
+  steps,
+  slots,
+  content,
+  onSection,
+  onLearn,
+  onNext,
+  nextTitle,
+  onCourse
+}: {
+  steps: Step[]
+  slots: Record<number, Slot>
+  content: TopicContent
+  onSection: (i: number) => void
+  onLearn: () => void
+  onNext: (() => void) | null
+  nextTitle?: string
+  onCourse: () => void
+}) {
+  const asked = steps.flatMap((s, i) => (s.kind === 'q' ? [{ covers: s.covers ?? -1, got: credit(slots[i]?.mark ?? null) }] : []))
+  const got = asked.reduce((n, a) => n + a.got, 0)
+  const passed = knowPassed(got, asked.length)
+  const missed = [...new Set(asked.filter((a) => a.got < 1 && content.sections[a.covers]).map((a) => a.covers))].sort((a, b) => a - b)
+  return (
+    <div className="pop-in mx-auto flex w-full max-w-lg flex-col items-center gap-5 pt-6 text-center">
+      {passed ? <CheckCircle2 className="size-9 text-good" strokeWidth={1.6} /> : <BookOpen className="size-8 text-accent" strokeWidth={1.6} />}
+      <div>
+        <h2 className="text-[2rem] leading-tight font-semibold tracking-tight">{passed ? 'You know this one. Ticked off.' : 'Not quite yet.'}</h2>
+        <p className="text-muted">{content.title}</p>
+      </div>
+      <div className="w-full rounded-xl bg-surface-2 p-4">
+        <div className="text-3xl font-semibold tabular">
+          {got}/{asked.length}
+        </div>
+        <div className="text-[0.82rem] font-semibold text-muted">{passed ? 'Its recall cards will come up in your reviews' : `You needed ${knowNeeded(asked.length)}, so do this one properly`}</div>
+      </div>
+      {missed.length > 0 && (
+        <div className="w-full text-left">
+          <h3 className="mb-1.5 text-[0.9rem] font-semibold">{passed ? 'Worth a quick look' : 'Watch out for these as you go'}</h3>
+          <div className="flex flex-col rounded-xl border border-line bg-surface p-1.5">
+            {missed.map((i) =>
+              passed ? (
+                <button key={i} onClick={() => onSection(i)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-surface-2">
+                  <span className="min-w-0 flex-1">{content.sections[i].heading}</span>
+                  <ArrowRight className="size-4 shrink-0 text-muted" />
+                </button>
+              ) : (
+                // Not links: opening one would skip the sections before it.
+                <div key={i} className="px-3 py-2">
+                  {content.sections[i].heading}
+                </div>
+              )
+            )}
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap justify-center gap-2">
+        {!passed && (
+          <Button variant="primary" onClick={onLearn}>
+            Learn the topic <ArrowRight className="size-4" />
+          </Button>
+        )}
+        {passed && onNext && (
+          <Button variant="primary" onClick={onNext}>
+            Next: {nextTitle} <ArrowRight className="size-4" />
+          </Button>
+        )}
+        <Button variant={passed && !onNext ? 'primary' : 'outline'} onClick={onCourse}>
+          Back to the week
+        </Button>
+      </div>
+    </div>
+  )
+}
 
 function Summary({
   steps,
