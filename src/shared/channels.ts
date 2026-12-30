@@ -127,6 +127,7 @@ export const CHANNELS = [
   'courses.deleteHandIn',
   'courses.handoutCodes',
   'courses.handoutPdf',
+  'courses.weekHandoutsPdf',
   'courses.markWorksheet',
   'courses.setWorksheetMark',
   'courses.deleteWorksheetGo',

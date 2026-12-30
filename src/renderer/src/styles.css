@@ -1599,6 +1599,39 @@ h1, h2, h3 {
   break-after: avoid;
 }
 
+/* A week's handouts in one PDF (components/WeekHandouts): a cover, then each from a new page. */
+.hp-sheet {
+  break-before: page;
+}
+.hp-cover {
+  padding-top: 6cm !important;
+}
+.hp-cover .hp-cover-course {
+  margin: 0;
+  font-size: 18pt;
+}
+.hp-cover h1 {
+  margin: 0.2cm 0 0.4cm;
+  font-size: 32pt;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.hp-cover ol {
+  margin-top: 1.4cm;
+  border-top: 1.5px solid #000;
+  padding: 0.5cm 0 0 0.7cm;
+  list-style: decimal;
+  font-size: 12pt;
+}
+.hp-cover li {
+  margin: 0.2cm 0;
+  break-inside: avoid;
+}
+.hp-cover a {
+  color: #000;
+  text-decoration: none;
+}
+
 /* A worksheet on paper (pages/Worksheets): the page itself is left out. */
 .print-sheet {
   display: none;

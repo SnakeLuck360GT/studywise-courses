@@ -62,6 +62,7 @@ import { useAnyRunning, useJobWhere, useRunningJob } from '../lib/jobs'
 import { PrivatePill } from '../components/Visibility'
 import { StruggleMark, markTopicStruggling, markWeekStruggling } from '../components/Struggling'
 import { IS_MOBILE } from '../lib/platform'
+import { WeekHandoutsPdf } from '../components/WeekHandouts'
 import { AddWeekWorksheet, WeekWorksheets, useWeekWorksheets } from '../components/WeekWorksheets'
 
 export { runningJob } from '../lib/jobs'
@@ -304,6 +305,7 @@ function WeekView({ course: c, week: w, prev, next, reload }: { course: CourseFu
                 {noHandout.length < written.length ? ` for ${noHandout.length} more` : ''}
               </Button>
             )}
+            {!IS_MOBILE && <WeekHandoutsPdf course={c} week={w} />}
             {!planning && written.length > 0 && !worksheets.length && !sheetJob && <AddWeekWorksheet courseId={c.id} weekId={w.id} topics={w.topics.length} />}
             {coding && canWriteWalk && !w.walkthrough && (
               <Button onClick={() => setWalkAsk(true)} title="Step by step through the week’s code: each step explains and shows some, then you write some yourself. One AI call.">
