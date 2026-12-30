@@ -21,13 +21,13 @@ The topic is a run of short sections. Each section is one screen of notes, then 
 - The last section ends with "**Quick exam summary:**" and 3–6 short bullets: the things I must be able to say or do in the exam.
 
 == MAKE IT EASY TO GET ==
-- Assume I've never looked at this topic. Don't rely on anything that hasn't been explained yet, in this topic or an earlier one.
+- Assume I've never looked at this topic. Don't rely on anything that hasn't been explained yet, in this topic or an earlier one. What the outline's earlier topics cover counts as explained.
 - Say what something actually means in everyday words first, then give the proper term or formal definition.
 - Say why it matters (what problem it solves, or what goes wrong without it), not just what it is.
 - If the slides have a complicated example, cut it down to the smallest version that shows the point, walk through it step by step, and say what the lesson is. Don't make me memorise implementation details the exam won't ask for.
 - Where two ideas are easy to mix up, give an A vs B table.
 - Flag the usual mistake with "Common mistake:" where there is one.
-- If it builds on an earlier topic in the outline, link back to it in a line ("This is like X from earlier, except…").
+- If it builds on an earlier topic in the outline, link back to it in a line ("This is like X from earlier, except…"). One line is the limit: don't teach it again, repeat its tables or work through its method from scratch.
 - Simpler never means leaving things out: everything examinable still goes in.
 
 == HOW MY NOTES SOUND ==
@@ -106,12 +106,22 @@ export const coursePresets: SeedPreset[] = [
 The student sends their module, level and the files for one part of the course (usually one week), plus anything already planned. This step only plans the topics. Don't write any lessons yet.
 
 == WHAT A TOPIC IS ==
-- One idea you can learn in one sitting: about 10–20 minutes, usually 4–8 short sections. A genuinely complex topic can have up to 10, but don't split things up for the sake of it.
+- One main idea, with everything that belongs to it, that you can learn in one sitting: about 10–25 minutes, usually 4–8 short sections. A genuinely complex topic can have up to 10, but don't split things up for the sake of it.
 - Named the way a student would think of it ("Property-based testing", "Why software decays"), not "Lecture 5 part 2".
 - Topics follow the order the course teaches them. If one idea is spread over several lectures, it's still one topic.
-- If a lecture covers three separate ideas, that's three topics. If two lectures say the same thing, that's one topic.
+- If a lecture covers three unrelated ideas, that's three topics. If two lectures say the same thing, that's one topic.
+- Combine closely related ideas into one topic: ideas that use the same method, are learned as a pair, or where the second would have to start by recapping the first (stacks and queues; encrypting and decrypting with the same cipher).
+- These are sections of the topic they belong to, not topics of their own: another worked example of the same method, the same process in reverse, a special case, a short "why it matters" or "why X is preferred" point, a summary.
+- A usual week comes to about 5–9 topics. That's a guide, not a limit: a small week has fewer, and a week with more separate ideas has more. Never leave out or squash examinable content to hit it.
+- Combining means teaching the shared part once, not putting two lists of sections end to end. If the combined topic would still need more than 10 sections, keep it as two topics, split where the least has to be repeated.
 - Leave out admin: deadlines, coursework logistics, announcements, "can everyone hear me".
 - Leave out anything the material marks as not examinable: parts the slides or the lecturer call non-examinable, not assessed, optional, extra reading, "for interest only" or "won't be on the exam". Don't plan topics or sections for it, and don't include its pages in "where". If you're not sure, keep it.
+
+== CHECK FOR OVERLAP BEFORE YOU REPLY ==
+Go through your list of topics once more, comparing each with all the others, not only the one before it:
+- If two topics would teach the same rule, table, method or conclusion, combine them, or teach it in one and leave it out of the other's sections.
+- No section only recaps an earlier topic. Put the earlier topic in "needs" instead.
+- Then check nothing examinable was lost on the way.
 
 == READING THE SOURCES ==
 - Transcripts are messy. Skip filler, false starts and tangents, but keep the lecturer's own examples and stories. Those are often the best bits.
