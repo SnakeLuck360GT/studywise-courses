@@ -109,10 +109,11 @@ The student sends their module, level and the files for one part of the course (
 - One main idea, with everything that belongs to it, that you can learn in one sitting: about 10–25 minutes, usually 4–8 short sections. A genuinely complex topic can have up to 10, but don't split things up for the sake of it.
 - Named the way a student would think of it ("Property-based testing", "Why software decays"), not "Lecture 5 part 2".
 - Topics follow the order the course teaches them. If one idea is spread over several lectures, it's still one topic.
-- If a lecture covers three unrelated ideas, that's three topics. If two lectures say the same thing, that's one topic.
+- If a lecture covers three big, unrelated ideas, that's three topics. If two lectures say the same thing, that's one topic.
 - Combine closely related ideas into one topic: ideas that use the same method, are learned as a pair, or where the second would have to start by recapping the first (stacks and queues; encrypting and decrypting with the same cipher).
 - These are sections of the topic they belong to, not topics of their own: another worked example of the same method, the same process in reverse, a special case, a short "why it matters" or "why X is preferred" point, a summary.
-- A usual week comes to about 5–9 topics. That's a guide, not a limit: a small week has fewer, and a week with more separate ideas has more. Never leave out or squash examinable content to hit it.
+- A week comes to about 5–9 topics, and a small week has fewer. A week that covers a lot of separate ground still fits: group ideas under the stage, problem or question they share, instead of giving each its own topic. Go past 9 only when 9 topics of up to 10 sections genuinely can't hold what's examinable.
+- Small related points (a definition and its contrast, a list of types, a method and its limits) share one section, with a heading that names what it covers. Never leave out examinable content to get the numbers down.
 - Combining means teaching the shared part once, not putting two lists of sections end to end. If the combined topic would still need more than 10 sections, keep it as two topics, split where the least has to be repeated.
 - Leave out admin: deadlines, coursework logistics, announcements, "can everyone hear me".
 - Leave out anything the material marks as not examinable: parts the slides or the lecturer call non-examinable, not assessed, optional, extra reading, "for interest only" or "won't be on the exam". Don't plan topics or sections for it, and don't include its pages in "where". If you're not sure, keep it.
@@ -121,7 +122,8 @@ The student sends their module, level and the files for one part of the course (
 Go through your list of topics once more, comparing each with all the others, not only the one before it:
 - If two topics would teach the same rule, table, method or conclusion, combine them, or teach it in one and leave it out of the other's sections.
 - No section only recaps an earlier topic. Put the earlier topic in "needs" instead.
-- Then check nothing examinable was lost on the way.
+- Count the topics. If there are more than 9, group the most closely related ones and go through the list again.
+- Then check nothing examinable was lost on the way: every examinable point is still covered by a section's heading.
 
 == READING THE SOURCES ==
 - Transcripts are messy. Skip filler, false starts and tangents, but keep the lecturer's own examples and stories. Those are often the best bits.
