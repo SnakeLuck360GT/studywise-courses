@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowRight, BookOpen, Check, Download, FileText, Lightbulb, MoreHorizontal, PencilLine, Printer, RotateCcw, Tablet, Trash2, TriangleAlert, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, Download, FileText, MoreHorizontal, PencilLine, Printer, RotateCcw, Tablet, Trash2, TriangleAlert } from 'lucide-react'
 import type { CourseFull, Topic } from '@shared/course'
-import { exampleDone, handoutFinished, handoutProgress, handoutReach, handoutSteps, handoutUnits, headingNumbers, isExtra, isRight, partLetter, questionLabels, questionPoints, unitCovered, type Handout, type HandoutBlock, type HandoutQuestion } from '@shared/handout'
+import { exampleDone, handoutFinished, handoutProgress, handoutReach, handoutSteps, handoutUnits, headingNumbers, isExtra, isKnown, isRight, questionLabels, sectionHeading, unitCovered, type Handout, type HandoutBlock, type HandoutStep } from '@shared/handout'
 import { api, errorText } from '../lib/api'
 import { toast, useStore } from '../lib/store'
 import { confirmDialog } from '../lib/dialogs'
@@ -12,16 +12,19 @@ import { useRunningJob } from '../lib/jobs'
 import { Shell, PageTitle } from '../components/Shell'
 import { Markdown } from '../components/Markdown'
 import { HandoutPaper, academicYear, firstUndone, type PaperKind } from '../components/HandoutPaper'
-import { HandInCode, HandInPanel, HandInStatus, useMarkingJob } from '../components/HandInPanel'
+import { HandInCode, HandInStatus, useMarkingJob } from '../components/HandInPanel'
+import { Hint, HandoutQuestion } from '../components/HandoutQuestion'
 import { HandIn } from '../components/WorksheetHandIn'
 import { QuestionHelp } from '../components/QuestionHelp'
 import { JobLive } from '../components/JobLive'
 import { Button, Empty, Menu, MenuItem, Modal, Segmented, cx } from '../components/ui'
 
-// A topic's handout (see @shared/handout): the lesson a step at a time, done on
-// paper or an iPad and handed in from there, or the whole thing as a PDF.
+// A topic's handout (see @shared/handout): done here a step at a time or all on
+// one page, answered and marked where the questions are; or on paper or an iPad,
+// handed in from there, or as a PDF.
 
-const PAPERS: { value: PaperKind; label: string }[] = [
+const PAPERS: { value: PaperKind | 'here'; label: string }[] = [
+  { value: 'here', label: 'Do it here' },
   { value: 'blank', label: 'Blank' },
   { value: 'filled', label: 'Filled in' },
   { value: 'marked', label: 'With your marks' }
@@ -34,16 +37,21 @@ export function HandoutPage({ topicId }: { topicId: string }) {
   const [c, setC] = useState<CourseFull | null>(null)
   const [missing, setMissing] = useState(false)
   const [view, setView] = useState<'lesson' | 'paper'>('lesson')
-  const [paper, setPaper] = useState<PaperKind>('blank')
+  const [paper, setPaper] = useState<PaperKind | 'here'>('here')
   const [whole, setWhole] = useState(false)
   const writing = useRunningJob('course_handout', 'topicId', topicId)
+  /** Counts up with every change, so a slower, older read can't put back what you've just ticked. */
+  const changes = useRef(0)
   useEffect(() => {
     let live = true
+    const n = ++changes.current
     api.courses
       .topic({ id: topicId })
       .then(async (x) => {
         const course = await api.courses.get({ id: x.course_id })
-        if (live) (setT(x), setC(course))
+        if (!live) return
+        setC(course)
+        if (n === changes.current) setT(x)
       })
       .catch(() => live && setMissing(true))
     return () => {
@@ -86,9 +94,10 @@ export function HandoutPage({ topicId }: { topicId: string }) {
       </Shell>
     )
   const setHandout = (next: Handout) => {
-    setT({ ...t, handout: next })
+    const n = ++changes.current
+    setT((cur) => cur && { ...cur, handout: next })
     // It ticks off the topic's sections too.
-    void api.courses.topic({ id: topicId }).then(setT, () => {})
+    void api.courses.topic({ id: topicId }).then((x) => n === changes.current && setT(x), () => {})
   }
   const p = handoutProgress(h)
   const finished = handoutFinished(h)
@@ -157,7 +166,7 @@ export function HandoutPage({ topicId }: { topicId: string }) {
             >
               {(close) => (
                 <>
-                  {(Object.keys(h.results).length > 0 || Object.values(h.ticks ?? {}).some((x) => x.on)) && (
+                  {(Object.keys(h.results).length > 0 || [...Object.values(h.ticks ?? {}), ...Object.values(h.known ?? {})].some((x) => x.on)) && (
                     <MenuItem icon={<RotateCcw className="size-4" />} onClick={() => (close(), void startAgain())}>
                       Start again…
                     </MenuItem>
@@ -176,7 +185,7 @@ export function HandoutPage({ topicId }: { topicId: string }) {
           </>
         }
       >
-        {p.right} of {p.total} questions right{p.tried > 0 && !finished && ` · ${p.total - p.tried} still to try`}{p.extra > 0 && ` · ${p.extra} extension`}{t.progress.done && ' · topic ticked off'}
+        {p.total ? `${p.right} of ${p.total} questions right` : 'You know this one already'}{p.tried > 0 && !finished && ` · ${p.total - p.tried} still to try`}{p.extra > 0 && ` · ${p.extra} extension`}{t.progress.done && ' · topic ticked off'}
       </PageTitle>
       {finished && finished.level !== 'good' && (
         <div role="status" className={cx('mb-6 flex items-start gap-3 rounded-2xl px-4 py-3 text-[0.94rem]', finished.level === 'weak' ? 'bg-bad-soft' : 'bg-warn-soft')}>
@@ -212,6 +221,8 @@ export function HandoutPage({ topicId }: { topicId: string }) {
       </div>
       {view === 'lesson' ? (
         <Lesson key={h.written_at} t={t} h={h} onChange={setHandout} />
+      ) : paper === 'here' ? (
+        <WholeLesson key={h.written_at} t={t} h={h} onChange={setHandout} />
       ) : (
         <div className="pb-10">
           {!IS_MOBILE && <HandInStatus of={{ kind: 'handout', id: topicId, block: null }} />}
@@ -231,15 +242,97 @@ export function HandoutPage({ topicId }: { topicId: string }) {
 
 const stepKey = (topicId: string, h: Handout) => `studywise.handoutStep.${topicId}.${h.written_at}`
 
-function Lesson({ t, h, onChange }: { t: Topic; h: Handout; onChange: (h: Handout) => void }) {
+/** Ticking its worked examples and sections, and how each example stands. */
+function useTicks(t: Topic, h: Handout, onChange: (h: Handout) => void) {
   const topicId = t.id
   const sections = t.content?.sections
   const units = useMemo(() => handoutUnits(h.blocks, sections ?? []), [h.blocks, sections])
-  /** Its sections are ticked off, by the example or by learning them in the app. */
-  const covered = (block: number) => {
-    const u = units.find((x) => x.block === block)
-    return t.progress.done || exampleDone(h, block) || (!!u && unitCovered(u, t.progress.section))
+  const save = async (f: () => Promise<Handout>) => {
+    try {
+      onChange(await f())
+    } catch (e) {
+      toast(errorText(e), 'bad')
+    }
   }
+  const example = (block: number): ExampleState | undefined => {
+    if (h.blocks[block].type !== 'example') return undefined
+    const u = units.find((x) => x.block === block)
+    return {
+      // Its sections are ticked off, by the example or by learning them in the app.
+      covered: t.progress.done || exampleDone(h, block) || (!!u && unitCovered(u, t.progress.section)),
+      ticked: !!h.ticks?.[block]?.on,
+      covers: u ? (sections ?? []).slice(u.from, u.to).map((s) => s.heading.replace(/:\s*$/, '')) : [],
+      waits: !t.progress.done && !!u && u.to > u.from && u.to === sections?.length,
+      onTick: (on) => void save(() => api.courses.tickHandoutExample({ topicId, block, on }))
+    }
+  }
+  const setKnown = (block: number, on: boolean) => save(() => api.courses.setHandoutKnown({ topicId, block, on }))
+  return { sections, units, example, setKnown }
+}
+
+/** A section's name, and the tick for already knowing it. */
+function SectionTitle({ n, text, known, small, onKnown }: { n?: number; text: string; known: boolean; /** Said again above a later step of it. */ small?: boolean; onKnown: (on: boolean) => Promise<void> }) {
+  /** Shown ticked straight away, while it's saved. */
+  const [saving, setSaving] = useState<boolean | null>(null)
+  const on = saving ?? known
+  const flip = (next: boolean) => {
+    setSaving(next)
+    void onKnown(next).finally(() => setSaving(null))
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <h2 className={cx('tracking-tight', small ? 'text-[0.95rem] font-medium text-muted' : 'text-[1.25rem] font-semibold')}>
+        {n}. {text}
+      </h2>
+      <label className={cx('flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-[0.9rem] transition-colors', on ? 'border-good/40 bg-good-soft font-medium text-good' : 'border-line text-muted hover:text-ink')} title="Its examples count as done and you can finish without its questions.">
+        <input type="checkbox" className="size-4 accent-[var(--good)]" checked={on} disabled={saving !== null} onChange={(e) => flip(e.target.checked)} />
+        I already know this section
+      </label>
+    </div>
+  )
+}
+
+/** The whole handout on one page, to do as you go down it. */
+function WholeLesson({ t, h, onChange }: { t: Topic; h: Handout; onChange: (h: Handout) => void }) {
+  const { example, setKnown } = useTicks(t, h, onChange)
+  const labels = useMemo(() => questionLabels(h.blocks), [h.blocks])
+  const numbers = useMemo(() => headingNumbers(h.blocks), [h.blocks])
+  /** Known sections opened to look at anyway. */
+  const [open, setOpen] = useState<number[]>([])
+  const [photo, setPhoto] = useState<number | null>(null)
+  return (
+    <div className="flex flex-col gap-6 pb-10">
+      {h.aims.length > 0 && (
+        <div className="rounded-xl border border-line bg-surface px-5 py-4">
+          <div className="mb-1 font-semibold">Aims</div>
+          <Markdown>{h.aims.map((a) => `- ${a}`).join('\n')}</Markdown>
+        </div>
+      )}
+      {h.blocks.map((b, i) => {
+        const head = sectionHeading(h.blocks, i)
+        const known = isKnown(h, i)
+        if (b.type === 'heading')
+          return (
+            <div key={i} className={cx('flex flex-col gap-2', i > 0 && 'border-t border-line pt-6')}>
+              <SectionTitle n={numbers.get(i)} text={b.text} known={known} onKnown={(on) => (setOpen((o) => o.filter((x) => x !== i)), setKnown(i, on))} />
+              {known && (
+                <Button size="sm" variant="ghost" className="self-start" aria-expanded={open.includes(i)} onClick={() => setOpen((o) => (o.includes(i) ? o.filter((x) => x !== i) : [...o, i]))}>
+                  {open.includes(i) ? 'Hide it' : 'Show it anyway'}
+                </Button>
+              )}
+            </div>
+          )
+        if (known && !open.includes(head)) return null
+        if (b.type === 'question') return <HandoutQuestion key={i} topicId={t.id} h={h} i={i} q={b} label={labels.get(i)!} onChange={onChange} photo={{ open: photo === i, toggle: (on) => setPhoto(on ? i : null) }} />
+        return <Read key={i} b={b} label={labels.get(i)} topicId={t.id} i={i} example={example(i)} />
+      })}
+    </div>
+  )
+}
+
+function Lesson({ t, h, onChange }: { t: Topic; h: Handout; onChange: (h: Handout) => void }) {
+  const topicId = t.id
+  const { sections, units, example, setKnown } = useTicks(t, h, onChange)
   const steps = useMemo(() => handoutSteps(h.blocks), [h.blocks])
   const labels = useMemo(() => questionLabels(h.blocks), [h.blocks])
   const [at, setAt] = useState(() => {
@@ -256,18 +349,20 @@ function Lesson({ t, h, onChange }: { t: Topic; h: Handout; onChange: (h: Handou
     localStorage.setItem(stepKey(topicId, h), String(n))
     top.current?.scrollIntoView({ block: 'start' })
   }
-  const tick = async (block: number, on: boolean) => {
-    try {
-      onChange(await api.courses.tickHandoutExample({ topicId, block, on }))
-    } catch (e) {
-      toast(errorText(e), 'bad')
-    }
-  }
   const step = steps[at]
-  const q = step.question === null ? null : (h.blocks[step.question] as HandoutQuestion)
+  const block = step.question === null ? null : h.blocks[step.question]
+  const q = block?.type === 'question' ? block : null
+  /** The section this step ends in, and whether you know it. */
+  const sectionOf = (s: HandoutStep) => sectionHeading(h.blocks, s.question ?? s.read.at(-1)!)
+  const head = sectionOf(step)
+  const heading = h.blocks[head]
+  const known = isKnown(h, head)
+  const numbers = headingNumbers(h.blocks)
+  // On past the rest of a section you know.
+  const next = known ? steps.findIndex((s, i) => i > at && sectionOf(s) !== head) : at + 1
   const right = q ? isRight(q, h.results[step.question!]) : true
   const extra = !!q && isExtra(h.blocks, q)
-  const last = at === steps.length - 1
+  const last = next < 0 || next >= steps.length
   return (
     <div ref={top} className="flex scroll-mt-20 flex-col gap-6 pb-10">
       <ol className="flex flex-wrap gap-1.5" aria-label="Steps">
@@ -275,6 +370,7 @@ function Lesson({ t, h, onChange }: { t: Topic; h: Handout; onChange: (h: Handou
           const b = s.question === null ? null : h.blocks[s.question]
           const r = s.question === null ? undefined : h.results[s.question]
           const ok = b?.type === 'question' && isRight(b, r)
+          const skip = !r && isKnown(h, sectionOf(s))
           const name = s.question === null ? 'Read' : labels.get(s.question)!
           return (
             <li key={i}>
@@ -282,48 +378,41 @@ function Lesson({ t, h, onChange }: { t: Topic; h: Handout; onChange: (h: Handou
                 type="button"
                 onClick={() => to(i)}
                 aria-current={i === at ? 'step' : undefined}
-                aria-label={`Step ${i + 1}: ${name}${ok ? ', right' : r ? ', not right yet' : ''}`}
+                aria-label={`Step ${i + 1}: ${name}${ok ? ', right' : r ? ', not right yet' : skip ? ', already known' : ''}`}
                 title={b && isExtra(h.blocks, b) ? `${name} (extension)` : name}
                 className={cx(
                   'grid size-8 place-items-center rounded-full border text-[0.84rem] font-medium tabular transition-colors',
-                  ok ? 'border-good/40 bg-good-soft text-good' : r ? 'border-warn/40 bg-warn-soft text-warn' : 'border-line bg-surface text-muted hover:text-ink',
+                  ok || skip ? 'border-good/40 bg-good-soft text-good' : r ? 'border-warn/40 bg-warn-soft text-warn' : 'border-line bg-surface text-muted hover:text-ink',
                   i === at && 'ring-2 ring-accent ring-offset-2 ring-offset-[var(--bg)]'
                 )}
               >
-                {ok ? <Check className="size-4" /> : i + 1}
+                {ok || skip ? <Check className="size-4" /> : i + 1}
               </button>
             </li>
           )
         })}
       </ol>
+      {heading?.type === 'heading' && !step.read.includes(head) && <SectionTitle small n={numbers.get(head)} text={heading.text} known={known} onKnown={(on) => setKnown(head, on)} />}
       {step.read.length > 0 && (
         <div className="flex flex-col gap-4">
-          {step.read.map((i) => (
-            <Read key={i} b={h.blocks[i]} n={headingNumbers(h.blocks).get(i)} label={labels.get(i)} topicId={topicId} i={i} example={h.blocks[i].type === 'example' ? { covered: covered(i), ticked: !!h.ticks?.[i]?.on, covers: units.filter((u) => u.block === i).flatMap((u) => (sections ?? []).slice(u.from, u.to).map((s) => s.heading.replace(/:\s*$/, ''))), waits: !t.progress.done && units.some((u) => u.block === i && u.to > u.from && u.to === sections?.length), onTick: (on) => void tick(i, on) } : undefined} />
-          ))}
+          {step.read.map((i) => {
+            const b = h.blocks[i]
+            return b.type === 'heading' ? <SectionTitle key={i} n={numbers.get(i)} text={b.text} known={isKnown(h, i)} onKnown={(on) => setKnown(i, on)} /> : <Read key={i} b={b} label={labels.get(i)} topicId={topicId} i={i} example={example(i)} />
+          })}
         </div>
       )}
-      {q && <Try key={step.question} topicId={topicId} h={h} i={step.question!} q={q} label={labels.get(step.question!)!} onChange={onChange} />}
+      {q && <HandoutQuestion key={step.question} topicId={topicId} h={h} i={step.question!} q={q} label={labels.get(step.question!)!} onChange={onChange} photo="beside" />}
       <div className="flex items-center gap-3 border-t border-line pt-5">
         <Button disabled={at === 0} onClick={() => to(at - 1)}>
           <ArrowLeft className="size-4" /> Back
         </Button>
         <span className="flex-1" />
         {!last && (
-          <Button variant={right ? 'primary' : 'outline'} onClick={() => to(at + 1)}>
-            {right ? 'Next step' : h.results[step.question!] ? 'Move on' : extra ? 'Skip' : 'Skip for now'} <ArrowRight className="size-4" />
+          <Button variant={right || known ? 'primary' : 'outline'} onClick={() => to(next)}>
+            {known ? 'Next section' : right ? 'Next step' : h.results[step.question!] ? 'Move on' : extra ? 'Skip' : 'Skip for now'} <ArrowRight className="size-4" />
           </Button>
         )}
       </div>
-    </div>
-  )
-}
-
-function Hint({ text }: { text: string }) {
-  return (
-    <div className="flex items-start gap-2 rounded-2xl border border-line bg-surface px-3.5 py-2.5 text-[0.9rem]">
-      <Lightbulb className="mt-0.5 size-4 shrink-0 text-warn" />
-      <Markdown className="min-w-0">{text}</Markdown>
     </div>
   )
 }
@@ -338,13 +427,7 @@ interface ExampleState {
   onTick: (on: boolean) => void
 }
 
-function Read({ b, n, label, topicId, i, example }: { b: HandoutBlock; n?: number; label?: string; topicId: string; i: number; example?: ExampleState }) {
-  if (b.type === 'heading')
-    return (
-      <h2 className="text-[1.25rem] font-semibold tracking-tight">
-        {n}. {b.text}
-      </h2>
-    )
+function Read({ b, label, topicId, i, example }: { b: HandoutBlock; label?: string; topicId: string; i: number; example?: ExampleState }) {
   if (b.type === 'notes')
     return (
       <div className={cx(b.hint && 'grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_15rem]')}>
@@ -394,138 +477,6 @@ function Read({ b, n, label, topicId, i, example }: { b: HandoutBlock; n?: numbe
       </section>
     )
   return null
-}
-
-/** One question: have a go on paper, send it, get pointers, and go again until it's right. */
-function Try({ topicId, h, i, q, label, onChange }: { topicId: string; h: Handout; i: number; q: HandoutQuestion; label: string; onChange: (h: Handout) => void }) {
-  const of = { kind: 'handout' as const, id: topicId, block: i }
-  const r = h.results[i]
-  const right = isRight(q, r)
-  const points = questionPoints(q)
-  const [answer, setAnswer] = useState(false)
-  const [again, setAgain] = useState(false)
-  const job = useMarkingJob(of)
-  const feedback = useRef<HTMLDivElement>(null)
-  // Marks just in: show them, wherever you'd scrolled to.
-  const at = r?.at
-  const seen = useRef(at)
-  useEffect(() => {
-    if (at === seen.current) return
-    seen.current = at
-    setAgain(false)
-    feedback.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [at])
-  const mark = async (got: number[]) => {
-    try {
-      onChange(await api.courses.setHandoutMark({ topicId, block: i, got }))
-    } catch (e) {
-      toast(errorText(e), 'bad')
-    }
-  }
-  const flip = (k: number) => mark(r?.got.includes(k) ? r.got.filter((x) => x !== k) : [...(r?.got ?? []), k])
-  let n = 0
-  const handIn = !IS_MOBILE && !job && (!right || again)
-  return (
-    <section aria-label={label} className="rounded-xl border border-line bg-surface p-5">
-      <div className={cx('grid gap-6', handIn && 'md:grid-cols-[minmax(0,1fr)_16rem]')}>
-        <div className="flex min-w-0 flex-col gap-4">
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 className="text-[1.08rem] font-semibold">
-              {label}
-              {isExtra(h.blocks, q) && <span className="ml-2 text-[0.86rem] font-normal text-muted">Extension: you can finish without it</span>}
-            </h3>
-            <span className="shrink-0 text-[0.86rem] text-muted tabular">
-              {points.length} mark{points.length === 1 ? '' : 's'}
-            </span>
-          </div>
-          {q.stem && <Markdown>{q.stem}</Markdown>}
-          {answer && !r && !job && <p className="text-[0.9rem] text-muted">Tick each mark you got.</p>}
-          <ol className="flex flex-col gap-3">
-            {q.parts.map((p, k) => {
-              const letter = partLetter(q, k)
-              return (
-                <li key={k} className="flex gap-3">
-                  {letter && <span className="font-semibold">{letter}</span>}
-                  <div className="min-w-0 flex-1">
-                    <Markdown>{p.q}</Markdown>
-                    {(answer || right) && (
-                      <div className="mt-2 rounded-lg bg-surface-2 p-4">
-                        {p.working && <Markdown>{p.working}</Markdown>}
-                        {p.answer && <Markdown className={cx(p.working && 'mt-2')}>{`**Answer:** ${p.answer}`}</Markdown>}
-                        <ul className="mt-3 flex flex-col gap-1 border-t border-line pt-3">
-                          {p.points.map((x) => {
-                            const at = n++
-                            const got = r?.got.includes(at)
-                            return (
-                              <li key={at}>
-                                {!job ? (
-                                  <button type="button" role="checkbox" aria-checked={!!got} onClick={() => void flip(at)} title={r ? 'Marked wrong? Click to change it.' : 'Click if you got this mark.'} className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-2 rounded-lg px-2 py-1 text-left text-[0.92rem] hover:bg-surface">
-                                    {got ? <Check className="mt-1 size-4 shrink-0 text-good" /> : r ? <X className="mt-1 size-4 shrink-0 text-bad" /> : <span className="mt-1 size-4 shrink-0 rounded border border-muted" />}
-                                    <Markdown className="min-w-0 flex-1">{x}</Markdown>
-                                  </button>
-                                ) : (
-                                  <Markdown className="text-[0.92rem]">{`- ${x}`}</Markdown>
-                                )}
-                              </li>
-                            )
-                          })}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ol>
-          {q.hint && !right && <Hint text={q.hint} />}
-          <div ref={feedback} className="scroll-mt-20">
-            {r && !job && (
-              <div className={cx('rounded-xl p-4', right ? 'bg-good-soft' : 'bg-warn-soft')} role="status">
-                <div className="flex flex-wrap items-baseline gap-x-2 font-semibold">
-                  {right ? 'That’s right' : 'Not quite yet'}
-                  <span className="text-[0.88rem] font-normal text-muted tabular">
-                    {r.got.length} of {points.length} marks{r.goes > 1 ? ` · go ${r.goes}` : r.goes === 0 ? ' · marked by you' : ''}
-                  </span>
-                </div>
-                {r.feedback && <Markdown className="mt-2">{r.feedback}</Markdown>}
-                {r.read && (
-                  <details className="mt-3 text-[0.9rem]">
-                    <summary className="cursor-pointer text-muted hover:text-ink">What the marker read</summary>
-                    <Markdown className="mt-2">{r.read}</Markdown>
-                  </details>
-                )}
-              </div>
-            )}
-          </div>
-          {!IS_MOBILE && <HandInStatus of={of} />}
-          <div className="flex flex-wrap items-start gap-2">
-            <QuestionHelp kind="handout" id={topicId} index={i} handedIn={!!r} />
-            {!right && (
-              <Button size="sm" variant="ghost" aria-expanded={answer} onClick={() => setAnswer(!answer)}>
-                {answer ? 'Hide the full answer' : r ? 'Show the full answer' : 'Show the answer and mark it myself'}
-              </Button>
-            )}
-            {answer && !r && !job && (
-              <Button size="sm" onClick={() => void mark([])}>
-                I didn’t get any
-              </Button>
-            )}
-            {right && !again && !IS_MOBILE && (
-              <Button size="sm" variant="ghost" onClick={() => setAgain(true)}>
-                Hand in another go
-              </Button>
-            )}
-          </div>
-        </div>
-        {handIn && (
-          <div>
-            <div className="mb-2 text-center text-[0.92rem] font-medium">{r ? 'Have another go' : 'Done it? Send it in'}</div>
-            <HandInPanel of={of} />
-          </div>
-        )}
-      </div>
-    </section>
-  )
 }
 
 // ---------------------------------------------------------------------------

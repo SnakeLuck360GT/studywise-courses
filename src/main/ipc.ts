@@ -24,7 +24,7 @@ import * as cram from './services/cram'
 import * as worksheets from './services/worksheets'
 import { markWaiting, startMarking, startWorksheet } from './services/worksheetMarking'
 import { cookedMeters } from './services/cooked'
-import { MAX_PAGES, MAX_PAGE_CHARS, WORKSHEET_COUNT, WORKSHEET_MARKS_MAX, WORKSHEET_STYLES } from '@shared/worksheet'
+import { MAX_PAGES, MAX_PAGE_CHARS, MAX_TYPED_CHARS, WORKSHEET_COUNT, WORKSHEET_MARKS_MAX, WORKSHEET_STYLES } from '@shared/worksheet'
 import * as mastery from './services/mastery'
 import * as courseTests from './services/courseTests'
 import * as examples from './services/examples'
@@ -772,8 +772,9 @@ export const handlers = {
       })
     ),
     deleteHandout: h(z.object({ topicId: id }), (i) => handouts.deleteHandout(i.topicId)),
-    setHandoutMark: h(z.object({ topicId: id, block: z.number().int().min(0).max(1000), got: z.array(z.number().int().min(0)).max(WORKSHEET_MARKS_MAX) }), (i) => handouts.setHandoutMark(i.topicId, i.block, i.got)),
+    setHandoutMark: h(z.object({ topicId: id, block: z.number().int().min(0).max(1000), got: z.array(z.number().int().min(0)).max(WORKSHEET_MARKS_MAX), go: z.object({ read: z.string().max(MAX_TYPED_CHARS) }).optional() }), (i) => handouts.setHandoutMark(i.topicId, i.block, i.got, i.go)),
     tickHandoutExample: h(z.object({ topicId: id, block: z.number().int().min(0).max(1000), on: z.boolean() }), (i) => handouts.tickHandoutExample(i.topicId, i.block, i.on)),
+    setHandoutKnown: h(z.object({ topicId: id, block: z.number().int().min(0).max(1000), on: z.boolean() }), (i) => handouts.setHandoutKnown(i.topicId, i.block, i.on)),
     resetHandout: h(z.object({ topicId: id }), (i) => handouts.resetHandout(i.topicId)),
     /** A tutor for one question of a handout or worksheet (a conversation, streamed). */
     questionHelp: h(

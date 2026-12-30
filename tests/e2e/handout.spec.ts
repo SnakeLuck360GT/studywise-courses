@@ -118,13 +118,13 @@ test('a handout, step by step from a phone, then on paper', async () => {
   await win.getByRole('button', { name: /^Switch to its handout/ }).or(win.getByTitle(/^Switch to its handout/)).first().click()
   await win.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(win.getByRole('button', { name: 'I’ve done this one' })).toBeVisible()
-  // With no AI you can mark it yourself, and start again.
-  await win.getByRole('button', { name: 'Show the answer and mark it myself' }).click()
+  // With no AI you can mark it yourself, and start again (more in handout-marking.spec.ts).
+  await win.getByRole('button', { name: 'Check my answer' }).click()
   await shot('02b-mark-myself')
-  await win.getByRole('button', { name: 'I didn’t get any' }).click()
+  await win.getByRole('checkbox', { name: /Method/ }).first().click()
+  await win.getByRole('button', { name: 'Save my marks' }).click()
   await expect(win.getByText('0 of 2 questions right · 1 still to try')).toBeVisible()
   await expect(win.getByRole('button', { name: 'Move on' })).toBeVisible()
-  await win.getByRole('checkbox').first().click()
   await expect(win.getByText(/marked by you/)).toBeVisible()
   await shot('02c-marked-myself')
   await win.getByRole('button', { name: 'Handout options' }).click()
@@ -181,6 +181,7 @@ test('a handout, step by step from a phone, then on paper', async () => {
 
   // The whole thing, and its PDFs.
   await win.getByText('Whole handout', { exact: true }).click()
+  await win.getByText('Blank', { exact: true }).click()
   await shot('09-paper')
   await win.getByText('Filled in', { exact: true }).click()
   await shot('10-filled')

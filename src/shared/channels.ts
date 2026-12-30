@@ -118,6 +118,7 @@ export const CHANNELS = [
   'courses.deleteHandout',
   'courses.setHandoutMark',
   'courses.tickHandoutExample',
+  'courses.setHandoutKnown',
   'courses.resetHandout',
   'courses.questionHelp',
   'courses.openHandIn',

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { gapCm, handoutSteps, headingNumbers, isExtra, isRight, partLetter, questionLabels, questionPoints, type Handout, type HandoutQuestion } from '@shared/handout'
+import { gapCm, handoutSteps, headingNumbers, isExtra, isKnown, isRight, partLetter, questionLabels, questionPoints, type Handout, type HandoutQuestion } from '@shared/handout'
 import { Markdown } from './Markdown'
 import { Qr } from './Qr'
 
@@ -218,7 +218,7 @@ export function firstUndone(h: Handout): number {
   const undone = (extra: boolean) =>
     steps.findIndex((s) => {
       const q = s.question === null ? null : h.blocks[s.question]
-      return q?.type === 'question' && isExtra(h.blocks, q) === extra && !isRight(q, h.results[s.question!])
+      return q?.type === 'question' && isExtra(h.blocks, q) === extra && !isRight(q, h.results[s.question!]) && !isKnown(h, s.question!)
     })
   return Math.max(0, undone(false) < 0 ? undone(true) : undone(false))
 }

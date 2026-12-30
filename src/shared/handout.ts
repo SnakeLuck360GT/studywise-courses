@@ -59,6 +59,8 @@ export interface HandoutResult {
   at: string
   /** How many goes you've had. */
   goes: number
+  /** You marked this go yourself; `read` is what you typed. */
+  self?: boolean
   /** The goes before this one, oldest first (the last few): getting it wrong still counts towards what to practise. */
   earlier?: { got: number[]; at: string }[]
 }
@@ -72,6 +74,14 @@ export interface Handout {
   results: Record<string, HandoutResult>
   /** Worked examples you've ticked, by place. Yours: never shared. */
   ticks?: Record<string, ExampleTick>
+  /** Sections you've ticked as already known, by their heading's place. Yours: never shared. */
+  known?: Record<string, KnownTick>
+}
+/** A section ticked as already known. */
+export interface KnownTick extends ExampleTick {
+  /** Ticking it finished the topic, or the week: undone with it. */
+  finished?: boolean
+  week?: boolean
 }
 /** A worked example ticked (or unticked again, kept so the later of two devices wins). */
 export interface ExampleTick {
@@ -134,10 +144,19 @@ export function handoutSteps(blocks: readonly HandoutBlock[]): HandoutStep[] {
 export const isRight = (q: HandoutQuestion, r: HandoutResult | undefined) => !!r && r.got.length >= questionPoints(q).length
 /** Exam questions are extension: there to try, but nothing waits for them. (Unless they're all a handout has.) */
 export const isExtra = (blocks: readonly HandoutBlock[], b: HandoutBlock | undefined): boolean => b?.type === 'question' && b.kind === 'exam' && blocks.some((x) => x.type === 'question' && x.kind !== 'exam')
-/** The questions that count towards finishing it. */
-const coreQuestions = (h: Pick<Handout, 'blocks' | 'results'>) => h.blocks.flatMap((b, i) => (b.type === 'question' && !isExtra(h.blocks, b) ? [{ b, i, r: h.results?.[i] as HandoutResult | undefined }] : []))
-/** Questions right so far, and how many there are, without the exam ones (`extra`: how many of those). */
-export function handoutProgress(h: Pick<Handout, 'blocks' | 'results'>): { right: number; tried: number; total: number; extra: number } {
+/** The heading a block's under, by place (its own place for a heading). -1 before the first. */
+export const sectionHeading = (blocks: readonly HandoutBlock[], block: number): number => blocks.findLastIndex((b, i) => i <= block && b.type === 'heading')
+/** It's in a section you've ticked as already known. */
+export const isKnown = (h: Pick<Handout, 'blocks' | 'known'>, block: number): boolean => !!h.known?.[sectionHeading(h.blocks, block)]?.on
+/** Parts whose answer takes words or working, so there's something for the AI marker to judge. The rest are right or wrong at a glance. */
+export function isWordy(p: Pick<HandoutPart, 'answer' | 'points'>): boolean {
+  const words = p.answer.replace(/\$\$?[^$]*\$\$?/g, ' ').match(/\p{L}{2,}/gu) ?? []
+  return p.points.length > 1 || words.length >= 6
+}
+/** The questions that count towards finishing it: not ones left out because you know their section, unless you tried them anyway. */
+const coreQuestions = (h: Pick<Handout, 'blocks' | 'results' | 'known'>) => h.blocks.flatMap((b, i) => (b.type === 'question' && !isExtra(h.blocks, b) && (h.results?.[i] || !isKnown(h, i)) ? [{ b, i, r: h.results?.[i] as HandoutResult | undefined }] : []))
+/** Questions right so far, and how many there are, without the exam ones (`extra`: how many of those) or untried ones in sections you know. */
+export function handoutProgress(h: Pick<Handout, 'blocks' | 'results' | 'known'>): { right: number; tried: number; total: number; extra: number } {
   const qs = coreQuestions(h)
   return { right: qs.filter(({ b, r }) => isRight(b, r)).length, tried: qs.filter((x) => x.r).length, total: qs.length, extra: h.blocks.filter((b) => isExtra(h.blocks, b)).length }
 }
@@ -148,9 +167,11 @@ export const HANDOUT_WEAK = 0.5
 /**
  * Every question but the exam ones tried and handed in: the topic counts as gone
  * through, whatever you got. `level` says how well it went, so a weak one can say so. Null until then.
+ * Sections you've ticked as known don't wait for their questions (no `percent` when that's all of them).
  */
-export function handoutFinished(h: Pick<Handout, 'blocks' | 'results'>): { percent: number; level: 'good' | 'shaky' | 'weak' } | null {
+export function handoutFinished(h: Pick<Handout, 'blocks' | 'results' | 'known'>): { percent: number | null; level: 'good' | 'shaky' | 'weak' } | null {
   const qs = coreQuestions(h)
+  if (!qs.length && h.blocks.some((b, i) => b.type === 'question' && !isExtra(h.blocks, b) && isKnown(h, i))) return { percent: null, level: 'good' }
   const total = qs.reduce((n, q) => n + questionPoints(q.b).length, 0)
   if (!total || !qs.every((q) => q.r)) return null
   const share = qs.reduce((n, q) => n + q.r!.got.length, 0) / total
@@ -246,9 +267,9 @@ export function handoutUnits(blocks: readonly HandoutBlock[], sections: readonly
   return units.map((u, k) => ({ block: u.block, from: sectionOf[k], to: sectionOf[k] + (sectionOf[k + 1] === sectionOf[k] ? 0 : 1) }))
 }
 
-/** A worked example's done: ticked, or you've tried the question after it (which is how one done on paper gets ticked). */
-export function exampleDone(h: Pick<Handout, 'blocks' | 'results' | 'ticks'>, block: number): boolean {
-  if (h.ticks?.[block]?.on || h.results?.[block]) return true
+/** A worked example's done: ticked, in a section you know, or you've tried the question after it (which is how one done on paper gets ticked). */
+export function exampleDone(h: Pick<Handout, 'blocks' | 'results' | 'ticks' | 'known'>, block: number): boolean {
+  if (h.ticks?.[block]?.on || h.results?.[block] || isKnown(h, block)) return true
   const next = h.blocks.findIndex((b, i) => i > block && b.type === 'question')
   return next >= 0 && !isExtra(h.blocks, h.blocks[next]) && !!h.results?.[next]
 }
@@ -259,7 +280,7 @@ export const unitCovered = (u: HandoutUnit, section: number) => (u.to > u.from ?
  * `section` over each example done, stopping at the first that isn't. The last
  * section waits for the questions (see handoutFinished).
  */
-export function handoutReach(h: Pick<Handout, 'blocks' | 'results' | 'ticks'>, sections: readonly { heading: string; notes: string }[], section: number): number {
+export function handoutReach(h: Pick<Handout, 'blocks' | 'results' | 'ticks' | 'known'>, sections: readonly { heading: string; notes: string }[], section: number): number {
   let at = section
   for (const u of handoutUnits(h.blocks, sections)) {
     if (unitCovered(u, at)) continue
