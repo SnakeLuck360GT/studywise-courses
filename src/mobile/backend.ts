@@ -331,6 +331,7 @@ const AI_CHANNELS = new Set([
   'courses.deleteHandIn',
   'courses.handoutCodes',
   'courses.handoutPdf',
+  'courses.weekHandoutsPdf',
   'courses.markWorksheet',
   'courses.writeWalkthrough',
   'courses.writeCodeTest',

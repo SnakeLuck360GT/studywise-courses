@@ -266,6 +266,28 @@ async function pickSave(win: BrowserWindow | null, defaultPath: string, filters:
   return r.canceled || !r.filePath ? null : r.filePath
 }
 const winOf = (ctx: Ctx) => BrowserWindow.fromWebContents(ctx.sender)
+/** What the window has laid out to print, as an A4 PDF. */
+async function paperPdf(ctx: Ctx, footer: string): Promise<Buffer> {
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+  // The page margins show the window's own colour: white while this is made (it's behind everything on screen).
+  const win = winOf(ctx)
+  const colour = win?.getBackgroundColor()
+  win?.setBackgroundColor('#ffffff')
+  return ctx.sender.printToPDF({
+    pageSize: 'A4',
+    printBackground: true,
+    displayHeaderFooter: true,
+    headerTemplate: '<span></span>',
+    footerTemplate: `<div style="width:100%;margin:0 0.7in;display:flex;justify-content:space-between;font:9px Arial,sans-serif;color:#000"><i>${esc(footer)}</i><span class="pageNumber"></span></div>`,
+    margins: { top: 0.6, bottom: 0.75, left: 0.7, right: 0.7 }
+  }).finally(() => colour && win && !win.isDestroyed() && win.setBackgroundColor(colour))
+}
+async function savePdf(ctx: Ctx, name: string, pdf: Buffer): Promise<{ file: string } | null> {
+  const file = await pickSave(winOf(ctx), `${safeName(name)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }])
+  if (!file) return null
+  writeFileSync(file, pdf)
+  return { file }
+}
 const safeName = (s: string) => s.replace(/[/\\:*?"<>|]+/g, '-').trim() || 'export'
 
 function saveImportedImage(name: string, data: Buffer): string {
@@ -776,25 +798,12 @@ export const handlers = {
     handoutCodes: h(z.object({ topicId: id }), (i) => handins.printCodes(i.topicId)),
     /** What the window has laid out to print, as an A4 PDF: saved where you pick, or put on the upload page for an iPad to open. */
     handoutPdf: h(z.object({ topicId: id, name: z.string().min(1).max(200), footer: z.string().max(300), to: z.enum(['file', 'ipad']) }), async (i, ctx) => {
-      const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
-      // The page margins show the window's own colour: white while this is made (it's behind everything on screen).
-      const win = winOf(ctx)
-      const colour = win?.getBackgroundColor()
-      win?.setBackgroundColor('#ffffff')
-      const pdf = await ctx.sender.printToPDF({
-        pageSize: 'A4',
-        printBackground: true,
-        displayHeaderFooter: true,
-        headerTemplate: '<span></span>',
-        footerTemplate: `<div style="width:100%;margin:0 0.7in;display:flex;justify-content:space-between;font:9px Arial,sans-serif;color:#000"><i>${esc(i.footer)}</i><span class="pageNumber"></span></div>`,
-        margins: { top: 0.6, bottom: 0.75, left: 0.7, right: 0.7 }
-      }).finally(() => colour && win && !win.isDestroyed() && win.setBackgroundColor(colour))
+      const pdf = await paperPdf(ctx, i.footer)
       if (i.to === 'ipad') return handins.sendSheet({ kind: 'handout', id: i.topicId, block: null }, pdf)
-      const file = await pickSave(win, `${safeName(i.name)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }])
-      if (!file) return null
-      writeFileSync(file, pdf)
-      return { file }
+      return savePdf(ctx, i.name, pdf)
     }),
+    /** All of a week's handouts, laid out together, as one PDF. */
+    weekHandoutsPdf: h(z.object({ name: z.string().min(1).max(200), footer: z.string().max(300) }), async (i, ctx) => savePdf(ctx, i.name, await paperPdf(ctx, i.footer))),
     /** Mark a go now: one written on another computer, one that failed, or again. */
     markWorksheet: h(z.object({ submissionId: id }), (i) => startMarking(i.submissionId)),
     setWorksheetMark: h(z.object({ submissionId: id, question: z.number().int().min(0).max(100), got: z.array(z.number().int().min(0)).max(WORKSHEET_MARKS_MAX) }), (i) => worksheets.setWorksheetMark(i.submissionId, i.question, i.got)),
