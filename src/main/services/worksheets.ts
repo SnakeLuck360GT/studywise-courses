@@ -21,6 +21,7 @@ import {
   WORKSHEET_STYLE_INFO,
   cleanWorksheetSetup,
   parsePage,
+  parseTyped,
   worksheetMarks,
   worksheetParts,
   worksheetResult,
@@ -164,7 +165,7 @@ export function checkPages(pages: { name: string; data: string }[]): void {
   if (!pages.length) throw new Error('Add a photo or a PDF of your answers first.')
   if (pages.length > MAX_PAGES) throw new Error(`At most ${MAX_PAGES} pages. Put them in one PDF instead.`)
   for (const p of pages) {
-    if (!parsePage(p.data)) throw new Error(`${p.name || 'That file'} isn’t a photo or a PDF.`)
+    if (!parsePage(p.data) && !parseTyped(p.data)) throw new Error(`${p.name || 'That file'} isn’t a photo or a PDF.`)
     if (p.data.length > MAX_PAGE_CHARS) throw new Error(`${p.name || 'That file'} is too big (12 MB at most).`)
   }
 }
@@ -348,6 +349,12 @@ export async function markPages(
   const dir = mkdtempSync(join(tmpdir(), 'studywise-worksheet-'))
   try {
     const files = input.pages.map((p, i) => {
+      const typed = parseTyped(p.data)
+      if (typed) {
+        const f = join(dir, `answers-${String(i + 1).padStart(2, '0')}.txt`)
+        writeFileSync(f, Buffer.from(typed, 'base64'))
+        return f
+      }
       const m = parsePage(p.data)
       if (!m) throw new Error(`Page ${i + 1} isn’t a photo or a PDF.`)
       const f = join(dir, `answers-${String(i + 1).padStart(2, '0')}.${m.mime === 'application/pdf' ? 'pdf' : m.mime === 'image/jpeg' ? 'jpg' : m.mime.slice(6)}`)

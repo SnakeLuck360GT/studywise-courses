@@ -197,6 +197,17 @@ export function parsePage(data: string): { mime: string; base64: string } | null
   const head = /^data:(image\/(?:png|jpeg|webp)|application\/pdf);base64,(?=[A-Za-z0-9+/])/.exec(data.slice(0, 80))
   return head ? { mime: head[1], base64: data.slice(head[0].length) } : null
 }
+/** Answers typed in the app, handed in as a page of text. */
+const TYPED = 'data:text/plain;base64,'
+export const MAX_TYPED_CHARS = 20_000
+export function typedPage(text: string): { name: string; data: string } {
+  const bytes = new TextEncoder().encode(text.slice(0, MAX_TYPED_CHARS))
+  let raw = ''
+  for (const b of bytes) raw += String.fromCharCode(b)
+  return { name: 'Typed answer', data: TYPED + btoa(raw) }
+}
+/** A typed page's base64, or null when it isn't one. */
+export const parseTyped = (data: string): string | null => (data.startsWith(TYPED) && data.length > TYPED.length ? data.slice(TYPED.length) : null)
 export const isPdfPage = (p: Pick<WorksheetPage, 'data'>) => p.data.startsWith('data:application/pdf')
 
 // ---------------------------------------------------------------------------

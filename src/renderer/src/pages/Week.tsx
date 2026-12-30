@@ -1165,12 +1165,12 @@ function TopicRow({ t, n, write, canWalk, onWalk, saveNote, reload, onTrim }: { 
           <div className="flex basis-full flex-wrap items-center gap-2 sm:pl-13" data-topic-handout>
             <FileText className="size-4 text-muted" />
             <span className="text-[0.86rem] text-muted">
-              Handout · {sheet.right >= sheet.total ? 'all right' : `${sheet.right} of ${sheet.total} questions right`}
+              Handout · {!sheet.total ? 'you know it already' : sheet.right >= sheet.total ? 'all right' : `${sheet.right} of ${sheet.total} questions right`}
               {sheet.tried > 0 && !finished && ` · ${sheet.total - sheet.tried} still to try`}
               {finished && finished.level !== 'good' && <span className={cx('font-medium', finished.level === 'weak' ? 'text-bad' : 'text-warn')}> · {finished.percent}% of the marks: worth another go</span>}
             </span>
             <Button size="sm" variant="ghost" onClick={() => go({ name: 'handout', topicId: t.id })}>
-              <Play className="size-3.5" /> {sheet.right >= sheet.total ? 'Go over it' : finished ? 'Try it again' : sheet.tried || Object.values(t.handout?.ticks ?? {}).some((x) => x.on) ? 'Carry on' : 'Open the handout'}
+              <Play className="size-3.5" /> {sheet.right >= sheet.total ? 'Go over it' : finished ? 'Try it again' : sheet.tried || [...Object.values(t.handout?.ticks ?? {}), ...Object.values(t.handout?.known ?? {})].some((x) => x.on) ? 'Carry on' : 'Open the handout'}
             </Button>
           </div>
         )}

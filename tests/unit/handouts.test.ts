@@ -8,8 +8,9 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { cleanHandout, exampleAsked, earlierGoes, handoutFinished, handoutMisses, handoutProgress, handoutReach, handoutScores, handoutSteps, handoutUnits, isRight, markable, questionLabels, sharedHandout, type AiHandout, type HandoutQuestion } from '../../src/shared/handout'
+import { cleanHandout, exampleAsked, exampleDone, earlierGoes, handoutFinished, handoutMisses, handoutProgress, handoutReach, handoutScores, handoutSteps, handoutUnits, isKnown, isRight, isWordy, markable, questionLabels, sectionHeading, sharedHandout, type AiHandout, type HandoutQuestion } from '../../src/shared/handout'
 import { progressFrom } from '../../src/shared/progressMerge'
+import { parseTyped, typedPage } from '../../src/shared/worksheet'
 
 const SERVER = resolve('../studywise-server')
 const hasServer = existsSync(join(SERVER, 'lib/drops.js')) && existsSync(join(SERVER, 'node_modules'))
@@ -117,6 +118,31 @@ describe('a handout as Claude sends it', () => {
     expect(units.at(-1)!.to).toBe(2)
     expect(handoutUnits(h.blocks, [])).toEqual([])
   })
+  it('leaves out the questions of a section you know, but not ones you tried anyway', () => {
+    const head = (title: string) => ({ ...blank, type: 'heading', title })
+    const q = { ...blank, type: 'question', kind: 'practice', parts: [part('q')] }
+    const h = cleanHandout(ai([q, head('A'), { ...blank, type: 'example', stem: 's', steps: [{ say: 'Go', working: '1' }], answer: '1' }, q, head('B'), q]), 'T', T)!
+    const on = { on: true, at: T }
+    const go = { got: [0], read: '', feedback: '', at: T, goes: 1 }
+    expect([0, 1, 3, 5].map((i) => sectionHeading(h.blocks, i))).toEqual([-1, 1, 1, 4])
+    expect(isKnown({ ...h, known: { 1: on } }, 0)).toBe(false)
+    expect(handoutProgress({ ...h, known: { 1: on } })).toMatchObject({ total: 2, tried: 0 })
+    expect(handoutProgress({ ...h, known: { 1: { ...on, on: false } } })).toMatchObject({ total: 3 })
+    expect(exampleDone({ ...h, known: { 1: on } }, 2)).toBe(true)
+    expect(handoutFinished({ ...h, known: { 1: on, 4: on } })).toBeNull()
+    expect(handoutFinished({ ...h, known: { 1: on, 4: on }, results: { 0: go } })).toEqual({ percent: 50, level: 'shaky' })
+    expect(handoutFinished({ ...h, known: { 1: on }, results: { 0: { ...go, got: [0, 1] }, 3: { ...go, got: [] }, 5: { ...go, got: [0, 1] } } })!.percent).toBe(66)
+    // Knowing all of it finishes it, with no marks to go by.
+    const all = cleanHandout(ai([head('A'), q]), 'T', T)!
+    expect(handoutFinished({ ...all, known: { 0: on } })).toEqual({ percent: null, level: 'good' })
+    expect(JSON.parse(sharedHandout(JSON.stringify({ ...h, known: { 1: on } }))!).known).toBeUndefined()
+  })
+  it('knows which answers take words, so are worth sending to the marker', () => {
+    expect(isWordy({ answer: '$3.3 \\times 10^{-19}$ J', points: ['a'] })).toBe(false)
+    expect(isWordy({ answer: 'Merge sort', points: ['a'] })).toBe(false)
+    expect(isWordy({ answer: '$5$', points: ['a', 'b'] })).toBe(true)
+    expect(isWordy({ answer: 'Because each photon only gives its energy to one electron.', points: ['a'] })).toBe(true)
+  })
   it('remembers what you missed after you get it right', () => {
     const h = cleanHandout(ai([{ ...blank, type: 'question', kind: 'practice', stem: 'Sort it', parts: [part('How?', ['one', 'two', 'three'])] }]), 'T', T)!
     const first = { got: [0], read: '', feedback: '', at: '2026-01-02', goes: 1 }
@@ -147,6 +173,8 @@ describe('a handout as Claude sends it', () => {
     const on = (at: string, v = true) => ({ on: v, at })
     expect(JSON.parse(String(progressFrom('topics', ticked({ 1: on('2026-01-02') }), ticked({ 1: on('2026-01-03', false), 4: on('2026-01-01') })).handout)).ticks).toEqual({ 1: on('2026-01-03', false), 4: on('2026-01-01') })
     expect(progressFrom('topics', ticked({ 1: on('2026-01-02') }), row({})).handout).toBeUndefined()
+    const known = (k: object) => ({ id: 't', progress: '{}', handout: JSON.stringify({ title: '', aims: [], blocks: [1], written_at: T, results: {}, known: k }) })
+    expect(JSON.parse(String(progressFrom('topics', known({ 1: on('2026-01-02') }), known({ 1: on('2026-01-03', false) })).handout)).known).toEqual({ 1: on('2026-01-03', false) })
   })
 })
 
@@ -284,6 +312,64 @@ describe('a topic’s handout', () => {
     expect(svc.getTopic('t0').progress).toMatchObject({ section: 3, done: true })
     hs.resetHandout('t0')
     expect(handout().ticks).toEqual({})
+    put(content)
+    svc.saveProgress('t0', { ...progress, done: false, section: 0 })
+  })
+  it('keeps each go you mark yourself, with what you typed, and lets you correct it without that being a new go', () => {
+    hs.resetHandout('t0')
+    const i = handout().blocks.findIndex((b) => b.type === 'question')
+    const first = hs.setHandoutMark('t0', i, [0], { read: ' my answer ' }).results[i]
+    expect(first).toMatchObject({ got: [0], read: 'my answer', goes: 1, self: true })
+    expect(hs.setHandoutMark('t0', i, []).results[i]).toMatchObject({ got: [], read: 'my answer', goes: 1, self: true })
+    expect(hs.setHandoutMark('t0', i, [0, 1], { read: 'better' }).results[i]).toMatchObject({ got: [0, 1], read: 'better', goes: 2, earlier: [{ got: [] }] })
+    hs.resetHandout('t0')
+  })
+  it('has a typed answer marked by the AI marker, like a photo', async () => {
+    hs.resetHandout('t0')
+    const i = handout().blocks.findIndex((b) => b.type === 'question')
+    const of = { kind: 'handout' as const, id: 't0', block: i }
+    expect(Buffer.from(parseTyped(typedPage('E = hf, naïve ✓').data)!, 'base64').toString('utf8')).toBe('E = hf, naïve ✓')
+    expect(parseTyped(typedPage('').data)).toBeNull()
+    expect(() => hi.submitHandIn(of, { pages: [typedPage('')] })).toThrow(/isn’t a photo/)
+    hi.submitHandIn(of, { pages: [typedPage('E = hf')] })
+    await until(() => handout().results[i])
+    expect(handout().results[i]).toMatchObject({ goes: 1, got: [0] })
+    expect(handout().results[i].self).toBeUndefined()
+    await until(() => count('handins') === 0)
+    hs.resetHandout('t0')
+  })
+  it('lets you tick a section as already known, which carries the topic on, and take it back', () => {
+    const { content, progress } = svc.getTopic('t0')
+    const week = () => svc.getCourse(courseId).weeks[0]
+    const put = (c: unknown) => db.getDb().prepare('UPDATE topics SET content = ? WHERE id = ?').run(JSON.stringify(c), 't0')
+    const sec = (heading: string) => ({ heading, notes: heading, figure: null, questions: [] })
+    put({ ...content, sections: [sec('Photon energy'), sec('The formula'), sec('The work function')] })
+    svc.saveProgress('t0', { ...progress, done: false, section: 1 })
+    svc.setWeekTrack(week().id, { learnt: false })
+    const [a, b] = handout().blocks.flatMap((x, i) => (x.type === 'heading' ? [i] : []))
+    const q = handout().blocks.findIndex((x) => x.type === 'question')
+    expect(() => hs.setHandoutKnown('t0', q, true)).toThrow(/isn’t in the handout/)
+    // The second one has only an exam question, which nothing waits for.
+    hs.setHandoutKnown('t0', b, true)
+    expect(svc.getTopic('t0').progress).toMatchObject({ section: 1, done: false })
+    hs.setHandoutKnown('t0', b, false)
+    // The first has every practice question, so knowing it finishes the topic, and the week with it.
+    hs.setHandoutKnown('t0', a, true)
+    expect(handoutProgress(handout())).toMatchObject({ total: 0 })
+    expect(svc.getTopic('t0').progress).toMatchObject({ section: 3, done: true })
+    expect(week().learnt).toBe(true)
+    // It isn't taken as marks.
+    expect(handoutScores([{ title: 'T', handout: handout() }])).toEqual([])
+    hs.setHandoutKnown('t0', a, false)
+    expect(svc.getTopic('t0').progress).toMatchObject({ section: 1, done: false })
+    expect(week().learnt).toBe(false)
+    // Tried since: taking the tick back keeps what those earned.
+    hs.setHandoutKnown('t0', a, true)
+    handout().blocks.forEach((x, i) => x.type === 'question' && x.kind === 'practice' && hs.setHandoutMark('t0', i, [0], { read: '' }))
+    hs.setHandoutKnown('t0', a, false)
+    expect(svc.getTopic('t0').progress).toMatchObject({ section: 3, done: true })
+    hs.resetHandout('t0')
+    expect(handout().known).toEqual({})
     put(content)
     svc.saveProgress('t0', { ...progress, done: false, section: 0 })
   })

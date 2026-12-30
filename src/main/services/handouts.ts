@@ -16,7 +16,7 @@ import { testExamplesForAI } from './examples'
 import { listTracker } from './liveProgress'
 import { topicSource } from './walkthrough'
 import { getWorksheet, markPages, schemeText } from './worksheets'
-import { HANDOUTS_DELETED_SETTING, cleanHandout, exampleAsked, earlierGoes, handoutFinished, handoutReach, markable, questionPoints, type AiHandout, type ExampleTick, type Handout, type HandoutResult } from '@shared/handout'
+import { HANDOUTS_DELETED_SETTING, cleanHandout, exampleAsked, earlierGoes, handoutFinished, handoutReach, markable, questionPoints, type AiHandout, type ExampleTick, type Handout, type HandoutResult, type KnownTick } from '@shared/handout'
 import type { Topic } from '@shared/course'
 import type { WorksheetQuestion } from '@shared/worksheet'
 
@@ -118,14 +118,19 @@ function handoutOf(topicId: string): { t: Topic; h: Handout } {
   return { t, h: { ...t.handout, results: t.handout.results ?? {} } }
 }
 
-/** Which mark points of a question you got: correcting the marker, or marking it yourself (no Claude needed). */
-export function setHandoutMark(topicId: string, block: number, got: number[]): Handout {
+/**
+ * Which mark points of a question you got, by your own marking (no Claude needed).
+ * `go`: a new go you've marked yourself, with what you typed; without it, the
+ * marks on the last go are corrected.
+ */
+export function setHandoutMark(topicId: string, block: number, got: number[], go?: { read: string }): Handout {
   const { h } = handoutOf(topicId)
   const q = h.blocks[block]
   const was = h.results[block]
   if (q?.type !== 'question') throw new Error('That question isn’t in the handout any more.')
   const n = questionPoints(q).length
-  const next = { ...h, results: { ...h.results, [block]: { ...(was ?? { read: '', feedback: '', goes: 0 }), got: [...new Set(got.filter((x) => x < n))].sort((a, b) => a - b), at: now() } } }
+  const base: Omit<HandoutResult, 'got' | 'at'> = go ? { read: go.read.trim(), feedback: '', goes: (was?.goes ?? 0) + 1, self: true, ...earlierGoes(was) } : (was ?? { read: '', feedback: '', goes: 0 })
+  const next = { ...h, results: { ...h.results, [block]: { ...base, got: [...new Set(got.filter((x) => x < n))].sort((a, b) => a - b), at: now() } } }
   setHandout(topicId, next)
   learnFromHandout(topicId, next)
   return next
@@ -154,10 +159,45 @@ export function tickHandoutExample(topicId: string, block: number, on: boolean):
   return next
 }
 
+/**
+ * Tick a section as already known (or take it back): its worked examples count
+ * as done and its questions aren't waited for, so what they cover is ticked off
+ * in the topic. It says nothing about your marks: only questions you try do.
+ */
+export function setHandoutKnown(topicId: string, block: number, on: boolean): Handout {
+  const { t, h } = handoutOf(topicId)
+  if (h.blocks[block]?.type !== 'heading') throw new Error('That section isn’t in the handout any more.')
+  const was = h.known?.[block]
+  if (!!was?.on === on) return h
+  const save = (tick: KnownTick) => {
+    const next: Handout = { ...h, known: { ...h.known, [block]: tick } }
+    setHandout(topicId, next)
+    return next
+  }
+  const learnt = () => !!getCourse(t.course_id).weeks.find((w) => w.id === t.week_id)?.learnt
+  const at = now()
+  const next = save({ on, at })
+  if (on) {
+    const week = learnt()
+    learnFromHandout(topicId, next)
+    const p = getTopic(topicId).progress
+    const finished = p.done && !t.progress.done
+    if (!finished && p.section <= t.progress.section) return next
+    return save({ on, at, from: t.progress.section, to: p.section, ...(finished ? { finished } : {}), ...(learnt() && !week ? { week: true } : {}) })
+  }
+  // Ticked by mistake: back to where you were, unless you've gone on since, then on again as far as the rest of what you've done goes.
+  if (was?.from !== undefined && was.to === t.progress.section && t.progress.done === !!was.finished) {
+    saveProgress(topicId, { ...t.progress, done: false, section: was.from, step: null })
+    if (was.week) setWeekTrack(t.week_id, { learnt: false })
+    learnFromHandout(topicId, next)
+  }
+  return next
+}
+
 /** Start again: your marks and ticks on it go, the handout stays. */
 export function resetHandout(topicId: string): Handout {
   const { h } = handoutOf(topicId)
-  const next = { ...h, results: {}, ticks: {} }
+  const next = { ...h, results: {}, ticks: {}, known: {} }
   setHandout(topicId, next)
   return next
 }
